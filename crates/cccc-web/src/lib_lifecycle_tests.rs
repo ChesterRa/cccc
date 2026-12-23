@@ -144,6 +144,7 @@ async fn supervised_listener_reports_its_actual_ephemeral_address() {
         },
         Some(Arc::new(move |address| {
             let _ = address_tx.send(address);
+            Ok(())
         })),
     ));
     let address = tokio::time::timeout(std::time::Duration::from_secs(2), address_rx.recv())
@@ -162,6 +163,34 @@ async fn supervised_listener_reports_its_actual_ephemeral_address() {
         .expect("server task")
         .expect("server result");
     assert!(matches!(outcome, ServeOutcome::Stopped(actual) if actual == address));
+}
+
+#[tokio::test]
+async fn a_listener_its_host_refuses_answers_nothing() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let bound = Arc::new(std::sync::Mutex::new(None));
+    let seen = Arc::clone(&bound);
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        serve_until_mode_supervised(
+            home,
+            "127.0.0.1",
+            0,
+            WebMode::Normal,
+            std::future::pending(),
+            Some(Arc::new(move |address| {
+                *seen.lock().expect("address") = Some(address);
+                anyhow::bail!("the host cannot serve")
+            })),
+        ),
+    )
+    .await
+    .expect("the Web ends by itself");
+    let error = result.expect_err("refused by its host");
+    assert_eq!(error.to_string(), "the host cannot serve");
+    let address = bound.lock().expect("address").expect("bound first");
+    assert!(tokio::net::TcpStream::connect(address).await.is_err());
 }
 
 #[test]

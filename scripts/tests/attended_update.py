@@ -9,9 +9,11 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -21,6 +23,15 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 WINDOWS = os.name == "nt"
 PROGRAM = "cccc.exe" if WINDOWS else "cccc"
+INSTALLER = "install.ps1" if WINDOWS else "install.sh"
+PREVIOUS = "0.4.85"
+# SHA256SUMS from the published release. Exercise the real older host, even
+# when the binary built by CI still has the same version number.
+ARCHIVES = {
+    "win32": ("x86_64-pc-windows-msvc.zip", "d2099172e179971f0624429b287352fcc1280e48fd30fcbe4f8a91a33bdf89af"),
+    "darwin": ("aarch64-apple-darwin.tar.gz", "0864b555ee8fbfdd0998337049d840ee9d10c46ad232812cf7238b1799317874"),
+    "linux": ("x86_64-unknown-linux-gnu.tar.gz", "31f5c7b0a31b0ba47c94f9db1cc12ac9745bcd3dfc53bd4775d96329717e1e54"),
+}
 
 
 def wait(label, read, timeout=60):
@@ -281,23 +292,154 @@ def versions(root, previous, version):
             server.shutdown()
 
 
+def digest(path):
+    result = hashlib.sha256()
+    with path.open("rb") as body:
+        for block in iter(lambda: body.read(1024 * 1024), b""):
+            result.update(block)
+    return result.hexdigest()
+
+
 def publish(directory, binary, version):
     release = directory / "download" / f"v{version}"
     release.mkdir(parents=True)
-    package = f"cccc-v{version}-x86_64-pc-windows-msvc"
-    archive = release / (package + ".zip")
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as out:
-        out.write(binary, package + "/cccc.exe")
-    with archive.open("rb") as body:
-        digest = hashlib.file_digest(body, "sha256").hexdigest()
-    # The manifest needs all platforms. Only the Windows package is served.
-    lines = [f"{digest}  {archive.name}"]
-    for platform in ("aarch64-apple-darwin", "x86_64-unknown-linux-gnu"):
-        lines.append(f"{'0' * 64}  cccc-v{version}-{platform}.tar.gz")
+    name = f"cccc-v{version}-"
+    archive = release / (name + ARCHIVES[sys.platform][0])
+    if WINDOWS:
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as out:
+            out.write(binary, archive.stem + "/cccc.exe")
+    else:
+        with tarfile.open(archive, "w:gz", compresslevel=1) as out:
+            out.add(binary, archive.name.removesuffix(".tar.gz") + "/cccc")
+    # Each desktop installer checks the full list but downloads only its own archive.
+    lines = [f"{digest(archive) if platform == sys.platform else '0' * 64}  {name}{suffix}"
+             for platform, (suffix, _) in ARCHIVES.items()]
     (release / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="ascii")
-    source = (ROOT / "scripts/install.ps1").read_text(encoding="utf8")
+    source = (ROOT / "scripts" / INSTALLER).read_text(encoding="utf8")
     script = source.replace("@CCCC_VERSION@", version).replace("@CCCC_RELEASE_TAG_PREFIX@", "v")
-    (release / "install.ps1").write_text(script, encoding="utf8")
+    (release / INSTALLER).write_text(script, encoding="utf8")
+    return release / INSTALLER
+
+
+def previous_program(root):
+    suffix, expected = ARCHIVES[sys.platform]
+    archive = root / f"cccc-v{PREVIOUS}-{suffix}"
+    url = f"https://github.com/ChesterRa/cccc/releases/download/v{PREVIOUS}/{archive.name}"
+    subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", archive, url], check=True, timeout=180)
+    require(digest(archive) == expected, "previous release checksum mismatch")
+    old = root / PROGRAM
+    if WINDOWS:
+        with zipfile.ZipFile(archive) as package, package.open(archive.stem + "/cccc.exe") as src:
+            with old.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+    else:
+        with tarfile.open(archive) as package, old.open("wb") as dst:
+            shutil.copyfileobj(package.extractfile(archive.name.removesuffix(".tar.gz") + "/cccc"), dst)
+        old.chmod(0o755)
+    return old
+
+
+# Pause the test copy of the installer only after the old Web host has
+# closed. Hold its port through the candidate's first start, then free it.
+# Count actual installer calls independently of the last update record.
+TRACE = r"""
+[IO.File]::AppendAllText("$env:CCCC_HOME/phases", $env:CCCC_INSTALL_PHASE + [Environment]::NewLine)
+if ($env:CCCC_INSTALL_PHASE -eq "apply") {
+    while (-not (Test-Path -LiteralPath "$env:CCCC_HOME/occupied")) { Start-Sleep -Milliseconds 50 }
+}
+""" if WINDOWS else r"""
+echo "$CCCC_INSTALL_PHASE" >> "$CCCC_HOME/phases"
+if [ "$CCCC_INSTALL_PHASE" = apply ]; then
+    while [ ! -e "$CCCC_HOME/occupied" ]; do sleep 0.05; done
+fi
+"""
+
+
+def release_case(root, url, old, binary, version, interrupt):
+    root.mkdir()
+    env = environment(root)
+    folder = root / "installed"
+    folder.mkdir()
+    shutil.copy(old, folder / PROGRAM)
+    (folder / ".cccc-standalone").write_text("standalone-v1\n", encoding="ascii")
+    env.update(CCCC_INSTALL_DIR=str(folder), CCCC_RELEASE_BASE_URL=url, CCCC_RELEASE_TAG_PREFIX="v")
+    host = Host(folder / PROGRAM, root, env)
+    updates = host.home / "update"
+    active = updates / "active.json"
+    phases = host.home / "phases"
+    try:
+        require(host.start()["version"] == PREVIOUS and host.web("status")["in_place"], "previous host")
+        start = host.web("start", dict(source="release", version=version, mode="restart"))
+        require(start["accepted"], "update refused")
+        txn = start["transaction"]
+        if interrupt:
+            wait("installer apply", lambda: phases.exists() and "apply" in phases.read_text())
+            with socket.socket() as blocker:
+                blocker.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                blocker.bind(("127.0.0.1", host.port))
+                blocker.listen()
+                (host.home / "occupied").touch()
+                require(host.process.wait(timeout=90) != 0, "candidate should fail before listening")
+            record = updates / txn
+            relay = json.loads((record / "relay.json").read_text(encoding="utf8"))
+            require(relay["outcome"]["state"] == "applied" and not (record / "served").exists(),
+                    "did not interrupt an applied update before serving")
+            require(active.exists() and digest(host.binary) == digest(binary), "candidate not installed")
+            if version == PREVIOUS:
+                # This checkout has not declared the released build safe to restore yet.
+                attempt = subprocess.run([host.binary, "--headless"], **host.options, timeout=60,
+                                         stderr=subprocess.PIPE)
+                require(attempt.returncode and b"update --recover" in attempt.stderr, "missing manual recovery")
+                require(active.exists() and not (record / "settled-by-start").exists()
+                        and digest(host.binary) == digest(binary), "unapproved automatic recovery")
+                require(phases.read_text().splitlines() == ["prepare", "apply"], "unexpected installer phase")
+                print("Same version, different builds: manual recovery required, files unchanged")
+                return
+            host.start()
+
+        def finished():
+            require(host.process.poll() is None, "host exited during update")
+            status = host.web("status")["status"]
+            last = status.get("last")
+            if last and last["transaction"] == txn:
+                require(last["result"] == ("undone" if interrupt else "installed"), "wrong update result")
+                return status["current"]
+
+        expected = PREVIOUS if interrupt else version
+        require(wait("update result", finished, 150) == host.request("ping")["version"] == expected,
+                "wrong Web or daemon version")
+        require(digest(host.binary) == digest(old if interrupt else binary), "wrong installed program")
+        require(not active.exists() and not (updates / txn).exists(), "transaction not cleared")
+        host.stop()
+        if interrupt:
+            require(phases.read_text().splitlines() == ["prepare", "apply", "abort"], "expected one rollback")
+            print(f"Ordinary startup restored {PREVIOUS} once after {version} failed before listening")
+        else:
+            print(f"Normal update from {PREVIOUS} to {version} confirmed")
+    finally:
+        (host.home / "occupied").touch()
+        if host.process and host.process.poll() is None:
+            host.stop()
+
+
+def recovery(binary, root):
+    old = previous_program(root)
+    require(digest(old) != digest(binary), "CI must exercise a different candidate")
+    version = subprocess.check_output([binary, "--version"], text=True).strip().split()[1]
+    installer = publish(root / "releases", binary, version)
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root / "releases"))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}"
+        try:
+            release_case(root / "normal", url, old, binary, version, False)
+            marker = "# CCCC_INSTALL_PHASE_API=1"
+            script = installer.read_text(encoding="utf8")
+            require(script.count(marker) == 1, "missing phase API marker")
+            installer.write_text(script.replace(marker, marker + "\n" + TRACE), encoding="utf8")
+            release_case(root / "interrupted", url, old, binary, version, True)
+        finally:
+            server.shutdown()
 
 
 def build_pair(binary, root):
@@ -336,9 +478,9 @@ def build_pair(binary, root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("test", choices=("terminal", "windows-update"))
+    cases = {"terminal": terminal, "windows-update": build_pair, "release-recovery": recovery}
+    parser.add_argument("test", choices=cases)
     parser.add_argument("binary", type=Path)
     arguments = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        case = terminal if arguments.test == "terminal" else build_pair
-        case(arguments.binary.resolve(), Path(tmp))
+        cases[arguments.test](arguments.binary.resolve(), Path(tmp).resolve())

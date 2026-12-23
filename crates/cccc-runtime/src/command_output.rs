@@ -58,13 +58,44 @@ pub async fn capture_command_with_start_evidence(
     timeout: Duration,
     limit: usize,
 ) -> Result<CapturedOutput, CommandError> {
+    let stdin = if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
+    capture_with(command, stdin, input, timeout, limit).await
+}
+
+/// The same finite capture while the exclusive lock on `held` lasts until the
+/// command and everything it started have exited, even if this process ends
+/// first. On Unix they inherit `held` as standard input. On Windows a lock
+/// belongs to the process that took it and keeps every other from reading the
+/// file, so this process holds it, and the command's Job ends with this process.
+pub async fn capture_command_holding(
+    command: &mut Command,
+    held: std::fs::File,
+    timeout: Duration,
+    limit: usize,
+) -> io::Result<CapturedOutput> {
+    #[cfg(unix)]
+    let stdin = Stdio::from(held);
+    #[cfg(windows)]
+    let (_held, stdin) = (held, Stdio::null());
+    capture_with(command, stdin, None, timeout, limit)
+        .await
+        .map_err(CommandError::into_io_error)
+}
+
+async fn capture_with(
+    command: &mut Command,
+    stdin: Stdio,
+    input: Option<&[u8]>,
+    timeout: Duration,
+    limit: usize,
+) -> Result<CapturedOutput, CommandError> {
     let deadline = tokio::time::Instant::now() + timeout;
     command
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let (child, tree) = OwnedProcessTree::spawn_registered(

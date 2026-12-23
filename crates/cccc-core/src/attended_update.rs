@@ -385,7 +385,8 @@ fn with_intent_lock<T>(home: &HomeLayout, f: impl FnOnce() -> io::Result<T>) -> 
     crate::fs::with_exclusive_lock(&update_dir(home)?.join("active.lock"), f)
 }
 
-fn in_progress(intent: &Intent) -> io::Error {
+/// Why a start is refused while `intent` holds this home, and how to recover.
+pub fn in_progress(intent: &Intent) -> io::Error {
     io::Error::new(
         io::ErrorKind::WouldBlock,
         format!(

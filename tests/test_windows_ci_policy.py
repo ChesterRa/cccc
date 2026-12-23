@@ -65,7 +65,11 @@ def test_windows_smoke_keeps_focused_native_checks() -> None:
     assert "secrets." not in str(smoke)
     assert not any(item.startswith("actions/setup-python") for item in uses)
     assert "npm " not in runs
-    assert "python " not in runs.lower()
+    # Only the release recovery fixture uses the runner's Python. It takes
+    # the CLI already built by the integration test and installs no packages.
+    assert [line for line in runs.splitlines() if "python " in line.lower()] == [
+        "python -IBu scripts/tests/attended_update.py release-recovery target/debug/cccc.exe"
+    ]
 
 
 def test_windows_smoke_executes_owned_process_regressions() -> None:

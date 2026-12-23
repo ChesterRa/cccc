@@ -1706,11 +1706,14 @@ mod recovery {
             source_id: source_id('a'),
             ..record(&fixture.transaction.id, release(&fixture.install_dir))
         };
+        fixture.transaction.mark_served().expect("served");
         let warning = confirm(&fixture.home, &fixture.transaction, &relay)
             .await
             .expect_err("installer could not confirm");
         assert!(
-            warning.contains("restores the previous version"),
+            warning.contains(
+                "restores the previous version unless the installer had already confirmed"
+            ),
             "{warning}"
         );
         let command = recovery_command(&fixture.home);
@@ -1726,6 +1729,298 @@ mod recovery {
         assert_eq!(
             std::fs::read(fixture.install_dir.join("cccc")).expect("restored program"),
             previous
+        );
+    }
+
+    /// An applied update whose host exited: the new program is installed, the
+    /// previous one is in its backup. Returns the previous program's bytes.
+    fn interrupted(fixture: &Fixture, from: &str) -> Vec<u8> {
+        fixture.arm(&source_id('a'));
+        fixture.reach("applied");
+        let backup = fixture
+            .install_dir
+            .join(format!(".cccc-backup.{}", fixture.transaction.id));
+        std::fs::create_dir(&backup).expect("backup directory");
+        install_program(&backup, from, &source_id('b'));
+        let relay = RelayRecord {
+            from_version: from.into(),
+            outcome: RelayOutcome::Applied,
+            source_id: source_id('a'),
+            ..record(&fixture.transaction.id, release(&fixture.install_dir))
+        };
+        cccc_core::fs::write_secret_json(&fixture.transaction.relay_path(), &relay)
+            .expect("relay record");
+        let mut previous = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .expect("fixture host");
+        let mut intent = attended_update::active(&fixture.home)
+            .expect("intent")
+            .expect("armed");
+        intent.holder = NativeHost::capture(previous.id()).expect("host identity");
+        previous.kill().expect("end host");
+        previous.wait().expect("host exited");
+        cccc_core::fs::write_secret_json(&fixture.home.root().join("update/active.json"), &intent)
+            .expect("intent of an exited host");
+        std::fs::read(backup.join("cccc")).expect("previous program")
+    }
+
+    /// The host that updated recorded `dir` as its installation.
+    fn started_from(fixture: &Fixture, dir: &Path) {
+        for path in [
+            fixture.transaction.relay_path(),
+            fixture.transaction.record_path(),
+        ] {
+            let mut record: serde_json::Value = cccc_core::fs::read_json(&path).expect("record");
+            record["source"] = serde_json::to_value(release(dir)).expect("source");
+            cccc_core::fs::write_secret_json(&path, &record).expect("other source");
+        }
+        let relay = fixture.transaction.read_relay().expect("still consistent");
+        assert_eq!(relay.source, release(dir));
+    }
+
+    async fn start(fixture: &Fixture) -> Result<Option<Settled>> {
+        let build = BuildIdentity {
+            version: TARGET.into(),
+            source_id: source_id('a'),
+        };
+        let program = fixture.install_dir.join("cccc");
+        settle_release(&fixture.home, &program, &build, &["0.4.58"]).await
+    }
+
+    fn installed(fixture: &Fixture) -> Vec<u8> {
+        std::fs::read(fixture.install_dir.join("cccc")).expect("installed program")
+    }
+
+    /// After raising the version, update from the last release, stop the new
+    /// version before it confirms, and start again; then list that release.
+    #[test]
+    fn this_version_says_which_earlier_ones_it_restores_by_itself() {
+        assert_eq!(RESTORES_WITHOUT_ASKING.0, crate::PRODUCT_VERSION);
+    }
+
+    #[tokio::test]
+    async fn a_start_restores_the_previous_version_when_the_new_one_never_served() {
+        let fixture = fixture();
+        let previous = interrupted(&fixture, "0.4.58");
+        let Ok(Some(Settled::Undone { program, message })) = start(&fixture).await else {
+            panic!("the update was not undone");
+        };
+        assert_eq!(program, fixture.install_dir.join("cccc"));
+        assert!(message.contains("CCCC 0.4.58 was restored"), "{message}");
+        assert_eq!(installed(&fixture), previous);
+        assert!(!fixture.armed());
+        assert_eq!(fixture.last()["result"], "undone");
+        let again = start(&fixture).await.expect("ordinary start");
+        assert!(again.is_none(), "nothing is left to settle");
+    }
+
+    #[tokio::test]
+    async fn a_start_finishes_the_update_once_the_new_version_served() {
+        let fixture = fixture();
+        let previous = interrupted(&fixture, "0.4.57");
+        fixture.transaction.mark_served().expect("served");
+        // Its confirm got as far as removing the previous program.
+        let backup = format!(".cccc-backup.{}", fixture.transaction.id);
+        std::fs::remove_dir_all(fixture.install_dir.join(backup)).expect("previous removed");
+        assert!(matches!(start(&fixture).await, Ok(Some(Settled::Kept(_)))));
+        assert_ne!(installed(&fixture), previous);
+        assert!(!fixture.armed());
+        assert_eq!(fixture.last()["result"], "kept");
+    }
+
+    #[tokio::test]
+    async fn a_start_leaves_what_it_cannot_prove_to_the_recovery_command() {
+        type Change = fn(&Fixture) -> Option<std::fs::File>;
+        let cases: [(&str, &str, Change); 11] = [
+            ("another program in the backup", "0.4.58", |fixture| {
+                let backup = fixture
+                    .install_dir
+                    .join(format!(".cccc-backup.{}", fixture.transaction.id));
+                install_program(&backup, "0.4.40", &source_id('b'));
+                None
+            }),
+            ("no previous program", "0.4.58", |fixture| {
+                let backup = format!(".cccc-backup.{}", fixture.transaction.id);
+                std::fs::remove_dir_all(fixture.install_dir.join(backup)).expect("no backup");
+                None
+            }),
+            ("a marker that cannot be read", "0.4.58", |fixture| {
+                std::fs::create_dir(fixture.transaction.served_path()).expect("not a file");
+                None
+            }),
+            ("a record of another build", "0.4.58", |fixture| {
+                let mut relay = fixture.transaction.read_relay().expect("relay");
+                relay.source_id = source_id('c');
+                cccc_core::fs::write_secret_json(&fixture.transaction.relay_path(), &relay)
+                    .expect("other relay");
+                None
+            }),
+            ("a record of another installation", "0.4.58", |fixture| {
+                started_from(fixture, fixture.home.root());
+                None
+            }),
+            ("another command at work", "0.4.58", |fixture| {
+                cccc_core::fs::try_exclusive_lock(&fixture.home.daemon_dir().join("ccccd.lock"))
+                    .expect("daemon lock")
+            }),
+            ("an unchecked previous version", "0.4.57", |_| None),
+            ("a second start", "0.4.58", |fixture| {
+                assert!(fixture.transaction.first_attempt().expect("marker"));
+                None
+            }),
+            ("an update still being applied", "0.4.58", |fixture| {
+                std::fs::remove_file(fixture.transaction.relay_path()).expect("no relay yet");
+                None
+            }),
+            ("a host that still runs", "0.4.58", |fixture| {
+                let path = fixture.home.root().join("update/active.json");
+                let mut intent = attended_update::active(&fixture.home)
+                    .expect("intent")
+                    .expect("armed");
+                intent.holder = NativeHost::capture(std::process::id()).expect("this process");
+                cccc_core::fs::write_secret_json(&path, &intent).expect("live host");
+                None
+            }),
+            ("an installer that still runs", "0.4.58", |fixture| {
+                cccc_core::fs::try_exclusive_lock(&fixture.transaction.dir.join("phase.lock"))
+                    .expect("phase lock")
+            }),
+        ];
+        for (case, from, change) in cases {
+            let fixture = fixture();
+            interrupted(&fixture, from);
+            let held = change(&fixture);
+            let program = installed(&fixture);
+            // This start ends here: its own program may be about to change.
+            let Err(refused) = start(&fixture).await else {
+                panic!("{case}: this start went on");
+            };
+            let next = match case {
+                "another command at work" => "Start CCCC again once it is done",
+                "an installer that still runs" => "start CCCC again once it has finished",
+                _ => "recover with `",
+            };
+            assert!(format!("{refused:#}").contains(next), "{case}: {refused:#}");
+            assert!(fixture.armed(), "{case}");
+            assert_eq!(installed(&fixture), program, "{case}");
+            if case != "a second start" {
+                assert!(
+                    !fixture.transaction.dir.join("settled-by-start").exists(),
+                    "{case} uses up no attempt"
+                );
+            }
+            drop(held);
+            // The recovery command still works.
+            if case != "a host that still runs" {
+                recover(&fixture.home, &fixture.transaction.dir)
+                    .await
+                    .unwrap_or_else(|error| panic!("{case}: {error:#}"));
+                assert!(!fixture.armed(), "{case}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_confirms_an_update_whose_version_did_not_record_that_it_serves() {
+        let fixture = fixture();
+        let previous = interrupted(&fixture, "0.4.58");
+        let relay = fixture.transaction.read_relay().expect("relay");
+        // Something else has the record's name, as when it cannot be written.
+        std::fs::create_dir(fixture.transaction.served_path()).expect("blocked record");
+        fixture.transaction.mark_served().expect_err("not recorded");
+        std::fs::remove_dir(fixture.transaction.served_path()).expect("room again");
+        confirm(&fixture.home, &fixture.transaction, &relay)
+            .await
+            .expect_err("nothing was confirmed");
+        assert!(matches!(
+            start(&fixture).await,
+            Ok(Some(Settled::Undone { .. }))
+        ));
+        assert_eq!(installed(&fixture), previous);
+    }
+
+    /// The host records the directory it was started from, and the intent the
+    /// resolved one. On Windows they can differ; a link stands in for that.
+    #[tokio::test]
+    async fn a_start_recognizes_the_installation_by_another_path() {
+        let fixture = fixture();
+        let previous = interrupted(&fixture, "0.4.58");
+        let link = fixture.home.root().join("linked");
+        std::os::unix::fs::symlink(&fixture.install_dir, &link).expect("link");
+        started_from(&fixture, &link);
+        assert!(matches!(
+            start(&fixture).await,
+            Ok(Some(Settled::Undone { .. }))
+        ));
+        assert_eq!(installed(&fixture), previous);
+    }
+
+    #[tokio::test]
+    async fn a_start_that_cannot_finish_an_update_says_what_recovery_restores() {
+        let fixture = fixture();
+        interrupted(&fixture, "0.4.58");
+        fixture.transaction.mark_served().expect("served");
+        // It gets as far as removing the previous program.
+        let backup = fixture
+            .install_dir
+            .join(format!(".cccc-backup.{}", fixture.transaction.id));
+        write_script(
+            &fixture.transaction,
+            &format!(
+                "rm -rf {}; exit 1",
+                shell_words::quote(&backup.to_string_lossy())
+            ),
+        );
+        let program = installed(&fixture);
+        let Err(failed) = start(&fixture).await else {
+            panic!("the update was not finished");
+        };
+        let failed = format!("{failed:#}");
+        assert!(!backup.exists());
+        assert!(
+            !failed.contains(".cccc-backup"),
+            "names a program that is gone: {failed}"
+        );
+        assert!(
+            failed.contains("restores CCCC 0.4.58 unless the installer had already confirmed"),
+            "{failed}"
+        );
+        assert_eq!(installed(&fixture), program);
+        assert!(fixture.armed());
+    }
+
+    /// Its standard input is the lock file, and locking that again succeeds only
+    /// for the very open file that holds the lock; opened anew it is refused.
+    /// So the lock outlives the host for as long as the installer runs.
+    #[tokio::test]
+    async fn an_installer_phase_holds_its_lock_itself() {
+        let fixture = fixture();
+        let lock = fixture.transaction.dir.join("phase.lock");
+        let quoted = shell_words::quote(&lock.to_string_lossy()).into_owned();
+        write_script(
+            &fixture.transaction,
+            &format!(
+                "[ \"$(readlink /proc/self/fd/0)\" = {quoted} ] && flock -n 0 || {{ echo CCCC_LOCK=not-inherited; exit 0; }}\n\
+                 if flock -n {quoted} true; then echo CCCC_LOCK=open; else echo CCCC_LOCK=held; fi"
+            ),
+        );
+        let context = UpdateContext::for_installation(&fixture.home, fixture.install_dir.clone());
+        let run = run_phase(
+            &context,
+            &fixture.transaction,
+            "confirm",
+            None,
+            PHASE_TIMEOUT,
+        )
+        .await
+        .expect("phase finished");
+        assert!(run.reported("CCCC_LOCK", "held"), "{:?}", run.stdout);
+        assert!(
+            cccc_core::fs::try_exclusive_lock(&lock)
+                .expect("lock")
+                .is_some(),
+            "free once the installer exited"
         );
     }
 

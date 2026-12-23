@@ -47,6 +47,7 @@ Description=CCCC
 ExecStart=%h/.local/bin/cccc --headless
 Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
 KillMode=mixed
+Restart=on-failure
 
 [Install]
 WantedBy=default.target
@@ -72,6 +73,12 @@ service failed, `systemctl --user status cccc` shows why. To turn it off:
 ```bash
 systemctl --user disable --now cccc
 ```
+
+`Restart=on-failure` starts CCCC again when it ends with an error. After an
+update that did not start, that lets CCCC
+[restore the previous version](#starting-after-an-interrupted-release-update)
+without someone having to restart it by hand. Stopping the service does not
+trigger it.
 
 A user service normally stops when you sign out, and its agents stop with it.
 On a server that should run without anyone signed in, turn on
@@ -113,8 +120,10 @@ from the Web.
 #### Keeping agents when the service stops {#systemd-keep-agents}
 
 To update CCCC in a service, choose **Keep agents and Group terminals running**
-[in the Web](#upgrade). A successful update keeps the service running. Stay at
-the machine until the new version starts, then check that your agents are back.
+[in the Web](#upgrade). A successful update keeps the service running. With
+`Restart=on-failure`, if the new version does not start, CCCC can try to
+[restore a previous version](#starting-after-an-interrupted-release-update) that
+it was tested with. Check that your agents are back afterwards.
 
 `cccc daemon stop --keep-agents` is different. CCCC exits, and with
 `KillMode=mixed` or the default setting systemd then ends every process left in
@@ -368,16 +377,50 @@ and starts the executable you chose. On platforms that support keeping agents, t
 daemon can reconnect to agents that stayed running during the interrupted restart.
 
 If another CCCC process holds the daemon lock, wait and retry. Run
-`cccc daemon status` if the lock stays busy. For an interrupted release
-installation, use the `cccc update --recover` command that CCCC prints.
+`cccc daemon status` if the lock stays busy.
 
-After a release update, the new CCCC can be running even if the installer could
-not confirm the update. In the terminal interface, the recovery command is in
-`CCCC_HOME/daemon/cccc-web.log`. With `cccc --headless` or `cccc web`, it is
-printed on standard error. Stop CCCC before running the command and use the
-same `CCCC_HOME`. Until the installer confirms the update, recovery restores the
-previous version. After that, recovery checks the installed build and keeps it
-if it matches the update.
+### Starting after an interrupted release update
+
+If CCCC is down after an update from the Web or `/update`, start it again with
+the same `CCCC_HOME`, as you usually do.
+
+- If the new version ended before its Web opened, CCCC restores the previous
+  version, says so and starts it. It does this only for previous versions that
+  the new one was checked with.
+- If the new version's Web had opened, CCCC finishes the update and stays on the
+  new version.
+
+Agents and Group terminals that are still running are taken over. If the
+service manager ended them, agents start again according to their settings, and
+running commands and Group terminals are lost.
+
+CCCC does this once for an update, and only when it can tell what happened. If
+it says that another process or the installer is still running, wait for that to
+end and start CCCC again. If that start prints a `cccc update --recover` command,
+copy and run that command, then start CCCC again. If the Web port is in use, the
+previous version cannot open its Web either; free the port first.
+
+If the new program does not run at all, use the previous one, which the
+installer keeps until the update is finished. The directory that contains `cccc`
+then has a `.cccc-backup.<id>`, and `CCCC_HOME/update` a directory with the same
+`<id>`. With the full paths of both, run on Linux or macOS:
+
+```bash
+'<install directory>/.cccc-backup.<id>/cccc' update --recover '<CCCC_HOME>/update/<id>'
+```
+
+On Windows, in PowerShell:
+
+```powershell
+& '<install directory>\.cccc-backup.<id>\cccc.exe' update --recover '<CCCC_HOME>\update\<id>'
+```
+
+If the page says that the new version is running but the update was not
+finished, restart CCCC, and it tries to finish it. If you use the recovery
+command from its log instead, stop CCCC first. That restores the previous
+version unless the installer had already confirmed the update. The log is
+`CCCC_HOME/daemon/cccc-web.log` with the terminal interface, and standard error
+with `cccc --headless` or `cccc web`.
 
 ### Startup stops with `has unconfirmed old work` {#unconfirmed-old-work}
 

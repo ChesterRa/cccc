@@ -61,7 +61,8 @@ pub use command::{
     detect_runtimes, inherit_acp_login_environment, qoder_executable, unicode_environment,
 };
 pub use command_output::{
-    CapturedOutput, capture_command, capture_command_blocking, capture_command_with_start_evidence,
+    CapturedOutput, capture_command, capture_command_blocking, capture_command_holding,
+    capture_command_with_start_evidence,
 };
 pub use command_session::CommandSession;
 #[cfg(target_os = "linux")]

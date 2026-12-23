@@ -1488,7 +1488,7 @@
       "abandonedLocal": "The restart of CCCC {{to}} was interrupted and finished by the recovery command. CCCC changed no program files.",
       "notStarted": "The update to {{to}} did not start ({{reason}}). CCCC was not updated and no agent was stopped.",
       "notStartedLocal": "The restart of CCCC {{to}} did not start ({{reason}}). CCCC did not restart and no agent was stopped.",
-      "unconfirmed": "{{to}} is running, but the update could not be confirmed. Stop CCCC, then run the recovery command in the CCCC log. It restores the previous version unless the installer already confirmed the update.",
+      "unconfirmed": "{{to}} is running, but the update was not finished. Restart CCCC, and it tries to finish it. If you use the recovery command in the CCCC log instead, stop CCCC first. That restores the previous version unless the installer had already confirmed the update.",
       "unconfirmedLocal": "CCCC {{to}} is running, but the restart could not be confirmed. To clear the restart record, stop CCCC, then run the command in the CCCC log. The program files stay in place.",
       "undone": "The update to {{to}} was undone.",
       "kept": "The update to {{to}} was kept.",

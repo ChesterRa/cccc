@@ -265,6 +265,12 @@ jobs:
             throw 'The Windows daemon start test did not run'
           }
 
+      # The integration test above already builds this executable.
+      - name: Verify Windows startup after an interrupted release update
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 10
+        run: python -IBu scripts/tests/attended_update.py release-recovery target/debug/cccc.exe
+
       - name: Verify Windows terminal device pairing and saved reconnect
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
@@ -362,6 +368,10 @@ jobs:
         run: |
           cargo build --locked --package cccc --bin cccc
           python3 -IBu scripts/tests/attended_update.py terminal target/debug/cccc
+
+      - name: Verify macOS startup after an interrupted release update
+        timeout-minutes: 10
+        run: python3 -IBu scripts/tests/attended_update.py release-recovery target/debug/cccc
 
   rust-linux:
     needs: web

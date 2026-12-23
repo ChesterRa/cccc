@@ -69,7 +69,8 @@ pub enum ServeOutcome {
     UpdateRequested,
 }
 
-pub type ListeningCallback = Arc<dyn Fn(SocketAddr) + Send + Sync>;
+/// Called once the listener is bound, before it answers. An error ends the Web.
+pub type ListeningCallback = Arc<dyn Fn(SocketAddr) -> Result<()> + Send + Sync>;
 
 /// Recovery provided only by a Web host holding the corresponding instance
 /// lock. A standalone library app has no authority to reconcile another host.
@@ -725,7 +726,7 @@ where
     let runtime_id = new_web_runtime_id();
     let runtime_home = home.clone();
     if let Some(on_listening) = on_listening {
-        on_listening(address);
+        on_listening(address)?;
     } else {
         web_banner::print(host, address.port());
     }

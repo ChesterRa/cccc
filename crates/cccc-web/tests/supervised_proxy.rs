@@ -26,6 +26,7 @@ async fn supervised_loopback_web_trusts_forwarded_https_for_auth_and_security() 
             },
             Some(Arc::new(move |address| {
                 let _ = address_tx.send(address);
+                Ok(())
             })),
         )
         .await

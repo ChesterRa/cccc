@@ -352,6 +352,67 @@ impl Transaction {
         self.dir.join("relay.json")
     }
 
+    /// Exists once the new version's Web listened.
+    fn served_path(&self) -> PathBuf {
+        self.dir.join("served")
+    }
+
+    /// Record durably that the new version's Web listens, before it answers
+    /// anything. From here a start finishes this update instead of undoing it;
+    /// a version that cannot record this must not serve.
+    pub(crate) fn mark_served(&self) -> Result<()> {
+        create_marker(&self.served_path())
+            .and_then(|_| self.served())
+            .and_then(|recorded| {
+                recorded
+                    .then_some(())
+                    .ok_or_else(|| io::Error::other("the record is missing"))
+            })
+            .context("could not record that the updated CCCC serves")
+    }
+
+    /// Whether the new version served before its host exited. Only a clean
+    /// answer counts; anything else is left to a person.
+    fn served(&self) -> io::Result<bool> {
+        match std::fs::symlink_metadata(self.served_path()) {
+            Ok(found) if found.is_file() => Ok(true),
+            Ok(_) => Err(io::Error::other("the record of serving is not a file")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Held by a running installer phase and everything it started. Never
+    /// creates the transaction directory again once it was removed.
+    async fn phase_lock(&self) -> Result<std::fs::File> {
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(self.dir.join("phase.lock"))?;
+        let deadline = tokio::time::Instant::now() + PHASE_LOCK_WAIT;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => return Ok(lock),
+                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+                Err(std::fs::TryLockError::WouldBlock) => {}
+            }
+            if tokio::time::Instant::now() >= deadline {
+                bail!(
+                    "the installer of update {} is still running; start CCCC again once it has finished",
+                    self.id
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Records durably that an ordinary start tried to finish this update. True only once.
+    fn first_attempt(&self) -> io::Result<bool> {
+        create_marker(&self.dir.join("settled-by-start"))
+    }
+
     /// Where and by whom this transaction was created.
     fn record(&self) -> Result<TransactionRecord> {
         let record: TransactionRecord = cccc_core::fs::read_json(&self.record_path())
@@ -427,6 +488,23 @@ fn create_private_dir(path: &Path) -> io::Result<()> {
 #[cfg(not(unix))]
 fn create_private_dir(path: &Path) -> io::Result<()> {
     std::fs::create_dir(path)
+}
+
+/// Create `path` and keep its name durable. False when it already existed.
+fn create_marker(path: &Path) -> io::Result<bool> {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(file) => file.sync_all()?,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(error) => return Err(error),
+    }
+    if let Some(parent) = path.parent() {
+        cccc_core::fs::sync_dir(parent)?;
+    }
+    Ok(true)
 }
 
 fn create_private_dir_all(path: &Path) -> io::Result<()> {
@@ -1590,9 +1668,11 @@ async fn run_phase(
     };
     // The installer runs in its own process group: when it exits, times out or
     // is dropped, nothing it started keeps running, so no later phase races it.
-    let output = cccc_runtime::capture_command(&mut command, None, timeout, PHASE_OUTPUT_MAX_BYTES)
-        .await
-        .with_context(|| format!("the installer did not finish {phase}"))?;
+    let held = transaction.phase_lock().await?;
+    let output =
+        cccc_runtime::capture_command_holding(&mut command, held, timeout, PHASE_OUTPUT_MAX_BYTES)
+            .await
+            .with_context(|| format!("the installer did not finish {phase}"))?;
     if output.stdout_truncated || output.stderr_truncated {
         bail!("the installer printed more than {PHASE_OUTPUT_MAX_BYTES} bytes during {phase}");
     }
@@ -1821,26 +1901,32 @@ pub(crate) fn ignore_console_events() -> impl Sized {
     )
 }
 
-/// Windows cannot replace a process. This one gives up its locks, starts the
-/// program in the same console and ends with that program's exit code.
+/// Start the restored program with this launch's arguments, in this process's
+/// place where the system allows that. Returns only when it could not start.
+#[cfg(unix)]
+pub(crate) fn start_restored(program: &Path) -> io::Error {
+    use std::os::unix::process::CommandExt;
+    cccc_runtime::background_command(program)
+        .args(std::env::args_os().skip(1))
+        .exec()
+}
+
 #[cfg(windows)]
 #[expect(
     clippy::disallowed_methods,
     reason = "The program takes over this console, unlike a background command"
 )]
-pub(crate) fn exec(relay: &mut Relay) -> io::Error {
-    use std::io::Write;
+pub(crate) fn start_restored(program: &Path) -> io::Error {
+    let mut command = std::process::Command::new(program);
+    command.args(std::env::args_os().skip(1));
+    hand_over_console(command)
+}
+
+/// Run `command` in this console and end with its exit code.
+#[cfg(windows)]
+fn hand_over_console(mut command: std::process::Command) -> io::Error {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let _ = std::io::stdout().flush();
-    let _ = std::io::stderr().flush();
-    relay.daemon_lock.take();
-    crate::web_instance::release_to_successor();
-    let mut command = std::process::Command::new(&relay.program);
-    command
-        .arg("update")
-        .arg("--resume")
-        .arg(&relay.transaction.dir);
     if cccc_windows_console::output_code_page().is_none() {
         // Without a console to inherit, Windows would open a window for it.
         command.creation_flags(CREATE_NO_WINDOW);
@@ -1852,6 +1938,27 @@ pub(crate) fn exec(relay: &mut Relay) -> io::Error {
     // Whatever becomes of the wait, the program runs and owns the update now.
     let status = program.wait();
     std::process::exit(status.ok().and_then(|status| status.code()).unwrap_or(1));
+}
+
+/// Windows cannot replace a process. This one gives up its locks, starts the
+/// program in the same console and ends with that program's exit code.
+#[cfg(windows)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "The program takes over this console, unlike a background command"
+)]
+pub(crate) fn exec(relay: &mut Relay) -> io::Error {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    relay.daemon_lock.take();
+    crate::web_instance::release_to_successor();
+    let mut command = std::process::Command::new(&relay.program);
+    command
+        .arg("update")
+        .arg("--resume")
+        .arg(&relay.transaction.dir);
+    hand_over_console(command)
 }
 
 /// Carry out a relay. Returns only when exec fails and the previous program
@@ -2079,7 +2186,12 @@ pub(crate) async fn confirm(
         return confirm_local(home, transaction, record).await;
     };
     let context = UpdateContext::for_installation(home, install_dir.to_path_buf());
-    let run = run_phase(&context, transaction, "confirm", None, PHASE_TIMEOUT).await;
+    // Nothing confirms an update a start could still undo.
+    let run = match transaction.served() {
+        Ok(true) => run_phase(&context, transaction, "confirm", None, PHASE_TIMEOUT).await,
+        Ok(false) => Err(anyhow!("this version is not recorded as serving")),
+        Err(error) => Err(error.into()),
+    };
     let confirmed = matches!(
         &run,
         Ok(run) if run.success && run.reported("CCCC_INSTALL_CONFIRMED", &record.to_version)
@@ -2090,13 +2202,13 @@ pub(crate) async fn confirm(
             Err(error) => format!("{error:#}"),
         };
         Some(format!(
-            "CCCC {} is running, but the update could not be confirmed: {reason}. Stop CCCC, then use the same CCCC_HOME to run `{}`. Recovery restores the previous version unless the installer already confirmed the update.",
+            "CCCC {} is running, but the update could not be confirmed: {reason}. Restart CCCC with the same CCCC_HOME, and it tries to finish the update. If you use `{}` instead, stop CCCC first. That restores the previous version unless the installer had already confirmed the update.",
             record.to_version,
             recovery_command(home)
         ))
     } else if let Err(error) = attended_update::disarm(home, &transaction.id) {
         Some(format!(
-            "CCCC {} is running. The installer confirmed this build, but CCCC could not clear the update record: {error}. Stop CCCC, then use the same CCCC_HOME to run `{}`.",
+            "CCCC {} is running. The installer confirmed this build, but CCCC could not clear the update record: {error}. Restart CCCC with the same CCCC_HOME, and it tries to finish the update. You can also stop CCCC and run `{}`; this version stays installed.",
             record.to_version,
             recovery_command(home)
         ))
@@ -2679,36 +2791,71 @@ pub(crate) async fn recover(home: &HomeLayout, dir: &Path) -> Result<()> {
     // Proves that the update host has exited and that no daemon runs for this
     // home while files are restored or kept.
     let _daemon_lock = attended_update::claim_stopped(home, &transaction.id)?;
+    match undo_or_keep(home, &context, &transaction, &intent).await? {
+        Verdict::Undone => println!(
+            "The interrupted update was undone; the previous CCCC is in place. Start CCCC again with `cccc`."
+        ),
+        Verdict::Kept => println!(
+            "The update had already replaced the previous program, so CCCC {} stays installed. CCCC is not running; start it with `cccc`.",
+            intent.target.version
+        ),
+    }
+    Ok(())
+}
+
+/// Which program is installed once an interrupted release update is settled.
+enum Verdict {
+    Undone,
+    Kept,
+}
+
+/// Undo a release update, or keep it when its installer reports the previous
+/// program gone. The caller holds the daemon lock.
+async fn undo_or_keep(
+    home: &HomeLayout,
+    context: &UpdateContext,
+    transaction: &Transaction,
+    intent: &attended_update::Intent,
+) -> Result<Verdict> {
     if !transaction.script().is_file() {
         bail!(
             "update {} is damaged: its installer {} is missing, so what it changed cannot be told; nothing was changed. \
              After checking {} by hand, remove {} to start CCCC again",
             transaction.id,
             transaction.script().display(),
-            install_dir.display(),
+            context.release_dir()?.display(),
             home.root().join("update/active.json").display()
         );
     }
     let target = &intent.target;
-    let run = run_phase(&context, &transaction, "abort", None, PHASE_TIMEOUT).await?;
-    if run.aborted(&transaction) {
+    let run = run_phase(context, transaction, "abort", None, PHASE_TIMEOUT).await?;
+    if run.aborted(transaction) {
         attended_update::disarm(home, &transaction.id)?;
-        record_recovered(home, &transaction, target, &intent.source, "undone");
+        record_recovered(home, transaction, target, &intent.source, "undone");
         transaction.remove();
-        println!(
-            "The interrupted update was undone; the previous CCCC is in place. Start CCCC again with `cccc`."
-        );
-        return Ok(());
+        return Ok(Verdict::Undone);
     }
     if run.success || !run.reported("CCCC_INSTALL_COMMITTED", &target.version) {
         bail!(
-            "could not undo update {}: {}; it still holds this CCCC home, and this command can be run again",
+            "could not undo update {}: {}; it still holds this CCCC home, and the recovery command can be run again",
             transaction.id,
             run.problem()
         );
     }
-    // The previous program is gone. Keep the version the user confirmed, once
-    // the installed program proves to be the build this update installed.
+    // The previous program is gone.
+    finish_installed(home, context, transaction, intent).await?;
+    Ok(Verdict::Kept)
+}
+
+/// Keep the version the user confirmed, once the installed program proves to
+/// be the build this update installed. The caller holds the daemon lock.
+async fn finish_installed(
+    home: &HomeLayout,
+    context: &UpdateContext,
+    transaction: &Transaction,
+    intent: &attended_update::Intent,
+) -> Result<()> {
+    let target = &intent.target;
     let check = self_check(&context.executable).await.with_context(|| {
         format!(
             "update {} cannot be undone, and the installed program did not pass its self-check; nothing was changed",
@@ -2722,21 +2869,17 @@ pub(crate) async fn recover(home: &HomeLayout, dir: &Path) -> Result<()> {
             target.version
         );
     }
-    let run = run_phase(&context, &transaction, "confirm", None, PHASE_TIMEOUT).await?;
+    let run = run_phase(context, transaction, "confirm", None, PHASE_TIMEOUT).await?;
     if !(run.success && run.reported("CCCC_INSTALL_CONFIRMED", &target.version)) {
         bail!(
-            "could not finish update {}: {}; this command can be run again",
+            "could not finish update {}: {}; the recovery command can be run again",
             transaction.id,
             run.problem()
         );
     }
     attended_update::disarm(home, &transaction.id)?;
-    record_recovered(home, &transaction, target, &intent.source, "kept");
+    record_recovered(home, transaction, target, &intent.source, "kept");
     transaction.remove();
-    println!(
-        "The update had already replaced the previous program, so CCCC {} stays installed. CCCC is not running; start it with `cccc`.",
-        target.version
-    );
     Ok(())
 }
 
@@ -2755,6 +2898,142 @@ fn recover_local(
         "The interrupted restart was given up; CCCC changed no files. CCCC is not running; start it with `cccc`."
     );
     Ok(())
+}
+
+/// This version, and the earlier ones checked to read what it writes before it
+/// confirms an update. Only those are restored without being asked. A test
+/// makes every version decide this anew; no entries is a valid answer.
+const RESTORES_WITHOUT_ASKING: (&str, &[&str]) = ("0.4.85", &[]);
+const PHASE_LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// What an ordinary start found done about a release update left unfinished.
+pub(crate) enum Settled {
+    /// The previous version is back; its program starts in place of this one.
+    Undone { program: PathBuf, message: String },
+    /// This version had already served, so it stays.
+    Kept(crate::host_state::UpdateResult),
+}
+
+/// An ordinary start of the installed new version finishes, once, a release
+/// update whose host exited before it was confirmed. Before that version
+/// served, the previous one is restored; afterwards the update is confirmed.
+/// Anything it cannot prove is left to the recovery command.
+///
+/// Once such an update was seen, this start goes on only if it settles the
+/// update itself: another command may be restoring the program it runs.
+pub(crate) async fn settle_release_before_start(home: &HomeLayout) -> Result<Option<Settled>> {
+    let running = std::env::current_exe().context("could not resolve the CCCC executable")?;
+    settle_release(
+        home,
+        &running,
+        &BuildIdentity::current(),
+        RESTORES_WITHOUT_ASKING.1,
+    )
+    .await
+}
+
+async fn settle_release(
+    home: &HomeLayout,
+    running: &Path,
+    build: &BuildIdentity,
+    restores: &[&str],
+) -> Result<Option<Settled>> {
+    let Some(intent) = attended_update::active(home)? else {
+        return Ok(None);
+    };
+    let Some(install_dir) = intent.source.release_dir() else {
+        return Ok(None);
+    };
+    let left = || Err(attended_update::in_progress(&intent).into());
+    let program = install_dir.join(PROGRAM);
+    // Fails when another command has just replaced the program that runs here.
+    let installed = matches!(
+        (std::fs::canonicalize(running), std::fs::canonicalize(&program)),
+        (Ok(running), Ok(program)) if running == program
+    );
+    if !intent.holder.has_exited() || *build != intent.target || !installed {
+        return left();
+    }
+    // Held until the update is settled, so no other start or recovery command
+    // changes the installation meanwhile. The intent is unchanged under it.
+    let _daemon_lock = attended_update::claim_stopped(home, &intent.transaction_id).context(
+        "another CCCC process holds this home's daemon lock or is finishing this update. Start CCCC again once it is done. Run `cccc daemon status` if the lock stays busy",
+    )?;
+    let transaction = Transaction::open(home, &intent.transaction_dir)?;
+    let (Ok(relay), Ok(served)) = (transaction.read_relay(), transaction.served()) else {
+        return left();
+    };
+    // The intent keeps the resolved directory, the relay the one CCCC was
+    // started from. On Windows the resolved one begins with `\\?\`.
+    let same_installation = relay
+        .source
+        .release_dir()
+        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .is_some_and(|dir| dir == install_dir);
+    if !matches!(relay.outcome, RelayOutcome::Applied)
+        || !same_installation
+        || relay.to_version != intent.target.version
+        || relay.source_id != intent.target.source_id
+    {
+        return left();
+    }
+    // An installer phase of the host that exited may still change files.
+    // Whoever starts another one has to hold the daemon lock first.
+    drop(transaction.phase_lock().await?);
+    if !served {
+        if !restores.contains(&relay.from_version.as_str()) {
+            return left();
+        }
+        // The program that would start again, not what the record says it is.
+        let backup = install_dir
+            .join(format!(".cccc-backup.{}", transaction.id))
+            .join(PROGRAM);
+        if !self_check(&backup)
+            .await
+            .is_ok_and(|previous| previous.version == relay.from_version)
+        {
+            return left();
+        }
+    }
+    if !transaction.first_attempt()? {
+        return left();
+    }
+    let context = UpdateContext::for_installation(home, install_dir.to_path_buf());
+    let (from, to) = (&relay.from_version, &relay.to_version);
+    let verdict = if served {
+        finish_installed(home, &context, &transaction, &intent)
+            .await
+            .map(|()| Verdict::Kept)
+            .with_context(|| {
+                format!(
+                    "CCCC could not finish the update to {to}. Recover with `{}`, which restores CCCC {from} unless the installer had already confirmed the update",
+                    intent.recovery_command()
+                )
+            })?
+    } else {
+        undo_or_keep(home, &context, &transaction, &intent)
+            .await
+            .with_context(|| {
+                format!(
+                    "CCCC could not undo the update to {to}. Recover with `{}`",
+                    intent.recovery_command()
+                )
+            })?
+    };
+    Ok(Some(match verdict {
+        Verdict::Kept => Settled::Kept(crate::host_state::UpdateResult {
+            transaction: transaction.id,
+            failed: false,
+            message: format!("The update from CCCC {from} to {to} was finished."),
+        }),
+        Verdict::Undone => Settled::Undone {
+            // As it was started: the intent's spelling can differ.
+            program: running.to_path_buf(),
+            message: format!(
+                "CCCC {to} did not finish starting after the update, so CCCC {from} was restored and starts now."
+            ),
+        },
+    }))
 }
 
 /// A normal invocation can finish an interrupted Local restart. The active

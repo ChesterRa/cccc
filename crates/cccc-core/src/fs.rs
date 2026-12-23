@@ -186,7 +186,7 @@ pub fn try_exclusive_lock(path: &Path) -> io::Result<Option<File>> {
 }
 
 #[cfg(unix)]
-pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
+pub fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }
 
@@ -202,7 +202,7 @@ fn protect(_path: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn sync_dir(_path: &Path) -> io::Result<()> {
+pub fn sync_dir(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 

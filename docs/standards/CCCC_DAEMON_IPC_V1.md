@@ -508,11 +508,40 @@ Notes:
   MAY complete recovery of an interrupted Local restart first, after confirming
   the recorded update host's exit by native identity and claiming the daemon
   lock. It MUST report the interrupted restart as abandoned and leave the
-  executable files intact. Release recovery still requires its explicit
-  recovery action. An explicit replacement-host permit MUST match the recorded
+  executable files intact. A Release update is settled as described next, or
+  through its explicit recovery action. An explicit replacement-host permit MUST match the recorded
   transaction directory and the actual executable's target version and compiled
   source identity. This exact-candidate check is not an assertion of protocol
   compatibility or an independent artifact checksum.
+- The replacement host of a Release update MUST durably record `served` in the
+  transaction directory after its Web listener is bound and before it answers
+  anything. A host that cannot record this MUST NOT serve, and MUST NOT ask the
+  installer to confirm. An ordinary start of the normal Web host MAY then settle
+  an unfinished Release update, at most once for a transaction, without a
+  recovery action. With the record it finishes the update and stays on the new
+  version. Without it, it restores the previous program and starts that instead.
+  Before changing anything it MUST hold the daemon lock and establish that:
+  - the recorded host has exited, and the running image is the installed program
+    and the recorded target build;
+  - the relay record says that the files were replaced, and names the same
+    source and target as the intent;
+  - no installer phase of that host still runs. The host takes an exclusive
+    lock on `phase.lock` in the transaction directory for every phase. On Unix
+    the phase inherits it as standard input, so the lock outlives a host that
+    dies. On Windows the host holds it, the phase runs in a Job that is closed
+    when the host ends, and the installer's own exclusive lock keeps two phases
+    from changing files at once;
+  - to restore, the backup itself reports the recorded previous version, and the
+    running build lists that version as one that reads what it writes before it
+    confirms.
+
+  It records the attempt durably first. If any condition cannot be established,
+  it changes nothing and uses up no attempt. A start that saw an unfinished
+  Release update and did not settle it MUST end, because another process may be
+  replacing the program it runs. While another process holds the daemon lock or
+  an installer phase runs, it says to start CCCC again afterwards; otherwise it
+  gives the recovery instruction. Exhibit hosts,
+  `daemon start` and `daemon run` never settle a Release update.
 - If a replacement host for a Keep update fails before its Web listener opens,
   it MUST preserve the managed members when shutting down its daemon.
   The update remains recoverable. Losing its terminal interface before then is

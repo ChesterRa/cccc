@@ -52,7 +52,7 @@ impl Interface {
         })
     }
 
-    fn listening(&self) -> cccc_web::ListeningCallback {
+    fn listening(&self) -> std::sync::Arc<dyn Fn(std::net::SocketAddr) + Send + Sync> {
         let state = self.state.clone();
         std::sync::Arc::new(move |address| {
             state.send_modify(|state| {
@@ -106,14 +106,20 @@ const WEB_INSTANCE_EXIT_TIMEOUT: Duration = Duration::from_secs(15);
 pub(crate) enum LaunchExit {
     Done,
     Relay(Box<crate::update_host::Handoff>),
+    /// The previous version, restored after an unfinished update, starts here
+    /// with the arguments of this launch.
+    Restored(std::path::PathBuf),
+}
+
+fn interface_lost() -> anyhow::Error {
+    anyhow::anyhow!("the terminal interface stopped working before the Web listened")
 }
 
 /// Carry out what the launch left to do once everything else has stopped.
 pub(crate) fn finish_launch(runtime: tokio::runtime::Runtime, exit: LaunchExit) -> Result<()> {
-    let handoff = match exit {
-        LaunchExit::Done => return Ok(()),
-        LaunchExit::Relay(handoff) => *handoff,
-    };
+    if matches!(exit, LaunchExit::Done) {
+        return Ok(());
+    }
     // On Windows this process stays and waits for the program that takes over.
     // Stop its own work first; only a blocking call may outlast the bound.
     #[cfg(windows)]
@@ -125,11 +131,22 @@ pub(crate) fn finish_launch(runtime: tokio::runtime::Runtime, exit: LaunchExit) 
             .build()?;
         (events, own)
     };
-    runtime.block_on(crate::update_host::relay(
-        &handoff.context,
-        handoff.prepared,
-        handoff.relay,
-    ))
+    match exit {
+        LaunchExit::Done => Ok(()),
+        LaunchExit::Relay(handoff) => {
+            let handoff = *handoff;
+            runtime.block_on(crate::update_host::relay(
+                &handoff.context,
+                handoff.prepared,
+                handoff.relay,
+            ))
+        }
+        LaunchExit::Restored(program) => {
+            let error = crate::update_host::start_restored(&program);
+            Err(anyhow::Error::from(error)
+                .context(format!("could not start {}", program.display())))
+        }
+    }
 }
 
 pub(crate) async fn launch(
@@ -206,7 +223,23 @@ async fn launch_with(
 ) -> Result<LaunchExit> {
     home.initialize()?;
     let update_result = if resumed.is_none() && update_result.is_none() {
-        crate::update_host::recover_local_before_start(&home)?
+        let settled =
+            if web_mode.unwrap_or_else(cccc_web::WebMode::from_env) == cccc_web::WebMode::Normal {
+                crate::update_host::settle_release_before_start(&home).await?
+            } else {
+                None
+            };
+        match settled {
+            Some(crate::update_host::Settled::Undone { program, message }) => {
+                cccc_runtime::diagnostic(format_args!("[cccc] {message}"));
+                return Ok(LaunchExit::Restored(program));
+            }
+            Some(crate::update_host::Settled::Kept(result)) => {
+                cccc_runtime::diagnostic(format_args!("[cccc] {}", result.message));
+                Some(result)
+            }
+            None => crate::update_host::recover_local_before_start(&home)?,
+        }
     } else {
         update_result
     };
@@ -223,13 +256,17 @@ async fn launch_with(
         .as_ref()
         .is_some_and(|relay| relay.record.mode == cccc_web::UpdateMode::Keep.as_str());
     // An installed release stays in place until it is confirmed or recovered.
-    let needs_recovery = relay_keeps_agents
-        || resumed.as_ref().is_some_and(|relay| {
-            relay.record.source.release_dir().is_some()
-                && relay.record.outcome == crate::update_host::RelayOutcome::Applied
-        });
+    let release_applied = resumed.as_ref().is_some_and(|relay| {
+        relay.record.source.release_dir().is_some()
+            && relay.record.outcome == crate::update_host::RelayOutcome::Applied
+    });
     let with_recovery_hint = |error: anyhow::Error| {
-        if needs_recovery {
+        if release_applied {
+            error.context(format!(
+                "CCCC could not finish the update. Start CCCC again with the same CCCC_HOME, and it tries to restore the previous version. To do that by hand instead, run `{}`",
+                crate::update_host::recovery_command(&home)
+            ))
+        } else if relay_keeps_agents {
             error.context(format!(
                 "CCCC could not finish restarting; recover with `{}`",
                 crate::update_host::recovery_command(&home)
@@ -487,6 +524,13 @@ async fn launch_with(
     let web_listening = resumed
         .as_ref()
         .map(|_| std::sync::Arc::new(tokio::sync::Notify::new()));
+    // Taken by the first listener: a Web that restarts later serves no new version.
+    let first_served = std::sync::Arc::new(std::sync::Mutex::new(
+        resumed
+            .as_ref()
+            .filter(|resumed| resumed.record.source.release_dir().is_some())
+            .map(|resumed| resumed.transaction.clone()),
+    ));
     let confirm_started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let confirm_task = resumed.map(|resumed| {
         let listening = web_listening
@@ -622,6 +666,7 @@ async fn launch_with(
                 let listening = interface.as_ref().map(Interface::listening);
                 let signal = web_listening.clone();
                 let port = std::sync::Arc::clone(&listening_port);
+                let first_served = std::sync::Arc::clone(&first_served);
                 let host = binding.host.clone();
                 let interface_stop = terminal_control
                     .as_ref()
@@ -633,7 +678,14 @@ async fn launch_with(
                         .as_ref()
                         .is_some_and(|stop| !stop.web_listening())
                     {
-                        return;
+                        return Err(interface_lost());
+                    }
+                    let first = first_served
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take();
+                    if let Some(transaction) = first {
+                        transaction.mark_served()?;
                     }
                     port.store(address.port(), std::sync::atomic::Ordering::Release);
                     match &listening {
@@ -643,6 +695,7 @@ async fn launch_with(
                     if let Some(signal) = &signal {
                         signal.notify_one();
                     }
+                    Ok(())
                 })
             };
             let outcome = {
@@ -863,7 +916,7 @@ async fn launch_with(
                 // An error is printed once, by `main`, with its recovery command.
                 let message = match &exit {
                     Ok(LaunchExit::Relay(handoff)) => handoff.announcement(),
-                    Ok(LaunchExit::Done) | Err(_) => String::new(),
+                    Ok(LaunchExit::Done | LaunchExit::Restored(_)) | Err(_) => String::new(),
                 };
                 if let Err(error) = interface.finish_for_update(message).await {
                     cccc_runtime::diagnostic(format_args!("{error:#}"));
@@ -890,9 +943,7 @@ async fn launch_with(
         .or(plain_stop.as_ref());
     let interface_failed = stop.is_some_and(crate::shutdown::Controller::failed);
     if interface_failed && result.is_ok() {
-        result = Err(anyhow::anyhow!(
-            "the terminal interface stopped working before the Web listened"
-        ));
+        result = Err(interface_lost());
     }
     let start_failed = result.is_err()
         && listening_port.load(std::sync::atomic::Ordering::Acquire) == 0

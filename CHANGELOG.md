@@ -16,6 +16,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   `/update` finds a stable release that is not older, it gives the command that
   installs it without overwriting that build. A release build you compiled
   yourself can also check on a schedule once you turn that on.
+- If a release update ends before the new version's Web opens, the next start of
+  CCCC restores the previous version and starts it, instead of refusing to start
+  until you run a recovery command. If the new version had opened, the next start
+  finishes the update. CCCC does this once for an update and only when it can
+  tell what happened; otherwise it prints the recovery command as before. The
+  Linux service example now restarts CCCC after a failure, so a service does this
+  without someone having to restart it by hand.
 
 ### Changed
 
