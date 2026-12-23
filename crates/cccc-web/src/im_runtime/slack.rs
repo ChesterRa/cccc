@@ -214,10 +214,7 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
             {
                 InboundDecision::Forward => {}
                 InboundDecision::Reply(body) => {
-                    let mut reply = json!({"channel":chat_id,"text":body});
-                    if !thread_id.is_empty() {
-                        reply["thread_ts"] = json!(thread_id);
-                    }
+                    let reply = command_reply(chat_id, thread_id, &body);
                     if let Err(error) =
                         slack_call(&http, &bot_token, "chat.postMessage", reply).await
                     {
@@ -249,6 +246,14 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
+}
+
+fn command_reply(chat_id: &str, thread_id: &str, text: &str) -> Value {
+    let mut reply = json!({"channel":chat_id,"text":super::slack_text::escape(text)});
+    if !thread_id.is_empty() {
+        reply["thread_ts"] = json!(thread_id);
+    }
+    reply
 }
 
 fn is_private_channel(event: &Value, chat_id: &str) -> bool {
@@ -492,6 +497,35 @@ mod tests {
             serde_json::from_str(&line).expect("request JSON");
         assert_eq!(request.op, "send");
         assert_eq!(request.args["text"], "if a < b && c > d, print &lt;");
+    }
+
+    #[tokio::test]
+    async fn command_replies_repeat_what_was_typed() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = cccc_core::GroupStore::new(home.clone()).expect("store");
+        let group = store.create("slack", "").expect("group").group_id;
+        let typed = "/tool&lt;https://example.org|label&gt;&amp;lt;";
+        let InboundDecision::Reply(body) = inbound_decision_for_thread(
+            &home,
+            &group,
+            PLATFORM,
+            "C1",
+            "1.1",
+            &unescape_text(typed),
+        )
+        .await
+        else {
+            panic!("expected a reply");
+        };
+        let reply = command_reply("C1", "1.1", &body);
+        let text = reply["text"].as_str().expect("text");
+        assert_eq!(
+            text.lines().next(),
+            Some(format!("Unknown command: {typed}").as_str())
+        );
+        assert!(text.contains("/send &lt;message&gt;"));
+        assert_eq!(reply["thread_ts"], "1.1");
     }
 
     #[test]

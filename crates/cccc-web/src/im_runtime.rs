@@ -37,6 +37,7 @@ mod processing_reactions;
 mod slack;
 mod slack_inbound;
 mod slack_outbound;
+mod slack_text;
 mod state;
 mod telegram;
 mod telegram_inbound;

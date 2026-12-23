@@ -1,6 +1,6 @@
 use super::outbound_attachment::safe_filename;
-use super::outbound_chunks::{fits_message, split_message};
 use super::outbound_stream_state::{event_string, trim_active};
+use super::slack_text;
 use super::{AuthorizedChat, outbound_text};
 use cccc_contracts::Event;
 use cccc_core::HomeLayout;
@@ -58,7 +58,10 @@ impl SlackOutbound {
             self.send_stream(targets, event).await;
             return;
         }
-        let body = outbound_text(event, false).unwrap_or_default();
+        let chunks = slack_text::chunks(
+            &outbound_text(event, false).unwrap_or_default(),
+            MAX_MESSAGE_CHARS,
+        );
         let attachments = event
             .data
             .get("attachments")
@@ -85,11 +88,7 @@ impl SlackOutbound {
                     .lock()
                     .expect("Slack completed stream registry poisoned")
                     .remove(&(stream_id.clone(), target.key()));
-            let chunks = if streamed {
-                Vec::new()
-            } else {
-                split_message(&body, MAX_MESSAGE_CHARS, None)
-            };
+            let chunks = if streamed { &[][..] } else { chunks.as_slice() };
             let mut next_chunk = 0;
             if !prepared.is_empty() {
                 let comment = chunks.first().map(String::as_str).unwrap_or_default();
@@ -125,13 +124,12 @@ impl SlackOutbound {
         let preview_body = if raw.is_empty() {
             format!("{body}…")
         } else {
-            body.clone()
+            body
         };
-        let preview = split_message(&preview_body, MAX_MESSAGE_CHARS, None)
-            .into_iter()
-            .next()
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "…".into());
+        let mut chunks = slack_text::chunks(&preview_body, MAX_MESSAGE_CHARS).into_iter();
+        let preview = chunks.next().unwrap_or_else(|| "…".into());
+        // The final message is not sent again when the edited preview already holds all of it.
+        let complete = op == "end" && !raw.is_empty() && chunks.next().is_none();
         for target in targets {
             let key = (stream_id.clone(), target.key());
             if op == "start" {
@@ -173,13 +171,7 @@ impl SlackOutbound {
                 .update_message(target, &stream.timestamp, &preview)
                 .await
             {
-                Ok(())
-                    if op == "end"
-                        && !raw.is_empty()
-                        && fits_message(&body, MAX_MESSAGE_CHARS, None) =>
-                {
-                    self.mark_completed(key);
-                }
+                Ok(()) if complete => self.mark_completed(key),
                 Ok(()) => {
                     if let Some(stream) = self
                         .streams
@@ -468,6 +460,110 @@ mod tests {
         assert_eq!(completed["files"][0]["title"], "logo.png");
         assert_eq!(completed["files"].as_array().expect("files").len(), 2);
         assert_eq!(*captured.complete_calls.lock().expect("complete calls"), 1);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn sends_text_as_written_through_every_exit() {
+        #[derive(Clone, Default)]
+        struct Calls(Arc<Mutex<Vec<(String, Value)>>>);
+        async fn capture(
+            State((calls, base)): State<(Calls, String)>,
+            uri: axum::http::Uri,
+            body: Bytes,
+        ) -> axum::Json<Value> {
+            let body = serde_json::from_slice(&body).unwrap_or_default();
+            let mut calls = calls.0.lock().expect("calls");
+            calls.push((uri.path().to_owned(), body));
+            axum::Json(json!({
+                "ok":true,"ts":"1.1","file_id":"F1","upload_url":format!("{base}/upload")
+            }))
+        }
+        let calls = Calls::default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let base = format!("http://{}", listener.local_addr().expect("address"));
+        let app = Router::new()
+            .fallback(capture)
+            .with_state((calls.clone(), base.clone()));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.expect("server") });
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let group = cccc_core::GroupStore::new(home.clone())
+            .expect("store")
+            .create("slack", "")
+            .expect("group");
+        let blob = cccc_core::blobs::store(&home, &group.group_id, b"bytes").expect("blob");
+        let mut outbound = SlackOutbound::new(
+            home,
+            &group.group_id,
+            reqwest::Client::new(),
+            "token".into(),
+        );
+        outbound.api_base = base;
+        let targets = ["C1", "C2"].map(|chat_id| AuthorizedChat {
+            chat_id: chat_id.into(),
+            thread_id: String::new(),
+            verbose: false,
+            relay: crate::im_runtime::RelayMode::Mentions,
+        });
+        // What each target got, so that both are checked.
+        let sent = |from: usize, method: &str, field: &str| -> [Vec<String>; 2] {
+            ["C1", "C2"].map(|target| {
+                calls.0.lock().expect("calls")[from..]
+                    .iter()
+                    .filter(|(path, body)| {
+                        path == method
+                            && (body["channel"] == target || body["channel_id"] == target)
+                    })
+                    .map(|(_, body)| body[field].as_str().expect("text").to_owned())
+                    .collect()
+            })
+        };
+        let count = || calls.0.lock().expect("calls").len();
+
+        let text = "Vec<u8> && typed &lt;";
+        let escaped = "assistant\n\nVec&lt;u8&gt; &amp;&amp; typed &amp;lt;";
+        let message = |data: Value| event("chat.message", data);
+        outbound
+            .send(&targets, &message(json!({"text":text,"to":["user"]})))
+            .await;
+        assert_eq!(sent(0, "/chat.postMessage", "text"), [[escaped]; 2]);
+        let file = json!([{"path":blob.path,"title":"a.txt","mime_type":"text/plain"}]);
+        outbound
+            .send(
+                &targets,
+                &message(json!({"text":text,"to":["user"],"attachments":file})),
+            )
+            .await;
+        assert_eq!(
+            sent(0, "/files.completeUploadExternal", "initial_comment"),
+            [[escaped]; 2]
+        );
+
+        // Fits before escaping only: the preview holds the start, so the final message is sent.
+        for (id, text, whole) in [
+            ("short", text.to_owned(), true),
+            ("long", "<".repeat(MAX_MESSAGE_CHARS - 100), false),
+        ] {
+            let all = slack_text::chunks(&format!("assistant\n\n{text}"), MAX_MESSAGE_CHARS);
+            assert_eq!(all.len() == 1, whole);
+            let from = count();
+            for op in ["start", "end"] {
+                let data = json!({"op":op,"stream_id":id,"text":text});
+                outbound.send(&targets, &event("chat.stream", data)).await;
+            }
+            assert_eq!(sent(from, "/chat.update", "text"), [&all[..1], &all[..1]]);
+            let from = count();
+            let data = json!({"stream_id":id,"text":text,"to":["user"]});
+            outbound.send(&targets, &message(data)).await;
+            let left = if whole { Vec::new() } else { all };
+            assert_eq!(
+                sent(from, "/chat.postMessage", "text"),
+                [left.clone(), left]
+            );
+        }
         server.abort();
     }
 
