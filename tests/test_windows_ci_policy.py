@@ -94,3 +94,21 @@ def test_windows_smoke_executes_owned_process_regressions() -> None:
         args = matching[0]
         assert "--lib" in args and "--locked" in args
         assert args[args.index("--") + 1:] == ["--test-threads=1"]
+
+
+def test_a_failed_windows_check_does_not_hide_the_next_ones() -> None:
+    for name, job, ready, last_required in [
+        ("ci.yml", "windows-smoke", "rust", "Swatinem/rust-cache"),
+        ("nightly.yml", "windows-installer", "build", "Test Windows installer ownership"),
+    ]:
+        workflow = yaml.load(
+            (ROOT / ".github/workflows" / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader,
+        )
+        steps = workflow["jobs"][job]["steps"]
+        assert [step.get("id") for step in steps].count(ready) == 1
+        required = next(
+            i for i, step in enumerate(steps) if (step.get("name") or step["uses"]).startswith(last_required)
+        )
+        assert len(steps) > required + 1
+        for step in steps[required + 1:]:
+            assert step.get("if") == f"${{{{ !cancelled() && steps.{ready}.outcome == 'success' }}}}", step

@@ -235,7 +235,13 @@ fn a_private_directory_admits_only_this_user_and_windows() {
     let path = parent.path().join("nested").join("owner");
     super::private_directory(&path).expect("create it");
     let user = User::current().expect("this user").text().expect("its SID");
-    let expected = format!("D:PAI(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)");
+    // Windows writes some accounts, such as the built-in administrator, by an
+    // alias instead of their SID, so it words the expected rules as well.
+    let expected = access_text(
+        super::pipe::Private::new(&format!("D:PAI(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)"))
+            .expect("expected rules")
+            .0,
+    );
     assert_eq!(access_list(&path), expected);
     std::fs::write(path.join("address.json"), b"{}").expect("write inside it");
     // A directory left open to others is restricted again.
@@ -254,19 +260,16 @@ fn access_list(path: &std::path::Path) -> String {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::null_mut;
     use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Authorization::{
-        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
-        SDDL_REVISION_1, SE_FILE_OBJECT,
-    };
+    use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
     use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
     let name = path
         .as_os_str()
         .encode_wide()
         .chain([0])
         .collect::<Vec<_>>();
-    let (mut descriptor, mut text, mut length) = (null_mut(), null_mut(), 0);
-    // SAFETY: a terminated name, writable outputs, and both allocations are
-    // read before they are freed once.
+    let mut descriptor = null_mut();
+    // SAFETY: a terminated name and a writable output; the allocation is read
+    // before it is freed once.
     unsafe {
         assert_eq!(
             GetNamedSecurityInfoW(
@@ -281,6 +284,23 @@ fn access_list(path: &std::path::Path) -> String {
             ),
             0
         );
+        let value = access_text(descriptor);
+        LocalFree(descriptor);
+        value
+    }
+}
+
+/// The access rules of a valid descriptor, as Windows words them.
+fn access_text(descriptor: windows_sys::Win32::Security::PSECURITY_DESCRIPTOR) -> String {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+    let (mut text, mut length) = (std::ptr::null_mut(), 0);
+    // SAFETY: a valid descriptor and writable outputs; the text is read before
+    // it is freed once.
+    unsafe {
         assert_ne!(
             ConvertSecurityDescriptorToStringSecurityDescriptorW(
                 descriptor,
@@ -293,7 +313,6 @@ fn access_list(path: &std::path::Path) -> String {
         );
         let value = String::from_utf16_lossy(std::slice::from_raw_parts(text, length as usize));
         LocalFree(text.cast());
-        LocalFree(descriptor);
         value.trim_end_matches('\0').to_owned()
     }
 }

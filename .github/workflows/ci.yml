@@ -138,19 +138,24 @@ jobs:
           path: web/dist
 
       - name: Set up Rust
+        id: rust
         uses: dtolnay/rust-toolchain@1.91.0
         with:
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
 
+      # A failed check must not hide the results of the checks after it.
       - name: Check Windows process policy
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo clippy --workspace --locked -- -D unfulfilled_lint_expectations
 
       - name: Verify native host resource readings on Windows
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         run: cargo test --package cccc-host-stats --locked
 
       - name: Verify Windows system proxy routing for device relays
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -169,6 +174,7 @@ jobs:
           }
 
       - name: Verify Windows launch environment and credential isolation
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -181,16 +187,19 @@ jobs:
           }
 
       - name: Install cargo-nextest
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.148
       - name: Verify Windows session owners and their launch record
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 15
         run: >-
           cargo nextest run -p cccc-pair-runtime -p cccc-pair-daemon --lib --locked --profile ci
           -E "test(/^session_owner::/) | test(/^process_tree::launch_ledger::/)"
 
       - name: Verify Windows update capabilities, running image and installer phases
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -213,6 +222,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Windows PTY UTF-8 message delivery
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         run: >-
           cargo test --package cccc-pair-runtime --lib --locked
@@ -220,18 +230,21 @@ jobs:
           -- --test-threads=1
 
       - name: Verify Windows suspended process launch
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 2
         run: >-
           cargo test --package cccc-windows-process --lib --locked
           -- --test-threads=1
 
       - name: Verify Windows owned Job cleanup
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 2
         run: >-
           cargo test --package cccc-pair-runtime --lib --locked
           process_tree::windows_tests:: -- --test-threads=1
 
       - name: Verify Windows console UTF-8 encoding lifecycle
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         run: >-
           cargo test --package cccc --bin cccc --locked
@@ -240,6 +253,7 @@ jobs:
 
       # Hangs if the background daemon keeps the pipe that the test reads.
       - name: Verify daemon start, stop and failed Web startup
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -252,6 +266,7 @@ jobs:
           }
 
       - name: Verify Windows terminal device pairing and saved reconnect
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         shell: pwsh
         run: |
@@ -264,12 +279,14 @@ jobs:
           }
 
       - name: Verify foreground terminal lifecycle in ConPTY
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         run: >-
           cargo test --package cccc --test tui_lifecycle --locked
           -- --test-threads=1
 
       - name: Verify abrupt daemon process-tree cleanup
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         run: >-
           cargo test --package cccc-pair-daemon --lib --locked
@@ -277,16 +294,19 @@ jobs:
           -- --test-threads=1
 
       - name: Verify Group copy path checks on Windows
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10
         run: >-
           cargo test --package cccc-pair-core --lib --locked group_copy
 
       - name: Set up Node for Windows npm entrypoint tests
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         uses: actions/setup-node@v7
         with:
           node-version: "24.19.0"
 
       - name: Verify Windows Kilo npm managed launch
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 3
         run: >-
           cargo test --package cccc-pair-daemon --lib --locked

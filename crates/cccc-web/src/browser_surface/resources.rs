@@ -8,6 +8,7 @@ use cccc_client::DaemonClient;
 use cccc_contracts::DaemonRequest;
 use cccc_daemon::session_owner::browser::{
     BrowserConnection, BrowserLaunchSpec, BrowserMode, BrowserPage, BrowserResource,
+    BrowserResourceState,
 };
 use serde_json::{Map, Value, json};
 use std::time::{Duration, Instant};
@@ -93,6 +94,32 @@ impl OwnerResources {
             .take()
             .ok_or_else(|| anyhow!("the session owner returned a browser that is not ready"))?;
         Ok((resource, connection))
+    }
+
+    /// Observe the exact process through its holder. A missing entry or an
+    /// unavailable holder cannot establish that the browser exited.
+    pub async fn wait_for_exit(&self, held: &HeldResource) -> bool {
+        let observe = async {
+            loop {
+                let mut result = self.call("browser_resources", json!({})).await.ok()?;
+                let resources: Vec<BrowserResource> =
+                    serde_json::from_value(result.remove("resources")?).ok()?;
+                let current = resources.iter().find(|resource| {
+                    resource.instance == held.instance && resource.resource_id == held.resource_id
+                })?;
+                match current.state {
+                    BrowserResourceState::Exited => return Some(()),
+                    BrowserResourceState::Ready => {
+                        tokio::time::sleep(super::KEPT_BROWSER_ENDING_RETRY).await
+                    }
+                    _ => return None,
+                }
+            }
+        };
+        matches!(
+            tokio::time::timeout(super::BROWSER_EXIT_TIMEOUT, observe).await,
+            Ok(Some(()))
+        )
     }
 
     /// Replaces the owner's record of the pages this Web uses in `held`.

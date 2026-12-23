@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 from collections import Counter
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -130,8 +131,23 @@ def codex_events(model, call_id, args):
 
 
 class Model(BaseHTTPRequestHandler):
+    door = Counter()  # This turn's requests as they arrive, before anything below reads or refuses them.
+
     def log_message(self, *args):
         pass  # Never log requests or headers.
+
+    def parse_request(self):
+        parsed = super().parse_request()
+        if parsed:
+            path = self.path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+            path = path if path in ("responses", "messages", "models") else "other"
+            method = self.command if self.command in ("GET", "POST") else "other"
+            length = self.headers.get("Content-Length", "")
+            sized = "sized" if length.isdigit() else "odd length" if length else "no length"
+            self.door[f"{method} {path} {sized}"] += 1
+        else:
+            self.door["unreadable"] += 1
+        return parsed
 
     def send_json(self, data, status=200):
         payload = json.dumps(data).encode()
@@ -274,6 +290,7 @@ def check_ledger(home, group, turns, deadline):
 def check_turn(home, group, model, turns, number, before_reply=None):
     print(f"turn {number}: delivery", flush=True)
     earlier = turns[-1].text if turns and turns[-1].number else ""
+    Model.door.clear()
     turn = model.turn = Turn(group, number, earlier, before_reply is not None)
     turns.append(turn)
     message = rpc(
@@ -448,6 +465,7 @@ def supports_keep(version, runtime):
 
 def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False, require_keep=False):
     print(f"Verifying {runtime}: installation", flush=True)
+    Model.door.clear()  # A failure before the first turn must not report the previous runtime's requests.
     parent = None if os.name == "nt" else "/tmp"
     # Windows can still hold the updated program briefly after its daemon stops.
     directory = tempfile.TemporaryDirectory(dir=parent, ignore_cleanup_errors=os.name == "nt")
@@ -606,6 +624,46 @@ def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False, require
                     diagnostics("daemon", log.read_text(encoding="utf-8", errors="replace") if log.exists() else "")
                     diagnostics("member", getattr(model, "reason", None))
                     diagnostics("RPC", getattr(error, "detail", None))
+                    diagnostics("requests", dict(Model.door) or "none")
+                    if runtime == "codex":
+                        diagnostics("Codex", codex_record(Path(env["CODEX_HOME"])))
+
+
+CODEX_KINDS = {
+    "session_meta", "turn_context", "world_state", "compacted", "event_msg", "response_item", "thread_settings_applied",
+    "task_started", "user_message", "agent_message", "task_complete", "turn_aborted", "message", "function_call",
+    "function_call_output", "reasoning", "user", "assistant", "developer", "interrupted", "replaced", "review_ended",
+    "budget_limited",
+}
+
+
+def codex_record(home):
+    """What Codex itself wrote about its turns: known kinds and seconds since the first record, never content."""
+    lines = []
+    for path in sorted((home / "sessions").rglob("*.jsonl")):
+        first = None
+        try:
+            rows = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines.append("unreadable file")
+            continue
+        for line in rows:
+            try:
+                row = json.loads(line)
+                payload = row["payload"]
+                at = datetime.fromisoformat(row["timestamp"]).timestamp()
+                kinds = [row["type"], *(payload.get(key) for key in ("type", "role", "reason"))]
+            except (ValueError, LookupError, TypeError, AttributeError):
+                lines.append("unreadable record")
+                continue
+            if "token_count" in kinds:
+                continue
+            first = at if first is None else first
+            kinds = [kind if kind in CODEX_KINDS else "other" for kind in kinds if isinstance(kind, str)]
+            if "task_complete" in kinds:
+                kinds += [f"has {key}" for key in ("error", "last_agent_message") if payload.get(key) is not None]
+            lines.append(f"{at - first:.1f}s {' '.join(kinds)}")
+    return "\n".join(lines) or "no session file"
 
 
 def diagnostics(source, text):

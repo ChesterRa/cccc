@@ -107,7 +107,8 @@ jobs:
 
   windows-installer:
     needs: web-bundle
-    runs-on: windows-latest
+    # Match the release and desktop checks. CI also tests windows-latest.
+    runs-on: windows-2022
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -120,6 +121,9 @@ jobs:
           name: nightly-web
           path: web/dist
 
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14" }
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@1.91.0
 
@@ -127,6 +131,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build native Windows installer fixture
+        id: build
         run: cargo build --release --locked -p cccc --bin cccc
 
       - name: Test Windows installer ownership and PATH handling
@@ -134,9 +139,12 @@ jobs:
         timeout-minutes: 15
         run: scripts/tests/install_windows.ps1
 
+      # A failed check must not hide the results of the checks after it.
       - uses: actions/setup-node@v7
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with: { node-version: "24.19.0" }
       - name: Check this Windows build with Claude Code and Codex (loopback model, network available)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -148,6 +156,7 @@ jobs:
 
       # A release build of these tests did not finish within 15 minutes.
       - name: Test browser delivery and connector replies across Windows restarts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 30
         env:
@@ -166,6 +175,7 @@ jobs:
 
       # Rebuild with a second version only after all tests of the original binary.
       - name: Update a standalone Windows installation from the Web with and without preserving agents
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 25
         shell: pwsh
         run: python -IBu scripts/tests/attended_update.py windows-update target/release/cccc.exe

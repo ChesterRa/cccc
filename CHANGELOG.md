@@ -37,6 +37,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   an error and leaves the agent stopped.
 - On Windows, a script that reads the output of `cccc daemon start` no longer
   waits until the daemon stops.
+- Opening a ChatGPT Web Model window at the moment its browser closed with the
+  last window could fail with an error. CCCC now confirms that this browser has
+  ended and opens the window in a new one.
 - Installing and updating on Windows is faster. Windows PowerShell slowed the
   download and unpacking by drawing their progress.
 - After an update from the Web or the terminal interface, if the new version

@@ -352,11 +352,13 @@ def test_nightly_workflow_owns_slow_native_verification() -> None:
         "windows-installer",
         "notify-failure",
     }
-    assert not any(
-        step.get("uses", "").startswith("actions/setup-python")
-        for job in jobs.values()
+    # Only the Windows checks are Python scripts.
+    assert {
+        name
+        for name, job in jobs.items()
         for step in job["steps"]
-    )
+        if step.get("uses", "").startswith("actions/setup-python")
+    } == {"windows-installer"}
     assert not (ROOT / ".github/workflows/post-merge.yml").exists()
 
 

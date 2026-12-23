@@ -32,6 +32,7 @@ use cccc_daemon::session_owner::browser::{
 use chromiumoxide::Page;
 use chromiumoxide::browser::Browser;
 use chromiumoxide::cdp::browser_protocol::target::{CloseTargetParams, GetTargetsParams};
+use chromiumoxide::error::CdpError;
 use futures_util::future::join_all;
 use navigation::goto_dom_content_loaded;
 use owner::BrowserOwner;
@@ -556,7 +557,7 @@ impl BrowserSurfaces {
         let _operation_guard = operation.lock().await;
         self.bind_profile(key, &profile).await?;
         self.closed_pages.lock().await.remove(key);
-        // A failed attempt opened no page, so trying again repeats nothing.
+        // Retry only if no new page can remain from the failed attempt.
         let deadline = std::time::Instant::now() + KEPT_BROWSER_ENDING_WAIT;
         let result = loop {
             let result = self
@@ -765,22 +766,32 @@ impl BrowserSurfaces {
         let initialized = async {
             let owner = owner.read().await;
             if shared_browser {
-                let kept = owner.held.is_some();
-                let page = new_shared_window(&owner.browser, actor_identity.is_some(), placement)
-                    .await
-                    .map_err(|error| {
-                        // Only Chrome's answer refusing the new target proves
-                        // no window opened; a timeout can follow a created one.
-                        // The marker sits under the message users see.
-                        let refused = matches!(error, chromiumoxide::error::CdpError::Chrome(_));
+                let created =
+                    new_shared_window(&owner.browser, actor_identity.is_some(), placement).await;
+                let page = match created {
+                    Ok(page) => page,
+                    Err(error) => {
+                        // Chrome can refuse CreateTarget as its last window closes.
+                        // A lost reply might leave a window, so in that case the
+                        // holder must confirm this browser's exit before we retry.
+                        let held = owner.held.clone();
+                        drop(owner);
+                        let retry = match (held, self.resources.get()) {
+                            (Some(held), Some(resources)) => {
+                                matches!(error, CdpError::Chrome(_))
+                                    || resources.wait_for_exit(&held).await
+                            }
+                            _ => false,
+                        };
                         let error = anyhow::Error::new(error);
-                        if kept && refused {
+                        let error = if retry {
                             error.context(KeptBrowserEnding)
                         } else {
                             error
-                        }
-                    })
-                    .context("create shared browser window")?;
+                        };
+                        return Err(error).context("create shared browser window");
+                    }
+                };
                 // Only the freshly launched owner has unowned startup pages.
                 // Later blank windows may belong to another Actor navigating.
                 if new_owner {

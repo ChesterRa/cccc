@@ -298,6 +298,48 @@ async fn kept_browser_returns_to_the_next_web_and_reopens_after_it_ends() {
     let browser = restarted.expect("new browser");
     assert!(running(browser));
 
+    // This test runs on a single-threaded executor. Poll the open through
+    // submission, then interrupt the handler before it can answer CreateTarget.
+    let open_other = || {
+        let open =
+            second.ensure_open_shared_actor(OTHER, &profile, &url, (800, 600), "gen", CREATED_AT);
+        Box::pin(tokio::task::unconstrained(open))
+    };
+    let mut pending = open_other();
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    lose_connection(&second).await;
+    let error = pending
+        .await
+        .expect_err("no duplicate window in a live browser");
+    assert!(
+        matches!(
+            error.downcast_ref::<chromiumoxide::error::CdpError>(),
+            Some(chromiumoxide::error::CdpError::ChannelSendError(_))
+        ),
+        "{error:#}"
+    );
+    let connected = second
+        .ensure_open_shared_actor(KEY, &profile, &url, (800, 600), "gen", CREATED_AT)
+        .await
+        .expect("reconnect after the lost reply");
+    assert_eq!(pid(&connected), browser);
+
+    // Lose the same reply while the browser itself exits. Only this case
+    // can safely open a replacement window.
+    let mut pending = open_other();
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    let killed = std::process::Command::new("kill")
+        .args(["-KILL", &browser.to_string()])
+        .status()
+        .expect("run kill");
+    assert!(killed.success(), "end the kept browser");
+    lose_connection(&second).await;
+    let reopened = pending.await.expect("reopen after the old browser exits");
+    assert!(!running(browser));
+    assert_ne!(pid(&reopened), browser);
+    let browser = pid(&reopened);
+    assert!(running(browser));
+
     // Stopping the daemon stops the browser the owner kept.
     crate::shutdown::browser_surfaces(&second).await;
     assert!(running(browser), "a stopping Web leaves the kept browser");
