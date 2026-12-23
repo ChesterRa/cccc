@@ -4,9 +4,56 @@ Native sessions are Codex, Claude Code, Pi and OpenCode V2 CLI sessions started 
 
 This is an experimental integration for Linux (including WSL), macOS and native Windows. The macOS and native Windows paths still require native-platform acceptance testing; Linux/WSL validation is not a Windows guarantee. It does not import or fork native session history, launch a replacement session, or require provider API keys. Your original runtime retains its account, model, approvals, context and terminal.
 
-Other runtimes, such as the Antigravity App or CLI, cannot be attached yet.
+Antigravity CLI also supports [on-demand delivery](#antigravity-cli-on-demand) with a workspace hook.
 
 Sessions on another computer can use the [LAN session connector](#connect-sessions-from-another-computer-lan-or-public-relay) below. The ordinary local integration keeps its same-user/same-Home boundary; each computer owns its own native session metadata.
+
+## Antigravity CLI on demand
+
+An independently started Antigravity CLI can receive one Group delivery when
+you ask it to. This experimental path uses the official
+[PreInvocation hook](https://antigravity.google/docs/hooks/) in a trusted
+Linux or WSL workspace with `agy` 1.5.22 or newer. It has no background
+listener. Use [managed Antigravity](runtimes.md#antigravity-tui-or-official-acp)
+for continuous delivery. The Antigravity App and native Windows hook setup
+are outside this integration.
+
+Start the CCCC daemon. Make sure `cccc` is on the CLI's PATH and both processes
+use the same `CCCC_HOME`. Merge the named entry below into the workspace's
+`.agents/hooks.json`, preserving other hooks. Review and enable it in
+`/hooks`. Use a trusted absolute path to the executable if needed.
+
+```json
+{
+  "cccc-wait": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "exec cccc sessions hook --runtime antigravity",
+        "timeout": 35
+      }
+    ]
+  }
+}
+```
+
+1. In the original agy conversation type exactly `CCCC wait`. This is a
+   normal prompt and can consume a model turn, including on timeout.
+2. During the 20-second wait, run `cccc sessions list` in a second terminal.
+   Use the returned source ID with `cccc sessions join --group GROUP --sources SOURCE`
+   or send directly with `cccc sessions send --to SOURCE --text "Hello"`.
+3. The hook returns one delivery as a user message and disconnects. A
+   successful write to the hook output confirms transport only. It cannot
+   confirm model execution, tool approval or completion. The CLI can reply
+   with `cccc reply --group GROUP --by ACTOR EVENT "Reply"`
+   using ordinary command permissions. This keeps the original audience.
+   Review the command in agy. No source-aware MCP server is installed.
+
+Repeat the prompt to receive again. Between waits, the member remains in its
+Group but appears offline. A different conversation or a restarted agy process
+gets a different source ID and must join separately. Remove the workspace
+hook to stop future waits. This hook ignores subagents, later invocations of
+the same turn, and CCCC-managed actors. It never reads the native transcript.
 
 ## Enable once
 

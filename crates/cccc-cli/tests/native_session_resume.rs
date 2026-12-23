@@ -312,3 +312,105 @@ async fn an_idle_claude_receiver_waits_longer_after_each_empty_answer() {
 }
 
 cccc_daemon::session_owner_test_entry!();
+
+#[tokio::test]
+async fn antigravity_wait_joins_receives_one_message_and_disconnects() {
+    let temp = tempfile::tempdir().expect("isolated workspace");
+    let home = HomeLayout::from_path(temp.path().join("cccc")).expect("home");
+    let daemon_home = home.clone();
+    let daemon = tokio::spawn(async move { cccc_daemon::run(daemon_home).await });
+    let client = DaemonClient::new(home.clone());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while client
+            .call(&DaemonRequest {
+                v: 1,
+                op: "ping".into(),
+                args: Map::new(),
+            })
+            .await
+            .is_err()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("daemon ready");
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut hook = isolated_command(temp.path(), &home)
+        .args(["sessions", "hook", "--runtime", "antigravity"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("native hook");
+    let event = json!({"hookEventName":"PreInvocation","invocationNum":0,
+        "conversationId":id,"rootConversationId":id,"cwd":temp.path(),"lastUserInput":"CCCC wait"});
+    hook.stdin
+        .take()
+        .expect("hook input")
+        .write_all(event.to_string().as_bytes())
+        .await
+        .expect("hook payload");
+    let source = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let sources = call(&client, "local_session_list", json!({})).await;
+            if let Some(source) = sources["sources"][0]["source_id"].as_str() {
+                assert_eq!(sources["sources"][0]["runtime"], "antigravity");
+                return source.to_owned();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("receive lease");
+    let created = call(
+        &client,
+        "local_session_conversation",
+        json!({"source_ids":[source]}),
+    )
+    .await;
+    let group = &created["group_id"];
+    let sent = call(&client,"send",json!({"group_id":group,"by":"user","to":["antigravity-1"],"text":"native pull check","message_mode":"send"})).await;
+    let output = tokio::time::timeout(Duration::from_secs(8), hook.wait_with_output())
+        .await
+        .expect("delivery deadline")
+        .expect("hook result");
+    assert!(output.status.success());
+    let result: Value = serde_json::from_slice(&output.stdout).expect("one hook response");
+    let steps = result["injectSteps"].as_array().expect("steps");
+    assert_eq!(steps.len(), 1);
+    let message = steps[0]["userMessage"].as_str().expect("user step");
+    assert!(message.contains(sent["event"]["id"].as_str().expect("event ID")));
+    assert!(message.contains("native pull check"));
+    assert!(message.contains(&format!(
+        "cccc reply --group {} --by antigravity-1 {}",
+        group.as_str().expect("Group"),
+        sent["event"]["id"].as_str().expect("event ID")
+    )));
+    assert_eq!(
+        call(&client, "local_session_list", json!({})).await["sources"],
+        json!([])
+    );
+    let response = isolated_command(temp.path(), &home)
+        .args([
+            "reply",
+            "--group",
+            group.as_str().expect("Group"),
+            "--by",
+            "antigravity-1",
+            sent["event"]["id"].as_str().expect("event ID"),
+            "received",
+        ])
+        .output()
+        .await
+        .expect("reply command");
+    assert!(
+        response.status.success(),
+        "{}",
+        String::from_utf8_lossy(&response.stderr)
+    );
+    let reply: Value = serde_json::from_slice(&response.stdout).expect("reply");
+    assert_eq!(reply["event"]["by"], "antigravity-1");
+    call(&client, "shutdown", json!({})).await;
+    daemon.await.expect("task").expect("clean shutdown");
+}

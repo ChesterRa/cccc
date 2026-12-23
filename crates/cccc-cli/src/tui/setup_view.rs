@@ -439,6 +439,9 @@ fn next_steps(app: &App, runtime: LocalSessionRuntime, check: Option<&SetupInspe
             steps
         }
         LocalSessionRuntime::Pi => "Run /reload in Pi, or start Pi.".to_owned(),
+        LocalSessionRuntime::Antigravity => {
+            "Type CCCC wait in the configured agy session.".to_owned()
+        }
         LocalSessionRuntime::Opencode => {
             "Reopen the OpenCode session. A blank new session needs a first message.".to_owned()
         }
