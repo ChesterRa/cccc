@@ -1440,19 +1440,26 @@ fn actor_from_args(request: &DaemonRequest) -> Result<Actor, OpError> {
     serde_json::from_value(value).map_err(OpError::invalid)
 }
 
-fn normalize_default_scope_key(group: &GroupDoc, reference: &str) -> Result<String, OpError> {
+pub(super) fn scope_not_attached(reference: &str) -> OpError {
+    let message = if std::path::Path::new(reference).is_absolute() {
+        format!("The directory '{reference}' is not attached to this Group.")
+    } else {
+        format!("scope not attached: {reference}")
+    };
+    OpError::new("scope_not_attached", message)
+}
+
+pub(super) fn normalize_default_scope_key(
+    group: &GroupDoc,
+    reference: &str,
+) -> Result<String, OpError> {
     let reference = reference.trim();
     if reference.is_empty() {
         return Ok(String::new());
     }
     group_scope::resolve_attached_scope(group, reference)
         .map(|scope| scope.scope_key.clone())
-        .ok_or_else(|| {
-            OpError::new(
-                "scope_not_attached",
-                format!("scope not attached: {reference}"),
-            )
-        })
+        .ok_or_else(|| scope_not_attached(reference))
 }
 
 fn private_env_arg(request: &DaemonRequest) -> Result<Option<BTreeMap<String, String>>, OpError> {

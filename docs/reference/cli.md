@@ -673,7 +673,8 @@ Notes:
   cannot confirm that every agent stopped, the update is not installed, the
   previous version is kept and CCCC stays stopped; finish stopping CCCC with
   `cccc daemon stop`, following what it reports, then run the update again. To update while agents keep running, run `cccc daemon stop --keep-agents`,
-  then `cccc update`, then `cccc daemon start`. When the daemon is not running,
+  then `cccc update`, then `cccc daemon start`. In a systemd service this
+  [can end the agents](/guide/operations#systemd-keep-agents). When the daemon is not running,
   the update goes ahead only if no agent is left running, or if CCCC kept them
   this way and the new version can reach each of them; otherwise it says why.
 - On Windows, standalone self-update continues in a separate PowerShell process

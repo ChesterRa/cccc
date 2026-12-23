@@ -279,7 +279,10 @@ pub(super) fn map_own_relay_reply(
             )
         })?;
     data.insert("reply_to".into(), json!(copy.id));
-    super::message_metadata::add_cross_group_reply_snapshot(&parent, data);
+    let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
+    if super::message_metadata::can_quote(home, &load(home, request)?, by.trim(), &parent.id)? {
+        super::message_metadata::add_cross_group_reply_snapshot(&parent, data);
+    }
     Ok(Some(parent.id))
 }
 
@@ -705,6 +708,15 @@ fn send_with_origin(
             &mut data,
             false,
             service_reply,
+        )?;
+        // Recipients are final here, for a local reply and a relayed copy. A
+        // question's replay below compares what is stored.
+        super::message_metadata::keep_readable_quote(
+            home,
+            &group,
+            &by,
+            local_caller.is_none(),
+            &mut data,
         )?;
         if asks {
             reply_questions::require_user_request(&by, &data)?;
@@ -1301,7 +1313,11 @@ fn cross_group_reply_request(
     request
         .args
         .insert("reply_to".into(), json!(source_event_id));
-    super::message_metadata::add_cross_group_reply_snapshot(target, &mut request.args);
+    request.args.remove("quote_text");
+    let by = string_arg(forwarded, "by").unwrap_or_else(|| "user".into());
+    if super::message_metadata::can_quote(home, &load(home, forwarded)?, by.trim(), &target.id)? {
+        super::message_metadata::add_cross_group_reply_snapshot(target, &mut request.args);
+    }
     Ok(request)
 }
 

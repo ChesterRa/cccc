@@ -277,6 +277,21 @@ fn nonactivating_attach_rejects_a_scope_collision_but_ordinary_attach_can_rebind
         ledger
     );
 
+    let rejected = call(
+        &home,
+        "group_use",
+        json!({"group_id":group.group_id,"path":projects[1],"by":"user"}),
+    );
+    let error = rejected.error.expect("not attached");
+    assert_eq!(error.code, "scope_not_attached");
+    assert!(error.message.contains("clone-b"));
+    assert_eq!(store.load(&group.group_id).expect("group"), before);
+    assert_eq!(Registry::load(&home).expect("registry"), registry);
+    assert_eq!(
+        std::fs::read(store.ledger_path(&group.group_id).expect("ledger")).expect("ledger"),
+        ledger
+    );
+
     // Both legacy omission and explicit activation retain deliberate rebinding.
     for (project, activate) in [(&projects[1], None), (&projects[0], Some(true))] {
         let mut args = json!({"group_id":group.group_id,"path":project,"by":"user"});
@@ -303,4 +318,40 @@ fn nonactivating_attach_rejects_a_scope_collision_but_ordinary_attach_can_rebind
             Some(group.group_id.clone())
         );
     }
+}
+
+#[test]
+fn actor_update_and_group_use_resolve_an_imported_directory_by_path() {
+    let temp = tempfile::tempdir().expect("fixture");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let id = store.create("imported", "").expect("group").group_id;
+    let dir = temp.path().join("project");
+    std::fs::create_dir(&dir).expect("project");
+    let mut imported = scope::detect(&dir).expect("scope");
+    imported.scope_key = "s_imported".into();
+    group_scope::attach_with_activation(&store, &id, imported.clone(), false).expect("attach");
+    success(
+        &home,
+        "actor_add",
+        json!({"group_id":id,"actor_id":"reader","enabled":false,"by":"user"}),
+    );
+    let changed = success(
+        &home,
+        "actor_update",
+        json!({"group_id":id,"actor_id":"reader","patch":{"default_scope_key":dir},"by":"user"}),
+    );
+    assert_eq!(changed["actor"]["default_scope_key"], imported.scope_key);
+    let activated = success(
+        &home,
+        "group_use",
+        json!({"group_id":id,"path":dir,"by":"user"}),
+    );
+    assert_eq!(activated["active_scope_key"], imported.scope_key);
+    assert_eq!(activated["event"]["scope_key"], imported.scope_key);
+    assert_eq!(activated["event"]["data"]["path"], imported.url);
+    assert_eq!(
+        Registry::load(&home).expect("registry").defaults[&imported.scope_key],
+        id
+    );
 }

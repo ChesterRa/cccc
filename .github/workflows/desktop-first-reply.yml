@@ -29,7 +29,8 @@ jobs:
     timeout-minutes: 15
     env:
       # A push tests this checkout's installers between two published versions.
-      CCCC_VERSION: ${{ inputs.version || '0.4.83' }}
+      # Codex on Windows may not take its first message before 0.4.85.
+      CCCC_VERSION: ${{ inputs.version || (matrix.os == 'windows-2022' && matrix.runtime == 'codex' && '0.4.85' || '0.4.84') }}
       CCCC_NO_MODIFY_PATH: "1"
     steps:
       - uses: actions/checkout@v7
@@ -44,11 +45,11 @@ jobs:
         run: CCCC_INSTALL_DIR="$RUNNER_TEMP/installed" sh scripts/install.sh
       - shell: bash
         run: |
-          npm install --prefix "$RUNNER_TEMP/cli" "${{ matrix.runtime == 'claude' && '@anthropic-ai/claude-code@2.1.354' || '@openai/codex@0.179.0' }}"
+          npm install --prefix "$RUNNER_TEMP/cli" "${{ matrix.runtime == 'claude' && '@anthropic-ai/claude-code@2.1.357' || '@openai/codex@0.180.0' }}"
           node -p "require('path').join(process.env.RUNNER_TEMP, 'cli', 'node_modules', '.bin')" >> "$GITHUB_PATH"
       - name: Check ordinary restart, optional update and in-flight keep on the final version (loopback model, network available)
         env:
-          UPGRADE_TO: ${{ github.event_name == 'push' && '0.4.84' || inputs.upgrade_to }}
+          UPGRADE_TO: ${{ github.event_name == 'push' && env.CCCC_VERSION != '0.4.85' && '0.4.85' || inputs.upgrade_to }}
         run: >-
           python -IBu scripts/tests/managed_cli_turns.py --first-reply --keep-restart --runtime ${{ matrix.runtime }}
           --binary "${{ runner.temp }}/installed/cccc${{ runner.os == 'Windows' && '.exe' || '' }}"

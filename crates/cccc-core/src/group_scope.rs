@@ -20,11 +20,17 @@ pub fn resolve_attached_scope<'a>(group: &'a GroupDoc, reference: &str) -> Optio
     if wanted.is_empty() {
         return None;
     }
-    group.scopes.iter().find(|scope| {
-        scope.scope_key == wanted
-            || scope.url == wanted
-            || paths_resolve_to_same_location(&scope.url, wanted)
-    })
+    let by_key = |key: &str| group.scopes.iter().find(|scope| scope.scope_key == key);
+    if let Some(scope) = by_key(wanted) {
+        return Some(scope);
+    }
+    let selected = group
+        .scopes
+        .iter()
+        .find(|scope| scope.url == wanted || paths_resolve_to_same_location(&scope.url, wanted))?;
+    // Only the key survives a save. In an imported Group a duplicate key could
+    // otherwise select a different checkout when the member starts.
+    by_key(&selected.scope_key).filter(|scope| scope.url == selected.url)
 }
 
 /// Next-launch configuration, not the workspace of an already running owner.
@@ -200,10 +206,12 @@ fn detach_with(
     )
 }
 
-pub fn activate(store: &GroupStore, group_id: &str, scope_key: &str) -> io::Result<GroupDoc> {
-    activate_with(store, group_id, scope_key, |result| {
+pub fn activate(store: &GroupStore, group_id: &str, reference: &str) -> io::Result<GroupDoc> {
+    activate_with(store, group_id, reference, |result| {
         Registry::mutate(store.home(), |registry| {
-            registry.defaults.insert(scope_key.into(), group_id.into());
+            registry
+                .defaults
+                .insert(result.active_scope_key.clone(), group_id.into());
             if let Some(meta) = registry.groups.get_mut(group_id) {
                 meta.default_scope_key.clone_from(&result.active_scope_key);
             }
@@ -215,23 +223,16 @@ pub fn activate(store: &GroupStore, group_id: &str, scope_key: &str) -> io::Resu
 fn activate_with(
     store: &GroupStore,
     group_id: &str,
-    scope_key: &str,
+    reference: &str,
     update_registry: impl FnOnce(&GroupDoc) -> io::Result<()>,
 ) -> io::Result<GroupDoc> {
     store.mutate_with_rollback(
         group_id,
         |group| {
-            if !group
-                .scopes
-                .iter()
-                .any(|scope| scope.scope_key == scope_key)
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "scope not attached",
-                ));
-            }
-            group.active_scope_key = scope_key.into();
+            group.active_scope_key = resolve_attached_scope(group, reference)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "scope not attached"))?
+                .scope_key
+                .clone();
             Ok(group.clone())
         },
         update_registry,
@@ -323,6 +324,55 @@ mod tests {
         assert_eq!(normalize_actor_scope_keys(&mut group), 1);
         assert_eq!(group.actors[0].default_scope_key, "s_project");
         assert_eq!(normalize_actor_scope_keys(&mut group), 0);
+    }
+
+    #[test]
+    fn selecting_by_directory_preserves_imported_keys_and_rejects_ambiguous_pins() {
+        let temp = tempfile::tempdir().expect("fixture");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home).expect("store");
+        let id = store.create("imported", "").expect("group").group_id;
+        let dir = temp.path().join("Project");
+        std::fs::create_dir(&dir).expect("directory");
+        let scope = Scope {
+            scope_key: "s_imported".into(),
+            url: dir
+                .canonicalize()
+                .expect("root")
+                .to_string_lossy()
+                .into_owned(),
+            label: "Project".into(),
+            git_remote: String::new(),
+        };
+        attach_with_activation(&store, &id, scope.clone(), false).expect("attach");
+        let mut group = activate(&store, &id, dir.to_str().expect("path")).expect("activate");
+        assert_eq!(group.active_scope_key, "s_imported");
+        assert_eq!(
+            Registry::load(store.home()).expect("registry").defaults["s_imported"],
+            id
+        );
+        #[cfg(windows)]
+        {
+            let plain = scope
+                .url
+                .strip_prefix(r"\\?\")
+                .expect("canonical Windows path");
+            assert_eq!(resolve_attached_scope(&group, plain), Some(&scope));
+            let alias = temp.path().join("PROJECT");
+            if alias.is_dir() {
+                assert_eq!(
+                    resolve_attached_scope(&group, alias.to_str().expect("path")),
+                    Some(&scope)
+                );
+            }
+        }
+        let other = temp.path().join("other").to_string_lossy().into_owned();
+        group.scopes.push(Scope {
+            url: other.clone(),
+            ..scope.clone()
+        });
+        assert!(resolve_attached_scope(&group, &other).is_none());
+        assert_eq!(resolve_attached_scope(&group, "s_imported"), Some(&scope));
     }
 
     #[test]

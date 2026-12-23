@@ -153,7 +153,7 @@ jobs:
         timeout-minutes: 15
         run: |
           $cli = Join-Path $env:RUNNER_TEMP "managed-cli"
-          npm install --prefix $cli '@anthropic-ai/claude-code@2.1.354' '@openai/codex@0.179.0'
+          npm install --prefix $cli '@anthropic-ai/claude-code@2.1.357' '@openai/codex@0.180.0'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:PATH = (Join-Path $cli "node_modules/.bin") + ";" + $env:PATH
           python -IBu scripts/tests/managed_cli_turns.py --first-reply --keep-restart --require-keep --binary target/release/cccc.exe

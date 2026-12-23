@@ -6,10 +6,8 @@ use super::*;
 // disappear through the lazily subscribed global endpoint.
 // No provider credentials or paid inference are required.
 #[tokio::test]
+#[ignore = "runs the real Kilo CLI offline; ci.yml selects it"]
 async fn live_kilo_submitted_model_reaches_acp_when_enabled() {
-    if std::env::var("CCCC_KILO_MODEL_SYNC_LIVE").as_deref() != Ok("1") {
-        return;
-    }
     for _ in 0..3 {
         submitted_model_reaches_acp("kilo", "KILO").await;
     }

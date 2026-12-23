@@ -40,6 +40,8 @@ mod presentation_ops;
 mod profile_access;
 #[path = "suite/registry_reconcile.rs"]
 mod registry_reconcile;
+#[path = "suite/reply_quote_visibility.rs"]
+mod reply_quote_visibility;
 #[path = "suite/reply_requests.rs"]
 mod reply_requests;
 #[path = "suite/running_owner.rs"]

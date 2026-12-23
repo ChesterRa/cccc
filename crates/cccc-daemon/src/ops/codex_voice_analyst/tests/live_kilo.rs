@@ -8,18 +8,14 @@ use std::time::Duration;
 /// Native Kilo + real ACP/HTTP, with a local model and isolated provider state.
 /// No user credentials or paid inference. Actor and Analyst use the same probe.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "runs the real Kilo CLI offline; ci.yml selects it"]
 async fn live_kilo_shared_actor_and_analyst_when_enabled() {
-    if std::env::var("CCCC_KILO_MANAGED_LIVE").as_deref() != Ok("1") {
-        return;
-    }
     shared_actor_and_analyst(ActorRuntime::Kilo, "KILO").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "runs the real OpenCode CLI against a local model; run it by hand"]
 async fn live_opencode_shared_actor_and_analyst_with_local_model_when_enabled() {
-    if std::env::var("CCCC_OPENCODE_MANAGED_LOCAL").as_deref() != Ok("1") {
-        return;
-    }
     shared_actor_and_analyst(ActorRuntime::Opencode, "OPENCODE").await;
 }
 

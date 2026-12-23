@@ -7889,10 +7889,20 @@ sandbox, so the browser's own viewer can show it. Unrecognized content remains
 
 #### `reply`
 
-Append a `chat.message` with `reply_to` and `quote_text`. Connect replies derive
-the qualified destination and participant from the original local event, as
-specified in [CCCC_CONNECT_V1.md](CCCC_CONNECT_V1.md). Historical manual Bridge
-routes are rejected; their provenance sender is never a local recipient token.
+Append a `chat.message` with `reply_to` and, when allowed, `quote_text`. Connect
+replies derive the qualified destination and participant from the original local
+event, as specified in [CCCC_CONNECT_V1.md](CCCC_CONNECT_V1.md). Historical
+manual Bridge routes are rejected; their provenance sender is never a local
+recipient token.
+
+A reply from an agent carries `quote_text` only when its author and every member
+it reaches can read the parent with `message_history`. `@foreman` and `@peers`
+count as every member, because the role can pass to another member who then
+reads the reply. Otherwise the reply is stored without `quote_text`. Chet has
+the user's authority: a reply from Chet is checked only for the members it
+reaches, and a reply to Chet is not checked for Chet. The same rules apply to a
+`send` with `reply_to` and to the copy a cross-Group reply writes. A reply by
+the user in the same Group keeps its quote.
 
 When a new local reply addresses a concrete Actor ID from the parent event's
 `by` or `data.to`, that ID must still belong to a visible Group member.

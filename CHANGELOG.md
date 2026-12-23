@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Fixed
+
+- `cccc actor add`, `update` and `switch` with `--scope`, and `cccc group
+  use`, could select the wrong checkout when two directories shared a Git
+  remote. These commands now reject a directory that is not attached to the
+  Group. They also recognize attached directories in imported Groups whose
+  saved project keys differ from those computed locally.
+- An agent's reply could quote the start of a message to agents who could not
+  read that message themselves. A reply now carries the quote only when its
+  author and every agent it reaches can read the original.
+- The operations guide recommended `KillMode=mixed` for a systemd service and
+  `cccc daemon stop --keep-agents` for keeping agents. Together they end the
+  agents. The guide now says so and points to updating from the Web.
+
 ## [0.4.85]
 
 ### Added

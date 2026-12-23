@@ -3,10 +3,8 @@ use cccc_core::HomeLayout;
 use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "runs the real Claude Code CLI offline; ci.yml selects it"]
 async fn live_claude_empty_session_resumes_without_a_prompt() {
-    if std::env::var("CCCC_CLAUDE_EMPTY_LIVE").as_deref() != Ok("1") {
-        return;
-    }
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     home.initialize().expect("initialize home");

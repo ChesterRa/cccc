@@ -114,20 +114,18 @@ def test_web_ci_uses_managed_node_and_composite_vite_plus_check() -> None:
 def test_native_empty_session_smoke_is_enabled_without_provider_secrets() -> None:
     steps = _workflow()["jobs"]["rust-linux"]["steps"]
     install = next(step for step in steps if step.get("name") == "Install verified native CLI versions")
-    assert "@openai/codex@0.179.0" in install["run"]
-    assert "@anthropic-ai/claude-code@2.1.354" in install["run"]
+    assert "@openai/codex@0.180.0" in install["run"]
+    assert "@anthropic-ai/claude-code@2.1.357" in install["run"]
     assert "@kilocode/cli@7.10.0" in install["run"]
     smoke = next(step for step in steps if step.get("name") == "Verify native sessions without external model access")
     assert smoke["timeout-minutes"] == "5"
-    assert smoke["env"]["CCCC_CODEX_EMPTY_LIVE"] == "1"
-    assert smoke["env"]["CCCC_CLAUDE_EMPTY_LIVE"] == "1"
-    assert smoke["env"]["CCCC_KILO_MANAGED_LIVE"] == "1"
-    assert smoke["env"]["CCCC_KILO_MODEL_SYNC_LIVE"] == "1"
     assert smoke["env"]["CCCC_LAUNCHER_PATH"].endswith("/target/debug/cccc")
     assert "cargo build --package cccc --bin cccc --locked" in smoke["run"]
     assert "live_codex_empty_actor_and_analyst_resume_with_native_terminal" in smoke["run"]
     assert "live_claude_empty_session_resumes_without_a_prompt" in smoke["run"]
-    assert "live_kilo -- --test-threads=1" in smoke["run"]
+    assert "live_kilo_ -- --ignored --test-threads=1" in smoke["run"]
+    # These tests are ignored by default, so a run without --ignored would test nothing.
+    assert smoke["run"].count("-- --ignored --test-threads=1") == 3
     assert "secrets." not in json.dumps(smoke)
 
 
@@ -178,7 +176,7 @@ def test_rust_linux_job_is_python_free_and_reuses_one_workspace() -> None:
     # resolves dependency features differently and recompiles the workspace.
     assert "cargo nextest run --workspace --locked --profile ci\n" in test_runs
     assert "--package cccc-pair-daemon" not in test_runs
-    assert "cargo test --workspace --lib --locked -- --list" in test_runs
+    assert "cargo test --workspace --lib --locked -- --list --ignored >" in test_runs
     nextest = next(step for step in job["steps"] if step.get("name") == "Install cargo-nextest")
     assert nextest["uses"].startswith("taiki-e/install-action@")
     assert nextest["with"]["tool"].startswith("cargo-nextest@0.9.")

@@ -9,7 +9,7 @@ use cccc_contracts::local_session::LocalSessionRuntime;
 use cccc_contracts::{ActorRuntime, DaemonResponse};
 use cccc_core::local_sessions::{self as native, NativeHost, NativeSession};
 use cccc_core::profiles::ProfileStore;
-use cccc_core::{ledger, scope};
+use cccc_core::{group_scope, ledger, scope};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

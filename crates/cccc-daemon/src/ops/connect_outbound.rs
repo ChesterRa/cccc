@@ -313,7 +313,9 @@ fn send_with_reply(
         event
             .data
             .insert("reply_to".into(), json!(reply.local_event.id));
-        super::message_metadata::add_reply_snapshot(&reply.local_event, &mut event.data);
+        if super::message_metadata::can_quote(home, &source, by, &reply.local_event.id)? {
+            super::message_metadata::add_reply_snapshot(&reply.local_event, &mut event.data);
+        }
     }
     super::message_metadata::add_sender_snapshot(&source, by, &mut event.data);
     let mut entry = connect_delivery::reserve(

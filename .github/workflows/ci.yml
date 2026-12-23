@@ -409,27 +409,23 @@ jobs:
         with:
           node-version: "24.19.0"
       - name: Install verified native CLI versions
-        run: npm install --global @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.354 @kilocode/cli@7.10.0
+        run: npm install --global @openai/codex@0.180.0 @anthropic-ai/claude-code@2.1.357 @kilocode/cli@7.10.0
       - name: Verify native sessions without external model access
         timeout-minutes: 5
         env:
           CCCC_LAUNCHER_PATH: ${{ github.workspace }}/target/debug/cccc
-          CCCC_CODEX_EMPTY_LIVE: "1"
-          CCCC_CLAUDE_EMPTY_LIVE: "1"
-          CCCC_KILO_MANAGED_LIVE: "1"
-          CCCC_KILO_MODEL_SYNC_LIVE: "1"
         run: |
           cargo build --package cccc --bin cccc --locked
           # --workspace reuses the test build above; the live probes exist only
           # in cccc-pair-daemon.
-          cargo test --workspace --lib --locked -- --list > offline-native-tests.txt
+          cargo test --workspace --lib --locked -- --list --ignored > offline-native-tests.txt
           python3 scripts/check_offline_native_tests.py offline-native-tests.txt
           cargo test --workspace --lib --locked \
-            live_codex_empty_actor_and_analyst_resume_with_native_terminal -- --test-threads=1
+            live_codex_empty_actor_and_analyst_resume_with_native_terminal -- --ignored --test-threads=1
           cargo test --workspace --lib --locked \
-            live_claude_empty_session_resumes_without_a_prompt -- --test-threads=1
+            live_claude_empty_session_resumes_without_a_prompt -- --ignored --test-threads=1
           cargo test --workspace --lib --locked \
-            live_kilo -- --test-threads=1
+            live_kilo_ -- --ignored --test-threads=1
       - name: Verify managed CLI turns against loopback models
         timeout-minutes: 5
         run: |

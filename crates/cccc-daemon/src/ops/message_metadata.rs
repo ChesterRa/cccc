@@ -1,6 +1,11 @@
+use std::collections::HashSet;
+
 use cccc_contracts::Event;
-use cccc_core::{GroupDoc, actors};
+use cccc_core::{GroupDoc, HomeLayout, actors, ledger};
 use serde_json::{Map, Value};
+
+use super::{actor_delivery, event_prefix};
+use crate::dispatch::OpError;
 
 const QUOTE_PREVIEW_CHARS: usize = 100;
 
@@ -81,6 +86,87 @@ pub fn add_cross_group_reply_snapshot(target: &Event, data: &mut Map<String, Val
     if let Some(quote) = text.or_else(title) {
         add_quote_snapshot(quote, data);
     }
+}
+
+/// The members who can read `parent_id` with `message_history`: it was sent by
+/// or to them after they joined.
+fn quote_readers(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    parent_id: &str,
+) -> Result<HashSet<String>, OpError> {
+    let path = crate::dispatch::store(home)?
+        .ledger_path(&group.group_id)
+        .map_err(OpError::io)?;
+    ledger::inspect_status(&path, |events, positions, generations| {
+        let Some((index, parent)) = positions
+            .get(parent_id)
+            .and_then(|index| Some((*index, events.get(*index)?)))
+        else {
+            return HashSet::new();
+        };
+        group
+            .actors
+            .iter()
+            .map(|actor| actor.id.as_str())
+            .filter(|id| {
+                index >= generations.get(*id).copied().unwrap_or(0)
+                    && event_prefix::readable_by(group, parent, id)
+            })
+            .map(str::to_owned)
+            .collect()
+    })
+    .map_err(OpError::io)
+}
+
+/// Whether `by` may quote `parent_id`. Chet has the user's authority, and both
+/// can read the whole Group.
+pub(super) fn can_quote(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    by: &str,
+    parent_id: &str,
+) -> Result<bool, OpError> {
+    Ok(matches!(by, "user" | actors::CHET_SERVICE_PRINCIPAL)
+        || quote_readers(home, group, parent_id)?.contains(by))
+}
+
+/// Drop the quote from a reply unless its author and every member it reaches
+/// can read the parent. The user's own reply keeps it. Any member may hold a
+/// role later and read the reply then, so a role counts as every member.
+/// `relayed` marks a copy from another Group, where its author was checked.
+pub(super) fn keep_readable_quote(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    by: &str,
+    relayed: bool,
+    data: &mut Map<String, Value>,
+) -> Result<(), OpError> {
+    let Some(parent_id) = data
+        .get("reply_to")
+        .and_then(Value::as_str)
+        .filter(|_| by != "user" && data.contains_key("quote_text"))
+    else {
+        return Ok(());
+    };
+    let readers = quote_readers(home, group, parent_id)?;
+    let mut reply = Event::new("chat.message", &group.group_id);
+    reply.by = by.to_owned();
+    reply.data = data.clone();
+    let to_role = data
+        .get("to")
+        .and_then(Value::as_array)
+        .is_some_and(|to| to.iter().any(|id| id == "@foreman" || id == "@peers"));
+    let author_reads = relayed || by == actors::CHET_SERVICE_PRINCIPAL || readers.contains(by);
+    let reached_read = group.actors.iter().all(|actor| {
+        readers.contains(&actor.id)
+            || !((to_role && actor.internal_kind.is_none())
+                || actor_delivery::event_targets_actor(group, &reply, &actor.id))
+    });
+    if !author_reads || !reached_read {
+        data.remove("quote_text");
+    }
+    Ok(())
 }
 
 /// Quote `text` as what the reply answers.

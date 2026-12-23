@@ -109,23 +109,26 @@ fn use_group(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group_id = required_arg(request, "group_id")?;
     let path = required_arg(request, "path")?;
     require_scope_authority(home, request, &group_id)?;
-    let detected = scope::detect(std::path::Path::new(&path)).map_err(OpError::invalid)?;
-    let updated =
-        group_scope::activate(&store(home)?, &group_id, &detected.scope_key).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                OpError::new("scope_not_attached", error.to_string())
-            } else {
-                OpError::io(error)
-            }
-        })?;
+    let root = scope::detect(std::path::Path::new(&path))
+        .map_err(OpError::invalid)?
+        .url;
+    let updated = group_scope::activate(&store(home)?, &group_id, &root).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            super::actors::scope_not_attached(&root)
+        } else {
+            OpError::io(error)
+        }
+    })?;
+    let selected = group_scope::effective_scope(&updated, None)
+        .ok_or_else(|| super::actors::scope_not_attached(&root))?;
     record_web_instruction_baselines(home, &updated);
     let event = append_scope_event(
         home,
         &updated,
         "group.set_active_scope",
-        &detected.scope_key,
+        &selected.scope_key,
         request,
-        json!({"path":detected.url}),
+        json!({"path":selected.url}),
     )?;
     object(json!({
         "group_id":updated.group_id,

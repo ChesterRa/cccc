@@ -7,10 +7,8 @@ use std::time::Duration;
 /// Exercise the real CLI and its real background job, without an API request.
 /// Moving the bound socket leaves its listener and the managed job alive.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "runs the real Claude Code CLI offline; ci.yml selects it"]
 async fn live_claude_empty_session_resumes_without_a_prompt_after_control_gap() {
-    if std::env::var("CCCC_CLAUDE_EMPTY_LIVE").as_deref() != Ok("1") {
-        return;
-    }
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     home.initialize().expect("initialize home");

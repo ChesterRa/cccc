@@ -178,14 +178,13 @@ additional Hub/session lifecycle work, not simply the existing ACP adapter.
 CCCC keeps its current terminal agent support instead of creating a synthetic
 startup prompt or a second Chet-only session path.
 
-Linux CI checks empty-session recovery with Codex 0.179.0 and Claude Code
-2.1.354. It also runs both native Kilo probes with version 7.10.0. To repeat
+Linux CI checks empty-session recovery with Codex 0.180.0 and Claude Code
+2.1.357. It also runs both native Kilo probes with version 7.10.0. To repeat
 the Kilo checks locally after building the current `cccc` binary:
 
 ```bash
 CCCC_LAUNCHER_PATH="$PWD/target/debug/cccc" \
-CCCC_KILO_MANAGED_LIVE=1 CCCC_KILO_MODEL_SYNC_LIVE=1 \
-  cargo test -p cccc-pair-daemon --lib --locked live_kilo -- --test-threads=1
+  cargo test -p cccc-pair-daemon --lib --locked live_kilo_ -- --ignored --test-threads=1
 ```
 
 Codex 0.153.2 Esc was also checked through CCCC against a local test model. The

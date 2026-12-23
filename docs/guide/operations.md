@@ -56,6 +56,22 @@ For a system service, list only directories that its account can trust. Reload
 systemd and restart the service. Then start any agent that is still stopped
 from the Web.
 
+#### Keeping agents when the service stops {#systemd-keep-agents}
+
+To update CCCC in a service, choose **Keep agents and Group terminals running**
+[in the Web](#upgrade). A successful update keeps the service running. Stay at
+the machine until the new version starts, then check that your agents are back.
+
+`cccc daemon stop --keep-agents` is different. CCCC exits, and with
+`KillMode=mixed` or the default setting systemd then ends every process left in
+the service. The command still reports the agents and Group terminals as kept.
+
+With `KillMode=process` they can keep running after CCCC exits. systemd
+[advises against this setting](https://manpages.ubuntu.com/manpages/noble/man5/systemd.kill.5.html)
+because processes can outlive the service. For example, the agents can keep
+running if CCCC does not respond to a normal stop. With `Restart=always`, systemd can
+also start the old version again before `cccc update` runs.
+
 ### Health Baseline
 
 ```bash
@@ -150,6 +166,8 @@ started keep running with their terminal and output, and a turn that was running
 continues. `cccc daemon start` lists the members it found. A message whose
 delivery was in progress is checked after the start. If CCCC cannot confirm that
 it arrived, it stays unconfirmed and is not sent again automatically.
+If systemd runs CCCC, [check the service first](#systemd-keep-agents): it can
+end the agents this command keeps.
 
 Browser pages of ChatGPT Web Model agents stay open too, and Web reconnects to
 them when it starts.
@@ -194,6 +212,8 @@ applies to every return to 0.4.84 or earlier.
 - For a planned stop, use `--keep-agents` to keep agents. A plain `cccc daemon stop`
   stops them, and on Linux and macOS so does closing the terminal that runs
   `cccc daemon run`.
+- If systemd runs CCCC, do not use the next step: [update from the
+  Web](#systemd-keep-agents) instead.
 - To update without stopping agents, run `cccc daemon stop --keep-agents`, then
   `cccc update`, then `cccc daemon start`. `cccc update` on its own restarts a running
   daemon, which stops its agents.
@@ -349,7 +369,8 @@ that command, `cccc daemon process-recovery --owner session --owner-id <owner-id
 other agents and the lists keep working.
 
 1. Run `cccc daemon stop --keep-agents`, so the other agents keep running, then the `list`
-   command. It needs the daemon to be stopped.
+   command. It needs the daemon to be stopped. If systemd runs CCCC, that stop
+   [can end the other agents too](#systemd-keep-agents).
 2. Check that the agent's work has ended, then run
    `cccc daemon process-recovery --owner session --owner-id <owner-id> accept --id <id> --version <version> --accept-risk`,
    with the `id` and `version` that `list` shows. This releases only that agent. It does not

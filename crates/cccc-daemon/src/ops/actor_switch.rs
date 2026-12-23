@@ -13,7 +13,7 @@ use cccc_contracts::local_session::LocalSessionSource;
 use cccc_contracts::session_node::RemoteSessionSource;
 use cccc_contracts::{Actor, ActorSubmit, DaemonRequest, Event, GroupState, RuntimeMode, utc_now};
 use cccc_core::runtime_switches::{self, Endpoint, SwitchRecord};
-use cccc_core::{GroupDoc, GroupStore, HomeLayout, Scope, actors, fs, group_scope, session_nodes};
+use cccc_core::{GroupDoc, GroupStore, HomeLayout, Scope, actors, fs, session_nodes};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{OpError, OpResult, object, required_arg, store};
@@ -439,21 +439,8 @@ fn plan_managed(
     if let Some(value) = patch.get("default_scope_key") {
         let reference = value
             .as_str()
-            .ok_or_else(|| OpError::new("invalid_args", "default_scope_key must be a string"))?
-            .trim();
-        // Empty follows the Group's active directory, as for `actor_update`.
-        let scope = if reference.is_empty() {
-            String::new()
-        } else {
-            group_scope::resolve_attached_scope(group, reference)
-                .map(|scope| scope.scope_key.clone())
-                .ok_or_else(|| {
-                    OpError::new(
-                        "scope_not_attached",
-                        "The selected working directory is not attached to this Group",
-                    )
-                })?
-        };
+            .ok_or_else(|| OpError::new("invalid_args", "default_scope_key must be a string"))?;
+        let scope = super::actors::normalize_default_scope_key(group, reference)?;
         patch.insert("default_scope_key".into(), Value::String(scope));
     }
     let mut actor = apply_patch(&base, &patch)?;
