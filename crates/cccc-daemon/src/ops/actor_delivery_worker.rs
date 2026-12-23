@@ -1627,10 +1627,9 @@ mod tests {
         actor.submit = ActorSubmit::Enter;
 
         actor.runtime = ActorRuntime::Codex;
-        assert_eq!(
-            submit_sequence(&actor),
-            &[b"\r".as_slice(), b"\r".as_slice()]
-        );
+        // On Windows, End first: see CODEX_SUBMIT.
+        let first: &[u8] = if cfg!(windows) { b"\x1b[F\r" } else { b"\r" };
+        assert_eq!(submit_sequence(&actor), &[first, b"\r".as_slice()]);
 
         actor.runtime = ActorRuntime::Copilot;
         assert_eq!(

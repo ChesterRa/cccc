@@ -174,7 +174,7 @@ class Model(BaseHTTPRequestHandler):
         args = None
         tools = body.get("tools", [])
         offered = offers_reply(tools, claude)
-        ours = bool(turn and turn.ready.wait(5) and turn.source in prompt)
+        ours = bool(turn and turn.ready.wait(5) and turn.source in prompt and turn.message in prompt)
         if turn:
             turn.seen.update(
                 requests=1,
@@ -227,6 +227,7 @@ class Turn:
         self.repeated = False
         self.group = group
         self.number = number
+        self.message = f"Check local delivery {number}"  # Near the end, so a message cut short does not pass.
         # Unguessable, so the next turn's first request can carry it only as history.
         self.text = f"Receipt {secrets.token_hex(6)}"
         self.earlier = earlier
@@ -300,7 +301,7 @@ def check_turn(home, group, model, turns, number, before_reply=None):
         by="user",
         to=[ACTOR],
         message_mode="request_reply",
-        text=f"Check local delivery {number}",
+        text=turn.message,
         client_id=f"input-{number}",
     )
     turn.source = message["event"]["id"]
@@ -336,6 +337,13 @@ def check_turn(home, group, model, turns, number, before_reply=None):
             details = [f"status: {status}", state.get("reason") or ""]
             details.extend(f"{k.removeprefix('runtime_')}: {actor[k]}" for k in fields if actor.get(k))
             model.reason = "\n".join(filter(None, details))
+            try:
+                screen = rpc(home, "terminal_tail", group_id=group, actor_id=ACTOR, max_chars=3000)["text"]
+                shown = turn.message in " ".join(screen.split())
+                words = filter(None, map(plain_words, screen.splitlines()))
+                model.screen = "\n".join([*words, f"this turn's message shown: {shown}"])
+            except (OSError, LookupError, RuntimeError, ValueError) as error:
+                model.screen = f"unreadable {type(error).__name__}"
             if not actor.get("running"):
                 raise AssertionError(f"turn {number}: member not running")
             if not turn.received:
@@ -623,6 +631,7 @@ def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False, require
                 if first_reply and (error := sys.exc_info()[1]):
                     diagnostics("daemon", log.read_text(encoding="utf-8", errors="replace") if log.exists() else "")
                     diagnostics("member", getattr(model, "reason", None))
+                    diagnostics("terminal", getattr(model, "screen", None))
                     diagnostics("RPC", getattr(error, "detail", None))
                     diagnostics("requests", dict(Model.door) or "none")
                     if runtime == "codex":
@@ -664,6 +673,11 @@ def codex_record(home):
                 kinds += [f"has {key}" for key in ("error", "last_agent_message") if payload.get(key) is not None]
             lines.append(f"{at - first:.1f}s {' '.join(kinds)}")
     return "\n".join(lines) or "no session file"
+
+
+def plain_words(line):
+    """Enough to tell which screen this is. Links, paths and anything with digits or dashes stay out."""
+    return " ".join(re.findall(r"(?:(?<=\s)|(?<=\s[\[(])|^[\[(]?)(?![A-Z]{4})([A-Za-z']+)(?=[].,:;!?)]*(?:\s|$))", line))
 
 
 def diagnostics(source, text):

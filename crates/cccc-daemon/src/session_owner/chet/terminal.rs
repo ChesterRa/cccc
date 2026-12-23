@@ -725,7 +725,7 @@ fn prepared_native_input(
         raw.to_owned()
     };
     let submits: &'static [&'static [u8]] = if runtime == ActorRuntime::Codex {
-        &[b"\r", b"\r"]
+        crate::ops::actor_delivery::CODEX_SUBMIT
     } else {
         &[b"\r"]
     };
@@ -741,7 +741,12 @@ mod tests {
         let (codex, submits) =
             prepared_native_input(ActorRuntime::Codex, "one line", false).expect("Codex input");
         assert_eq!(codex, "one line");
-        assert_eq!(submits, &[&b"\r"[..], &b"\r"[..]]);
+        let first = if cfg!(windows) {
+            &b"\x1b[F\r"[..]
+        } else {
+            b"\r"
+        };
+        assert_eq!(submits, &[first, &b"\r"[..]]);
         assert!(prepared_native_input(ActorRuntime::Codex, "one\ntwo", false).is_err());
 
         let (claude, submits) =

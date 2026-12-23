@@ -151,6 +151,9 @@ def test_managed_cli_turns_reuse_the_pinned_clis_and_run_offline_as_the_runner()
 
 def test_windows_installer_job_is_a_nightly_native_fixture() -> None:
     installer = _nightly_workflow()["jobs"]["windows-installer"]
+    assert installer["strategy"]["matrix"]["os"] == ["windows-2022", "windows-2025"]
+    assert installer["strategy"]["fail-fast"] == "false"
+    assert installer["runs-on"] == "${{ matrix.os }}"
     runs = _runs(installer)
     uses = {step.get("uses", "") for step in installer["steps"]}
 

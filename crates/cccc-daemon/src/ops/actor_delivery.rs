@@ -34,16 +34,22 @@ const DEFERRED_RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(4
 const TERMINAL_SUBMIT_DELAY: std::time::Duration = std::time::Duration::from_millis(1_500);
 const TERMINAL_REPEAT_SUBMIT_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
+/// A Windows console can hand our text to Codex as fast typing. Codex reads that as a paste and an
+/// Enter close behind it as a line break, so a Codex that starts slowly would leave the message in
+/// its input box. End makes Codex take in the text first. It moves nothing at the end of the text.
+pub(crate) const CODEX_SUBMIT: &[&[u8]] = if cfg!(windows) {
+    &[b"\x1b[F\r", b"\r"]
+} else {
+    &[b"\r", b"\r"]
+};
+
 type Key = (String, String);
 type DeliveryKey = (String, String, String);
 
 pub(super) fn terminal_submit_sequence(actor: &Actor) -> &'static [&'static [u8]] {
     match actor.submit {
-        ActorSubmit::Enter
-            if matches!(actor.runtime, ActorRuntime::Codex | ActorRuntime::Copilot) =>
-        {
-            &[b"\r", b"\r"]
-        }
+        ActorSubmit::Enter if actor.runtime == ActorRuntime::Codex => CODEX_SUBMIT,
+        ActorSubmit::Enter if actor.runtime == ActorRuntime::Copilot => &[b"\r", b"\r"],
         ActorSubmit::Enter => &[b"\r"],
         ActorSubmit::Newline => &[b"\n"],
         ActorSubmit::None => &[],

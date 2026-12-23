@@ -107,8 +107,12 @@ jobs:
 
   windows-installer:
     needs: web-bundle
-    # Match the release and desktop checks. CI also tests windows-latest.
-    runs-on: windows-2022
+    # Codex reads a whole paste where the console supports it and single keys elsewhere.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
       - name: Checkout

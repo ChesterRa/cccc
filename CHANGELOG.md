@@ -31,6 +31,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- On Windows, the first message to a managed Codex agent could remain in
+  Codex's input box during a slow start. CCCC now presses End before Enter for
+  managed Codex agents, and for Chet when it uses Codex.
 - When Codex runs an agent, Chet or the voice secretary, it now waits for
   CCCC's tools to start. A slow start could leave the first message after
   launch or restart without a reply. If the tools fail to start, CCCC reports
