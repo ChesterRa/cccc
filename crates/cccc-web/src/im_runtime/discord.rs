@@ -1,6 +1,6 @@
 use super::discord_gateway_proxy::GatewayRelay;
 use super::discord_inbound::materialize_attachments;
-use super::discord_outbound::DiscordOutbound;
+use super::discord_outbound::{DiscordOutbound, http_builder};
 use super::discord_reactions::DiscordReactions;
 use super::worker::Stopper;
 use super::{
@@ -13,8 +13,8 @@ use cccc_core::HomeLayout;
 use serde_json::{Map, Value};
 use serenity::all::{GatewayIntents, Message, Ready, RoleId, UserId};
 use serenity::async_trait;
+use serenity::client::ClientBuilder;
 use serenity::gateway::GatewayError;
-use serenity::http::Http;
 use serenity::prelude::{Context, EventHandler};
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,7 +34,7 @@ pub(super) async fn start(
     deduper: Arc<super::discord_dedup::DiscordMessageDeduper>,
 ) -> Result<(Vec<JoinHandle<()>>, Stopper), String> {
     let token = resolve_config_credential(config, "bot_token", "bot_token_env")?;
-    let http = Arc::new(Http::new(&token));
+    let http = Arc::new(http_builder(&token).build());
     let current_user = http
         .get_current_user()
         .await
@@ -54,7 +54,8 @@ pub(super) async fn start(
     let intents = GatewayIntents::GUILD_MESSAGES
         | GatewayIntents::DIRECT_MESSAGES
         | GatewayIntents::MESSAGE_CONTENT;
-    let mut client = serenity::Client::builder(&token, intents)
+    // Command replies go out through the client's own HTTP connection.
+    let mut client = ClientBuilder::new_with_http(http_builder(&token).build(), intents)
         .event_handler(handler)
         .await
         .map_err(|error| format!("Discord gateway setup failed: {error}"))?;

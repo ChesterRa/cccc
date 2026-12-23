@@ -1,34 +1,55 @@
-/// Split a message without dropping or rewriting any Unicode scalar values.
+/// Splits a message without dropping or changing any character.
 ///
-/// Platform limits are expressed in characters rather than UTF-8 bytes.  An
-/// optional line limit is also enforced for APIs (DingTalk/WeCom) that reject
-/// otherwise short messages containing too many lines.
+/// `max_chars` counts Unicode scalar values, not UTF-8 bytes. A caller can also limit the lines
+/// in one chunk. A full chunk ends after its last line break, or else its last space, but not
+/// in its first half (in bytes), so that chunks do not become needlessly short.
 pub(super) fn split_message(text: &str, max_chars: usize, max_lines: Option<usize>) -> Vec<String> {
-    if text.is_empty() || max_chars == 0 {
-        return Vec::new();
-    }
+    let pieces = text.split_inclusive(|_| true);
+    split_pieces(pieces, max_chars, max_lines)
+}
+
+/// Like `split_message`, for text already divided into pieces that must stay whole.
+pub(super) fn split_pieces(
+    pieces: impl Iterator<Item = impl AsRef<str>>,
+    max_chars: usize,
+    max_lines: Option<usize>,
+) -> Vec<String> {
     let max_lines = max_lines.filter(|limit| *limit > 0);
     let mut chunks = Vec::new();
-    let mut start = 0;
-    let mut chars = 0;
-    let mut lines = 1;
+    let mut chunk = String::new();
+    let (mut chars, mut lines) = (0, 1);
+    // Where the chunk's last line and last word start.
+    let (mut line, mut word) = (0, 0);
 
-    for (index, character) in text.char_indices() {
-        let exceeds_chars = chars >= max_chars;
-        let exceeds_lines = character == '\n' && max_lines.is_some_and(|limit| lines >= limit);
-        if index > start && (exceeds_chars || exceeds_lines) {
-            chunks.push(text[start..index].to_owned());
-            start = index;
-            chars = 0;
-            lines = 1;
+    for piece in pieces {
+        let piece = piece.as_ref();
+        let length = piece.chars().count();
+        let new_line = piece == "\n";
+        while !chunk.is_empty()
+            && (chars + length > max_chars
+                || new_line && max_lines.is_some_and(|limit| lines >= limit))
+        {
+            let end = [line, word]
+                .into_iter()
+                .find(|start| !new_line && *start > chunk.len() / 2)
+                .unwrap_or(chunk.len());
+            let rest = chunk.split_off(end);
+            chunks.push(std::mem::replace(&mut chunk, rest));
+            (chars, lines) = (chunk.chars().count(), 1);
+            (line, word) = (0, word.saturating_sub(end));
         }
-        chars += 1;
-        if character == '\n' {
+        chunk.push_str(piece);
+        chars += length;
+        if new_line {
             lines += 1;
+            line = chunk.len();
+        }
+        if piece.chars().all(char::is_whitespace) {
+            word = chunk.len();
         }
     }
-    if start < text.len() {
-        chunks.push(text[start..].to_owned());
+    if !chunk.is_empty() {
+        chunks.push(chunk);
     }
     chunks
 }
@@ -48,6 +69,28 @@ mod tests {
         let chunks = split_message(text, 3, None);
         assert_eq!(chunks, ["你好🙂", "abc", "def"]);
         assert_eq!(chunks.concat(), text);
+    }
+
+    #[test]
+    fn a_full_chunk_ends_at_a_line_break_or_else_a_space() {
+        for (text, chunks) in [
+            ("one two\nthree four", ["one two\n", "three four"]),
+            ("look here https://a.b/c", ["look here ", "https://a.b/c"]),
+            ("a\nabcdefghijklmnop", ["a\nabcdefghijk", "lmnop"]),
+            ("abcdefghijklm\nnop", ["abcdefghijklm", "\nnop"]),
+        ] {
+            assert_eq!(split_message(text, 13, None), chunks);
+        }
+        let text = "第一行 https://example.org/a 完\n第二行没有空格也很长很长\n".repeat(50);
+        for limit in 1..60 {
+            let chunks = split_message(&text, limit, Some(3));
+            assert!(
+                chunks
+                    .iter()
+                    .all(|chunk| fits_message(chunk, limit, Some(3)))
+            );
+            assert_eq!(chunks.concat(), text);
+        }
     }
 
     #[test]
