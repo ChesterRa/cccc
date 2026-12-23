@@ -1301,7 +1301,7 @@
     "setupStep2": "上の欄に認証情報と接続情報を入力します",
     "setupStep3": "設定を保存してブリッジを開始します",
     "setupStep4": "チャットで {{command}} を送信し、「{{pending}}」で「{{approve}}」を選びます。",
-    "mattermostSetupStep4": "チャットで {{command}} を送信し、「{{pending}}」で「{{approve}}」を選びます。@Bot はボットのユーザー名に置き換えます。"
+    "mentionFirstSetupStep4": "チャットで {{command}} を送信し、「{{pending}}」で「{{approve}}」を選びます。@Bot は、候補から自分のボットを選んで置き換えます。"
   },
   "transcript": {
     "title": "ターミナルログ",

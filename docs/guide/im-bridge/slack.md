@@ -135,12 +135,16 @@ cccc im start
    ```
    /invite @your-bot-name
    ```
-2. Send `/subscribe` in the channel
-3. You should receive a confirmation
+2. Send `@YourBotName /subscribe` in the channel
+3. The bot replies with a binding key. Approve it in **Settings → IM Bridge → Pending Requests**
 
 For direct messages:
 1. Find the bot in your DMs
-2. Send `/subscribe`
+2. Send `@YourBotName /subscribe`
+
+::: tip Slash commands in Slack
+Slack takes a message that starts with `/` as a Slack command and does not send it to the bot. Mention the bot first, in channels and in direct messages. Pick it from the list Slack shows after you type `@`, so that Slack makes it a real mention.
+:::
 
 ## Usage
 
@@ -152,20 +156,14 @@ In channels, @mention the bot for ordinary text:
 @YourBotName /send Please implement the user authentication module
 ```
 
-Recognized CCCC commands such as `/send`, `/status`, and `/subscribe` may be sent without an @mention. Unrelated slash commands remain ignored:
+In direct messages, plain text goes to the foreman without a command. To name a recipient, mention the bot there too:
 
 ```
-/send Please implement the user authentication module
-```
-
-In direct messages with the bot, you can use `/send` directly:
-
-```
-/send Please implement the user authentication module
+@YourBotName /send @backend-agent Fix the API endpoint
 ```
 
 ::: warning Important
-- In channels, ordinary text and files require @mention; recognized CCCC slash commands do not
+- In channels, mention the bot first, then type your text or command. Files need the mention too
 - After mentioning the bot, plain text is treated as implicit send to foreman
 - Use `/send` when you need explicit recipients like `@all` or `@peers`
 :::
@@ -175,9 +173,9 @@ In direct messages with the bot, you can use `/send` directly:
 Use `@mention` syntax with the `/send` command (use CCCC's syntax, not Slack's):
 
 ```
-/send @foreman Review the latest commits
-/send @backend-agent Fix the API endpoint
-/send @all Status update please
+@YourBotName /send @foreman Review the latest commits
+@YourBotName /send @backend-agent Fix the API endpoint
+@YourBotName /send @all Status update please
 ```
 
 ### Receiving Messages
@@ -202,6 +200,8 @@ Multiple outbound files are allocated and uploaded separately, then finalized in
 Agent output is updated progressively with `chat.update`. Completed replies longer than the safe Slack message size are delivered in lossless 4,000-character chunks, and an overlong stream preview never suppresses those final chunks.
 
 ## Commands Reference
+
+Mention the bot before each command, for example `@YourBotName /status`.
 
 | Command | Description |
 |---------|-------------|

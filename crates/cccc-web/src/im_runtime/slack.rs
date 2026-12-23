@@ -1,3 +1,4 @@
+use super::commands::with_bot_mention;
 use super::slack_outbound::SlackOutbound;
 use super::{
     InboundDecision, InboundMetadata, dispatch_inbound_with, inbound_decision_for_thread,
@@ -7,6 +8,7 @@ use cccc_client::DaemonClient;
 use cccc_core::HomeLayout;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Map, Value, json};
+use std::collections::VecDeque;
 use std::error::Error as StdError;
 use std::fmt;
 use std::fmt::Write as _;
@@ -137,6 +139,7 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
         bot_user_id,
     } = context;
     let mut initial_endpoint = Some(initial_endpoint);
+    let mut seen = VecDeque::new();
     loop {
         let endpoint = match initial_endpoint.take() {
             Some(endpoint) => Ok(endpoint),
@@ -197,6 +200,18 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
             if chat_id.is_empty() || (text.is_empty() && !has_files) {
                 continue;
             }
+            // A mention in a channel arrives as `message` and again as `app_mention`. `ts`
+            // identifies the message in both.
+            if let Some(ts) = event.get("ts").and_then(Value::as_str) {
+                let message = format!("{chat_id}:{ts}");
+                if seen.contains(&message) {
+                    continue;
+                }
+                seen.push_back(message);
+                if seen.len() > 1_000 {
+                    seen.pop_front();
+                }
+            }
             let decision_text = if text.is_empty() {
                 "[attachment]"
             } else {
@@ -214,7 +229,7 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
             {
                 InboundDecision::Forward => {}
                 InboundDecision::Reply(body) => {
-                    let reply = command_reply(chat_id, thread_id, &body);
+                    let reply = command_reply(chat_id, thread_id, &body, &bot_user_id);
                     if let Err(error) =
                         slack_call(&http, &bot_token, "chat.postMessage", reply).await
                     {
@@ -248,8 +263,10 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
     }
 }
 
-fn command_reply(chat_id: &str, thread_id: &str, text: &str) -> Value {
-    let mut reply = json!({"channel":chat_id,"text":super::slack_text::escape(text)});
+fn command_reply(chat_id: &str, thread_id: &str, text: &str, bot_user_id: &str) -> Value {
+    let text = super::slack_text::escape(text);
+    let text = with_bot_mention(&text, &format!("<@{bot_user_id}>"));
+    let mut reply = json!({"channel":chat_id,"text":text});
     if !thread_id.is_empty() {
         reply["thread_ts"] = json!(thread_id);
     }
@@ -420,8 +437,12 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn forwards_ampersands_and_angle_brackets_as_typed() {
+    /// Sends the events through the socket and returns the first requests that reach the daemon.
+    async fn forwarded(
+        chat_id: &str,
+        events: Vec<Value>,
+        count: usize,
+    ) -> Vec<cccc_contracts::DaemonRequest> {
         use tokio::io::{AsyncBufReadExt, BufReader};
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
@@ -429,7 +450,7 @@ mod tests {
         let store = cccc_core::GroupStore::new(home.clone()).expect("store");
         let group = store.create("slack", "").expect("group");
         cccc_core::im_state::update(&store, &group.group_id, |state| {
-            state["authorized"] = json!([{"platform":"slack","chat_id":"D123"}]);
+            state["authorized"] = json!([{"platform":"slack","chat_id":chat_id}]);
             state["subscribers"] = state["authorized"].clone();
             Ok(())
         })
@@ -468,35 +489,73 @@ mod tests {
         };
         let connection = tokio::spawn(socket_loop(context, endpoint));
 
-        let line = tokio::time::timeout(Duration::from_secs(10), async {
+        let requests = tokio::time::timeout(Duration::from_secs(10), async {
             let (stream, _) = slack.accept().await.expect("Slack connection");
             let mut socket = tokio_tungstenite::accept_async(stream)
                 .await
                 .expect("handshake");
-            let envelope = json!({"envelope_id":"E1","payload":{"event":{
-                "type":"message","channel":"D123","channel_type":"im","user":"U1","ts":"1.1",
-                "text":"<@UBOT> if a &lt; b &amp;&amp; c &gt; d, print &amp;lt;"
-            }}});
-            socket
-                .send(Message::Text(envelope.to_string().into()))
-                .await
-                .expect("envelope");
-            let (stream, _) = daemon.accept().await.expect("daemon connection");
-            let mut line = String::new();
-            BufReader::new(stream)
-                .read_line(&mut line)
-                .await
-                .expect("request");
-            line
+            for event in events {
+                let envelope = json!({"envelope_id":"E1","payload":{"event":event}});
+                socket
+                    .send(Message::Text(envelope.to_string().into()))
+                    .await
+                    .expect("envelope");
+            }
+            let mut requests = Vec::new();
+            while requests.len() < count {
+                let (stream, _) = daemon.accept().await.expect("daemon connection");
+                let mut line = String::new();
+                BufReader::new(stream)
+                    .read_line(&mut line)
+                    .await
+                    .expect("request");
+                requests.push(serde_json::from_str(&line).expect("request JSON"));
+            }
+            requests
         })
         .await
-        .expect("message forwarded");
+        .expect("messages forwarded");
         connection.abort();
+        requests
+    }
 
-        let request: cccc_contracts::DaemonRequest =
-            serde_json::from_str(&line).expect("request JSON");
-        assert_eq!(request.op, "send");
-        assert_eq!(request.args["text"], "if a < b && c > d, print &lt;");
+    #[tokio::test]
+    async fn forwards_ampersands_and_angle_brackets_as_typed() {
+        let event = json!({
+            "type":"message","channel":"D123","channel_type":"im","user":"U1","ts":"1.1",
+            "text":"<@UBOT> if a &lt; b &amp;&amp; c &gt; d, print &amp;lt;"
+        });
+        let requests = forwarded("D123", vec![event], 1).await;
+        assert_eq!(requests[0].op, "send");
+        assert_eq!(requests[0].args["text"], "if a < b && c > d, print &lt;");
+    }
+
+    #[tokio::test]
+    async fn a_mention_delivered_as_two_events_is_handled_once() {
+        // https://docs.slack.dev/reference/events/message.channels
+        // https://docs.slack.dev/reference/events/app_mention
+        let message = |ts: &str, text: &str| {
+            json!({
+                "type":"message","channel":"C123ABC456","user":"U123ABC456","text":text,"ts":ts,
+                "event_ts":ts,"channel_type":"channel","client_msg_id":format!("id-{ts}")
+            })
+        };
+        let mention = |text: &str| {
+            json!({
+                "type":"app_mention","user":"U123ABC456","text":text,"ts":"1515449522.000016",
+                "channel":"C123ABC456","event_ts":"1515449522000016"
+            })
+        };
+        let events = vec![
+            // Nothing to forward yet, so this one must not use up the message.
+            mention("<@UBOT>"),
+            message("1515449522.000016", "<@UBOT> one"),
+            mention("<@UBOT> one"),
+            message("1515449522.000017", "<@UBOT> two"),
+        ];
+        let requests = forwarded("C123ABC456", events, 2).await;
+        let texts: Vec<_> = requests.iter().map(|sent| &sent.args["text"]).collect();
+        assert_eq!(texts, ["one", "two"]);
     }
 
     #[tokio::test]
@@ -518,13 +577,13 @@ mod tests {
         else {
             panic!("expected a reply");
         };
-        let reply = command_reply("C1", "1.1", &body);
+        let reply = command_reply("C1", "1.1", &body, "UBOT");
         let text = reply["text"].as_str().expect("text");
         assert_eq!(
             text.lines().next(),
             Some(format!("Unknown command: {typed}").as_str())
         );
-        assert!(text.contains("/send &lt;message&gt;"));
+        assert!(text.contains("<@UBOT> /send &lt;message&gt;"));
         assert_eq!(reply["thread_ts"], "1.1");
     }
 

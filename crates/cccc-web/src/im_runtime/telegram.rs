@@ -12,7 +12,7 @@ use cccc_core::HomeLayout;
 use serde_json::{Map, Value};
 use teloxide::payloads::SendMessageSetters;
 use teloxide::prelude::*;
-use teloxide::types::{MessageEntityKind, MessageEntityRef};
+use teloxide::types::{MessageEntityKind, MessageEntityRef, ThreadId};
 use tokio::task::JoinHandle;
 
 const PLATFORM: &str = "telegram";
@@ -60,8 +60,8 @@ pub(super) async fn start(
                 return respond(());
             }
             let chat_id = message.chat.id.0.to_string();
-            let thread_id = message
-                .thread_id
+            let topic_id = topic_id(&message);
+            let thread_id = topic_id
                 .map(|thread_id| thread_id.0.0.to_string())
                 .unwrap_or_default();
             let raw_text = message
@@ -83,8 +83,8 @@ pub(super) async fn start(
                 InboundDecision::Forward => {}
                 InboundDecision::Reply(body) => {
                     let request = bot.send_message(message.chat.id, body);
-                    let result = match message.thread_id {
-                        Some(thread_id) => request.message_thread_id(thread_id).await,
+                    let result = match topic_id {
+                        Some(topic_id) => request.message_thread_id(topic_id).await,
                         None => request.await,
                     };
                     if let Err(error) = result {
@@ -300,6 +300,13 @@ pub(super) fn record_send_result(
     }
 }
 
+/// The forum topic a message belongs to. Telegram also numbers the reply chains of an ordinary
+/// supergroup, but those are not topics: the chat's authorization covers them, and a message
+/// can't be sent to one by its number.
+fn topic_id(message: &Message) -> Option<ThreadId> {
+    message.thread_id.filter(|_| message.is_topic_message)
+}
+
 fn accepts_inbound_message(message: &Message, bot_username: &str) -> bool {
     if message.chat.is_private() {
         return true;
@@ -364,7 +371,7 @@ fn mention_targets_bot(entity: &MessageEntityRef<'_>, bot_username: &str) -> boo
 
 #[cfg(test)]
 mod tests {
-    use super::{accepts_inbound_message, normalize_telegram_text};
+    use super::{accepts_inbound_message, normalize_telegram_text, topic_id};
     use serde_json::{Value, json};
     use teloxide::types::Message;
 
@@ -412,6 +419,20 @@ mod tests {
             value["caption_entities"] = entities;
         }
         serde_json::from_value(value).expect("Telegram photo fixture")
+    }
+
+    #[test]
+    fn a_reply_chain_belongs_to_the_chat_and_a_forum_topic_does_not() {
+        // telegram-bot-api sets message_thread_id for both, is_topic_message only for topics.
+        let mut value = json!({
+            "message_id": 9, "date": 0, "text": "@cccc_bot more", "message_thread_id": 4,
+            "chat": {"id": -1001, "type": "supergroup", "title": "Group"},
+        });
+        let reply: Message = serde_json::from_value(value.clone()).expect("reply");
+        assert_eq!(topic_id(&reply), None);
+        value["is_topic_message"] = json!(true);
+        let topic: Message = serde_json::from_value(value).expect("topic");
+        assert_eq!(topic_id(&topic).map(|id| id.0.0), Some(4));
     }
 
     #[test]

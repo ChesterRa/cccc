@@ -1298,7 +1298,7 @@
     "setupStep2": "填写上方的凭据和连接信息",
     "setupStep3": "保存配置并启动桥接",
     "setupStep4": "在聊天中发送 {{command}}，然后到「{{pending}}」点「{{approve}}」。",
-    "mattermostSetupStep4": "在聊天中发送 {{command}}，然后到「{{pending}}」点「{{approve}}」。把 @Bot 换成机器人的用户名。"
+    "mentionFirstSetupStep4": "在聊天中发送 {{command}}，然后到「{{pending}}」点「{{approve}}」。把 @Bot 换成你的机器人，要从候选里选中它。"
   },
   "transcript": {
     "title": "终端日志",

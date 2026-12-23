@@ -175,10 +175,9 @@ You must enable the Bot capability so users can find and chat with your bot afte
 
 ## Step 9: Subscribe in Feishu
 
-1. Find the bot in your Feishu app
-2. Start a chat or add to a group
-3. Send `/subscribe`
-4. Confirm the subscription
+1. Find the bot in Feishu and open the chat you want to connect.
+2. In a group, type `@`, select the bot from the suggestions, then add a space and `/subscribe`. The message should look like `@YourBotName /subscribe`. In a direct chat, send `/subscribe`.
+3. Check the CCCC group name in the bot's reply. Approve the request in **Settings → IM Bridge → Pending Requests**.
 
 ## Usage
 
@@ -208,7 +207,9 @@ Or use the explicit `/send` command for specifying recipients:
 When you @mention the bot (in groups) or send a direct message, plain text is automatically treated as `/send` to the foreman. You only need the explicit `/send` command when targeting specific agents like `@all` or `@peers`.
 :::
 
-Even if the app is granted the broader `im:message.group_msg` event scope, CCCC ignores ambient group traffic. A recognized CCCC slash command is an explicit bot address and can be sent without an @mention; ordinary group text or attachments must explicitly mention the current bot. Direct chats continue to accept plain text. The native worker enforces the same rule across providers.
+With the group mention permission in Step 2, mention the bot even for commands. If the app also receives all group messages through `im:message.group_msg`, CCCC accepts recognized commands without a mention. Ordinary group messages and attachments still need a mention, including when you reply to a message.
+
+An ordinary reply uses the chat's existing authorization. Replies inside a Feishu topic use that topic's subscription.
 
 ### Targeting Specific Agents
 

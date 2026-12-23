@@ -1301,7 +1301,7 @@
     "setupStep2": "Fill in the credentials and connection details shown above",
     "setupStep3": "Save the config and start the bridge",
     "setupStep4": "Send {{command}} in the chat, then choose {{approve}} under {{pending}}.",
-    "mattermostSetupStep4": "Send {{command}} in the chat, then choose {{approve}} under {{pending}}. Use the bot's username in place of @Bot."
+    "mentionFirstSetupStep4": "Send {{command}} in the chat, then choose {{approve}} under {{pending}}. Replace @Bot with your bot, picked from the suggestions."
   },
   "transcript": {
     "title": "Terminal transcript",

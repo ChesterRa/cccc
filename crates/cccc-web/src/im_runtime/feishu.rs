@@ -94,11 +94,7 @@ pub(super) async fn start(
                     if text.is_empty() && message.resources.is_empty() {
                         return Ok(WebSocketEventAck::ok());
                     }
-                    let thread_id = message
-                        .root_id
-                        .as_deref()
-                        .or(message.parent_id.as_deref())
-                        .unwrap_or_default();
+                    let thread_id = reply_thread_root(&message);
                     match inbound_decision_for_thread(
                         &home,
                         &group_id,
@@ -241,6 +237,19 @@ fn parse_bot_open_id(value: &Value) -> Option<&str> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
+}
+
+fn reply_thread_root(message: &lark_channel::NormalizedMessage) -> &str {
+    // Ordinary replies also have root_id and parent_id. Only thread_id marks a topic.
+    // Sending to that topic takes a message ID, not the topic ID.
+    if message.thread_id.is_none() {
+        return "";
+    }
+    message
+        .root_id
+        .as_deref()
+        .or(message.parent_id.as_deref())
+        .unwrap_or_default()
 }
 
 fn accepts_feishu_message(
@@ -388,6 +397,27 @@ mod domain_tests {
             strip_leading_bot_mentions("@Alice hello @CCCC Bot", &mentions, "ou_CCCC Bot"),
             "@Alice hello @CCCC Bot"
         );
+    }
+
+    #[test]
+    fn ordinary_replies_stay_in_the_authorized_chat() {
+        for chat in [MessageChatType::Group, MessageChatType::P2p] {
+            let mut reply = message(chat, Vec::new());
+            reply.parent_id = Some("om_parent".into());
+            assert_eq!(reply_thread_root(&reply), "");
+            reply.root_id = Some("om_root".into());
+            assert_eq!(reply_thread_root(&reply), "");
+        }
+    }
+
+    #[test]
+    fn topic_replies_keep_the_root_message_as_their_target() {
+        let mut reply = message(MessageChatType::Group, Vec::new());
+        reply.thread_id = Some("omt_topic".into());
+        reply.parent_id = Some("om_parent".into());
+        assert_eq!(reply_thread_root(&reply), "om_parent");
+        reply.root_id = Some("om_root".into());
+        assert_eq!(reply_thread_root(&reply), "om_root");
     }
 
     #[test]

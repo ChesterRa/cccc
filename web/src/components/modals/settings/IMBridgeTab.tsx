@@ -198,9 +198,10 @@ export function IMBridgeTab({
   const bridgeCanStart = canStartIMBridge(imPlatform, weixinLoggedIn);
   const usesAutomaticAuthorization = imPlatform === "weixin";
   const subscriptionGuide = (platform: string) => {
-    const mattermost = platform === "mattermost";
-    return t(mattermost ? "imBridge.mattermostSetupStep4" : "imBridge.setupStep4", {
-      command: mattermost ? "@Bot /subscribe" : "/subscribe",
+    // These two take a message that starts with "/" as a command of their own.
+    const mentionFirst = platform === "mattermost" || platform === "slack";
+    return t(mentionFirst ? "imBridge.mentionFirstSetupStep4" : "imBridge.setupStep4", {
+      command: mentionFirst ? "@Bot /subscribe" : "/subscribe",
       pending: t("imBridge.pendingRequests"),
       approve: t("imBridge.approve"),
     });

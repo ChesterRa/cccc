@@ -28,8 +28,8 @@ Telegram is the easiest platform to set up. It's ideal for:
    ```
 5. **Save this token** — you'll need it in the next step
 
-::: tip Recommended: Disable Group Privacy
-If you plan to use the bot in group chats, disable group privacy so the bot can see all messages:
+::: tip For group chats: disable Group Privacy
+While Group Privacy is on, Telegram only promises to pass on commands and replies meant for the bot. A plain `@YourBotName hello` may never reach CCCC. To use the bot in group chats, disable it:
 
 1. Send `/mybots` to BotFather
 2. Select your bot → **Bot Settings** → **Group Privacy**

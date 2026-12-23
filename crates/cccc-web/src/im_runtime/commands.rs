@@ -584,9 +584,37 @@ pub(super) fn help_text(platform: &str, allow_chat_management: bool) -> String {
     format!("Commands: {subscribe}/send <message>, /status, /help{management}")
 }
 
+/// Slack and Mattermost take a message that starts with `/` as a command of their own, so a reply
+/// names each command after a mention of the bot. Group names stand in quotes and stay as they are.
+pub(super) fn with_bot_mention(reply: &str, mention: &str) -> String {
+    let mut result = String::new();
+    for (index, part) in reply.split('"').enumerate() {
+        if index > 0 {
+            result.push('"');
+        }
+        for word in part.split_inclusive(char::is_whitespace) {
+            let command = word.trim_end().trim_end_matches([',', '.', ';', ':']);
+            if index % 2 == 0 && RECOGNIZED_COMMANDS.contains(&command) {
+                result.push_str(mention);
+                result.push(' ');
+            }
+            result.push_str(word);
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mention_goes_before_whole_commands_outside_quotes_only() {
+        let reply = |bot: &str| {
+            format!("/helpdesk /help中文 \"org/status /send\" Send {bot}/subscribe, {bot}/help.")
+        };
+        assert_eq!(with_bot_mention(&reply(""), "@bot"), reply("@bot "));
+    }
 
     fn setup() -> (tempfile::TempDir, HomeLayout, GroupStore, String) {
         let temp = tempfile::tempdir().expect("tempdir");
