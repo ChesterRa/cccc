@@ -189,7 +189,8 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
                 .trim();
             let has_files = super::slack_inbound::has_files(event);
             let mentioned = raw_text.contains(&format!("<@{bot_user_id}>"));
-            let text = strip_leading_bot_mentions(raw_text, &bot_user_id);
+            let text = unescape_text(strip_leading_bot_mentions(raw_text, &bot_user_id));
+            let text = text.as_str();
             if !accepts_slack_message(is_private_channel(event, chat_id), mentioned, text) {
                 continue;
             }
@@ -264,6 +265,14 @@ fn strip_leading_bot_mentions<'a>(raw: &'a str, bot_user_id: &str) -> &'a str {
         text = remainder.trim_start();
     }
     text
+}
+
+/// Slack sends `&`, `<` and `>` typed by the user as `&amp;`, `&lt;` and `&gt;`, and no other
+/// entities. `&amp;` goes last so that text typed as `&lt;` stays as typed.
+fn unescape_text(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 fn accepts_slack_message(is_private: bool, mentioned: bool, text: &str) -> bool {
@@ -404,6 +413,85 @@ mod tests {
             strip_leading_bot_mentions("hello <@U123>", "U123"),
             "hello <@U123>"
         );
+    }
+
+    #[tokio::test]
+    async fn forwards_ampersands_and_angle_brackets_as_typed() {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let store = cccc_core::GroupStore::new(home.clone()).expect("store");
+        let group = store.create("slack", "").expect("group");
+        cccc_core::im_state::update(&store, &group.group_id, |state| {
+            state["authorized"] = json!([{"platform":"slack","chat_id":"D123"}]);
+            state["subscribers"] = state["authorized"].clone();
+            Ok(())
+        })
+        .expect("authorize");
+        let daemon = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("daemon listener");
+        let address = cccc_contracts::DaemonAddress {
+            v: 1,
+            transport: cccc_contracts::Transport::Tcp,
+            path: String::new(),
+            host: "127.0.0.1".into(),
+            port: daemon.local_addr().expect("address").port(),
+            pid: std::process::id(),
+            version: "test".into(),
+            source_id: String::new(),
+            ts: "test".into(),
+        };
+        std::fs::write(
+            home.daemon_dir().join("ccccd.addr.json"),
+            serde_json::to_vec(&address).expect("address JSON"),
+        )
+        .expect("address file");
+        let slack = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("Slack listener");
+        let endpoint = format!("ws://{}", slack.local_addr().expect("address"));
+        let context = SlackSocketContext {
+            home: home.clone(),
+            daemon: DaemonClient::new(home),
+            group_id: group.group_id,
+            http: reqwest::Client::new(),
+            app_token: "app".into(),
+            bot_token: "bot".into(),
+            bot_user_id: "UBOT".into(),
+        };
+        let connection = tokio::spawn(socket_loop(context, endpoint));
+
+        let line = tokio::time::timeout(Duration::from_secs(10), async {
+            let (stream, _) = slack.accept().await.expect("Slack connection");
+            let mut socket = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("handshake");
+            let envelope = json!({"envelope_id":"E1","payload":{"event":{
+                "type":"message","channel":"D123","channel_type":"im","user":"U1","ts":"1.1",
+                "text":"<@UBOT> if a &lt; b &amp;&amp; c &gt; d, print &amp;lt;"
+            }}});
+            socket
+                .send(Message::Text(envelope.to_string().into()))
+                .await
+                .expect("envelope");
+            let (stream, _) = daemon.accept().await.expect("daemon connection");
+            let mut line = String::new();
+            BufReader::new(stream)
+                .read_line(&mut line)
+                .await
+                .expect("request");
+            line
+        })
+        .await
+        .expect("message forwarded");
+        connection.abort();
+
+        let request: cccc_contracts::DaemonRequest =
+            serde_json::from_str(&line).expect("request JSON");
+        assert_eq!(request.op, "send");
+        assert_eq!(request.args["text"], "if a < b && c > d, print &lt;");
     }
 
     #[test]
