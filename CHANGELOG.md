@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.86]
+
 ### Added
 
 - When a newer release is out, administrators see it at the bottom of the
@@ -19,8 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - If a release update ends before the new version's Web opens, the next start of
   CCCC restores the previous version and starts it, instead of refusing to start
   until you run a recovery command. If the new version had opened, the next start
-  finishes the update. CCCC does this once for an update and only when it can
-  tell what happened; otherwise it prints the recovery command as before. The
+  finishes the update. This release can restore 0.4.85. CCCC does this once for
+  an update and only when it can tell what happened; otherwise it asks you to
+  start again later or prints the recovery command as before. The
   Linux service example now restarts CCCC after a failure, so a service does this
   without someone having to restart it by hand.
 
