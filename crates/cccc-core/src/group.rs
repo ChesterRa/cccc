@@ -1,4 +1,4 @@
-use cccc_contracts::{Actor, GroupState, utc_now};
+use cccc_contracts::{Actor, ActorRuntime, GroupState, utc_now};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fs;
@@ -6,11 +6,65 @@ use std::io;
 use std::path::Path;
 use uuid::Uuid;
 
+use crate::actors::generation_identity;
 use crate::fs::{read_yaml, with_exclusive_lock, write_yaml, write_yaml_committed};
 use crate::home::HomeLayout;
 use crate::registry::{GroupMeta, Registry};
 
 const RETIRED_WEB_MODEL_DELIVERY_PREFERENCES: &str = "web_model_delivery_preferences";
+
+/// This Group's OMP members, each Actor ID with its registration. In its file
+/// only: it is written from the members and never read into the document.
+///
+/// After an update, the CCCC tools of agents that were kept running, and of
+/// the user's own open sessions, are still the earlier version. Up to 0.4.88
+/// they do not know OMP, and they read this whole file on every call: one
+/// unknown runtime in it fails that call for every member. So the file gives
+/// an OMP member a retired runtime, which 0.4.63 to 0.4.88 read but never start.
+const OMP_MEMBERS: &str = "omp_members";
+const READABLE_BY_EARLIER: ActorRuntime = ActorRuntime::Cursor;
+
+fn remove_file_only_keys(group: &mut GroupDoc) {
+    group.extra.remove(RETIRED_WEB_MODEL_DELIVERY_PREFERENCES);
+    group.extra.remove(OMP_MEMBERS);
+}
+
+/// The document as the file holds it.
+fn to_file(group: &GroupDoc) -> GroupDoc {
+    let mut file = group.clone();
+    remove_file_only_keys(&mut file);
+    let mut members = Map::new();
+    for actor in &mut file.actors {
+        if actor.runtime == ActorRuntime::Omp {
+            members.insert(actor.id.clone(), generation_identity(actor).into());
+            actor.runtime = READABLE_BY_EARLIER;
+        }
+    }
+    if !members.is_empty() {
+        file.extra.insert(OMP_MEMBERS.into(), members.into());
+    }
+    file
+}
+
+/// The document the file stands for. An earlier version may have edited it:
+/// a member it recreated under the same ID, or gave another runtime, is not
+/// the OMP member that was recorded.
+fn from_file(mut group: GroupDoc) -> GroupDoc {
+    let members = group.extra.remove(OMP_MEMBERS);
+    remove_file_only_keys(&mut group);
+    for actor in &mut group.actors {
+        if actor.runtime == READABLE_BY_EARLIER
+            && members
+                .as_ref()
+                .and_then(|members| members.get(&actor.id))
+                .is_some_and(|registration| *registration == generation_identity(actor))
+        {
+            actor.runtime = ActorRuntime::Omp;
+        }
+        actor.normalize_runtime_constraints();
+    }
+    group
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Scope {
@@ -138,12 +192,7 @@ impl GroupStore {
     }
 
     pub fn load(&self, group_id: &str) -> io::Result<GroupDoc> {
-        let mut group: GroupDoc = read_yaml(&self.group_dir(group_id)?.join("group.yaml"))?;
-        group.extra.remove(RETIRED_WEB_MODEL_DELIVERY_PREFERENCES);
-        for actor in &mut group.actors {
-            actor.normalize_runtime_constraints();
-        }
-        Ok(group)
+        read_yaml(&self.group_dir(group_id)?.join("group.yaml")).map(from_file)
     }
 
     pub fn save(&self, group: &GroupDoc) -> io::Result<()> {
@@ -159,17 +208,20 @@ impl GroupStore {
 
     fn save_unlocked_doc(&self, group: &GroupDoc) -> io::Result<GroupDoc> {
         let mut stored = group.clone();
-        stored.extra.remove(RETIRED_WEB_MODEL_DELIVERY_PREFERENCES);
+        remove_file_only_keys(&mut stored);
         stored.updated_at = utc_now();
         write_yaml_committed(
             &self.group_dir(&stored.group_id)?.join("group.yaml"),
-            &stored,
+            &to_file(&stored),
         )?;
         Ok(stored)
     }
 
     fn restore_unlocked(&self, group: &GroupDoc) -> io::Result<()> {
-        write_yaml_committed(&self.group_dir(&group.group_id)?.join("group.yaml"), group)
+        write_yaml_committed(
+            &self.group_dir(&group.group_id)?.join("group.yaml"),
+            &to_file(group),
+        )
     }
 
     pub fn list(&self) -> io::Result<Vec<GroupMeta>> {
@@ -348,7 +400,7 @@ impl GroupStore {
         for child in ["context", "scopes", "state", "state/blobs", "state/ledger"] {
             fs::create_dir_all(stage.path().join(child))?;
         }
-        group.extra.remove(RETIRED_WEB_MODEL_DELIVERY_PREFERENCES);
+        remove_file_only_keys(&mut group);
         group.generation = Uuid::new_v4().to_string();
         group.updated_at = utc_now();
         fs::OpenOptions::new()
@@ -356,7 +408,7 @@ impl GroupStore {
             .append(true)
             .open(stage.path().join("ledger.jsonl"))?;
         prepare(stage.path(), &group)?;
-        write_yaml(&stage.path().join("group.yaml"), &group)?;
+        write_yaml(&stage.path().join("group.yaml"), &to_file(&group))?;
 
         // `rename` may replace an empty destination directory on Unix. Reserve
         // the name with create_dir instead so concurrent imports cannot replace
@@ -1111,5 +1163,150 @@ mod tests {
                 .groups
                 .contains_key(&group.group_id)
         );
+    }
+
+    fn omp_group() -> (tempfile::TempDir, GroupStore, String, std::path::PathBuf) {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home).expect("store");
+        let id = store.create("omp", "").expect("group").group_id;
+        store
+            .mutate(&id, |group| {
+                for (name, runtime) in [
+                    ("helper", ActorRuntime::Omp),
+                    ("retired", ActorRuntime::Cursor),
+                    ("other", ActorRuntime::Claude),
+                ] {
+                    let mut actor = Actor::new(name);
+                    actor.runtime = runtime;
+                    actor.generation = format!("generation-{name}");
+                    group.actors.push(actor);
+                }
+                Ok(())
+            })
+            .expect("members");
+        let path = store.group_dir(&id).expect("dir").join("group.yaml");
+        (temp, store, id, path)
+    }
+
+    fn runtimes(store: &GroupStore, id: &str) -> Vec<ActorRuntime> {
+        let group = store.load(id).expect("load");
+        assert!(!group.extra.contains_key(OMP_MEMBERS));
+        group.actors.iter().map(|actor| actor.runtime).collect()
+    }
+
+    /// What an earlier version does: it takes the file literally and keeps
+    /// the keys it does not know.
+    fn edit_as_earlier_version(path: &Path, edit: impl FnOnce(&mut GroupDoc)) {
+        let mut group: GroupDoc = read_yaml(path).expect("readable by an earlier version");
+        edit(&mut group);
+        write_yaml(path, &group).expect("written by an earlier version");
+    }
+
+    #[test]
+    fn earlier_versions_can_read_the_file_of_a_group_with_an_omp_member() {
+        use ActorRuntime::{Claude, Cursor, Omp};
+        let (_temp, store, id, path) = omp_group();
+        let literal: GroupDoc = read_yaml(&path).expect("file");
+        assert_eq!(
+            literal.actors.iter().map(|a| a.runtime).collect::<Vec<_>>(),
+            [Cursor, Cursor, Claude]
+        );
+        assert!(literal.actors[0].runtime.is_retired());
+        assert_eq!(runtimes(&store, &id), [Omp, Cursor, Claude]);
+
+        edit_as_earlier_version(&path, |group| group.actors[2].title = "Renamed".into());
+        assert_eq!(runtimes(&store, &id), [Omp, Cursor, Claude]);
+
+        // A document written before this form still opens.
+        edit_as_earlier_version(&path, |group| {
+            group.extra.remove(OMP_MEMBERS);
+            group.actors[0].runtime = Omp;
+        });
+        assert_eq!(runtimes(&store, &id), [Omp, Cursor, Claude]);
+    }
+
+    #[test]
+    fn only_the_recorded_registration_becomes_omp_again() {
+        use ActorRuntime::{Claude, Cursor};
+        let (_temp, store, id, path) = omp_group();
+        edit_as_earlier_version(&path, |group| group.actors[0].runtime = Claude);
+        assert_eq!(runtimes(&store, &id), [Claude, Cursor, Claude]);
+
+        let (_temp, store, id, path) = omp_group();
+        edit_as_earlier_version(&path, |group| {
+            group.actors[0].generation = "recreated-under-the-same-id".into();
+        });
+        assert_eq!(runtimes(&store, &id), [Cursor, Cursor, Claude]);
+
+        // Another member's record does not count, even with the same registration.
+        for forged in [
+            serde_json::json!("generation-retired"),
+            serde_json::json!(["retired", "generation-retired"]),
+            serde_json::json!({"helper": "generation-retired", "retired": "omp"}),
+        ] {
+            edit_as_earlier_version(&path, |group| {
+                group.extra.insert(OMP_MEMBERS.into(), forged);
+            });
+            assert_eq!(runtimes(&store, &id), [Cursor, Cursor, Claude]);
+        }
+    }
+
+    #[test]
+    fn members_from_before_registrations_are_told_apart_by_their_id() {
+        use ActorRuntime::{Claude, Cursor, Omp};
+        let (_temp, store, id, _path) = omp_group();
+        store
+            .mutate(&id, |group| {
+                for actor in &mut group.actors {
+                    actor.generation.clear();
+                    actor.created_at = "2026-01-01T00:00:00Z".into();
+                }
+                Ok(())
+            })
+            .expect("same creation time");
+        assert_eq!(runtimes(&store, &id), [Omp, Cursor, Claude]);
+    }
+
+    #[test]
+    fn an_imported_document_cannot_declare_omp_members() {
+        let (_temp, store, id, _path) = omp_group();
+        let mut group = store.load(&id).expect("load");
+        group.group_id = "g_imported".into();
+        group.extra.insert(
+            OMP_MEMBERS.into(),
+            serde_json::json!({"retired": "generation-retired"}),
+        );
+        let imported = store.import(group).expect("import");
+        assert_eq!(imported, store.load("g_imported").expect("load"));
+        assert_eq!(
+            runtimes(&store, "g_imported"),
+            [
+                ActorRuntime::Omp,
+                ActorRuntime::Cursor,
+                ActorRuntime::Claude
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_side_effect_restores_a_group_with_an_omp_member() {
+        let (_temp, store, id, path) = omp_group();
+        let before = store.load(&id).expect("before");
+        let result: io::Result<()> = store.mutate_with_rollback(
+            &id,
+            |group| {
+                group.actors[0].title = "Not kept".into();
+                Ok(())
+            },
+            |()| Err(io::Error::other("side effect failed")),
+        );
+        assert_eq!(
+            result.expect_err("reported").to_string(),
+            "side effect failed"
+        );
+        assert_eq!(store.load(&id).expect("after"), before);
+        let literal: GroupDoc = read_yaml(&path).expect("file");
+        assert!(literal.actors[0].runtime.is_retired());
     }
 }

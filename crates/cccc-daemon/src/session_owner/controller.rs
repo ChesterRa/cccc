@@ -1601,6 +1601,27 @@ fn pty_snapshot_matches(
         })
 }
 
+/// What a host is given to deliver to its member. After an update the host may
+/// still be an earlier version. It reads the whole request or none of it, so a
+/// runtime it does not know would lose the delivery: leave out the other
+/// members, which it does not use, and name the runtime this member runs, not
+/// one saved since for its next start.
+fn readable_by_host(
+    group: &cccc_core::GroupDoc,
+    actor: &cccc_contracts::Actor,
+    structured: Option<&serde_json::Value>,
+) -> (cccc_core::GroupDoc, cccc_contracts::Actor) {
+    let mut group = group.clone();
+    group.actors.clear();
+    let mut actor = actor.clone();
+    if let Some(runtime) =
+        structured.and_then(|state| serde_json::from_value(state.get("runtime")?.clone()).ok())
+    {
+        actor.runtime = runtime;
+    }
+    (group, actor)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn submit(
     home: &HomeLayout,
@@ -1711,10 +1732,11 @@ pub(super) fn submit(
                         "controller is stopping before submission",
                     ));
                 }
+                let (group, actor) = readable_by_host(group, actor, snapshot.structured.as_ref());
                 let mutation = Mutation::Submit {
                     source,
-                    group: Box::new(group.clone()),
-                    actor: Box::new(actor.clone()),
+                    group: Box::new(group),
+                    actor: Box::new(actor),
                     events: events.to_vec(),
                     text: text.into(),
                 };
@@ -2557,6 +2579,40 @@ mod tests {
             },
             preamble: String::new(),
         }
+    }
+
+    #[test]
+    fn a_delivery_names_no_runtime_its_host_may_not_know() {
+        use cccc_contracts::{Actor, ActorRuntime};
+
+        let temp = tempfile::tempdir().expect("fixture directory");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let mut group = cccc_core::GroupStore::new(home)
+            .expect("store")
+            .create("Kept", "topic")
+            .expect("group");
+        let mut kept = Actor::new("kept");
+        // Saved for its next start; the running session is still Kimi.
+        kept.runtime = ActorRuntime::Omp;
+        let mut other = Actor::new("other");
+        other.runtime = ActorRuntime::Omp;
+        group.actors = vec![kept.clone(), other];
+        let running = serde_json::json!({"runtime": "kimi", "running": true});
+
+        let (sent, recipient) = readable_by_host(&group, &kept, Some(&running));
+        assert_eq!(recipient.runtime, ActorRuntime::Kimi);
+        assert_eq!(recipient.id, kept.id);
+        assert_eq!(recipient.created_at, kept.created_at);
+        assert_eq!(
+            (&sent.group_id, &sent.topic),
+            (&group.group_id, &group.topic)
+        );
+        let wire = serde_json::to_string(&(sent, recipient)).expect("wire");
+        assert!(!wire.contains("omp"), "{wire}");
+
+        // A terminal's launched runtime is already in the member it is given.
+        let (_, terminal) = readable_by_host(&group, &kept, None);
+        assert_eq!(terminal.runtime, kept.runtime);
     }
 
     #[test]

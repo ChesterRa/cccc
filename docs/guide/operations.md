@@ -343,9 +343,13 @@ Versions before 0.4.89 do not recognize the OMP (`omp`) runtime. In the same way
 switch every agent and Chet away from OMP before returning to one.
 
 This includes a runtime chosen through a Runtime Profile. Otherwise the older
-version cannot read the Group of such an agent, cannot read the instance
-settings that hold Chet and the Voice Secretary, and cannot resolve a Profile
-that names one of these runtimes. Groups and history are kept.
+version cannot read the Group of an agent set to Qoder or Vibe, cannot read the
+instance settings that hold Chet and the Voice Secretary, and cannot resolve a
+Profile that names one of these runtimes. Groups and history are kept.
+
+CCCC 0.4.88 can still read a Group with an OMP agent. It shows that agent as
+Cursor, a retired runtime, and does not start it. Do not rely on this when going
+back to a version before 0.4.63, which still supported Cursor.
 
 ### Restarting CCCC without checking for a release
 

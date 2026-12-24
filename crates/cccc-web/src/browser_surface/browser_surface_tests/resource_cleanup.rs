@@ -173,13 +173,16 @@ async fn closed_actor_windows_retire_with_their_generation() {
             })
             .await
             .expect("open actor");
-        let (owner, target_id) = {
+        let (owner, page) = {
             let sessions = manager.sessions.lock().await;
             let session = sessions.get(&key).expect("actor session");
-            (session.owner.clone(), session.page.target_id().clone())
+            (session.owner.clone(), session.page.clone())
         };
-        // Simulate a user closing the browser window during navigation. Page.close
-        // depends on an active renderer and can fail while that renderer changes.
+        // Chrome can acknowledge CloseTarget during navigation and leave the
+        // page open. Exercise cleanup after a user closes the loaded window.
+        wait_for_fixture_document(&page).await;
+        let target_id = page.target_id().clone();
+        drop(page);
         owner
             .read()
             .await

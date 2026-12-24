@@ -251,6 +251,11 @@ the actual terminal execution result; it does not create a second Inbox or
 durable input journal. A daemon reconnects by member/source references and
 queries facts instead of reconstructing a lost sequence or resending input.
 
+After an update, the holder can be an earlier version that rejects a request
+naming a runtime it does not know. Submit therefore MUST NOT carry the Group's
+other members, and MUST name the runtime the recipient is running, not one saved
+for its next start.
+
 An accepted Submit result may carry `delivery_evidence` alongside the existing
 outcome. It records the handoff boundary defined in CCCS §6.5, not provider
 execution. A daemon can settle an older result without evidence as generic

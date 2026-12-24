@@ -44,14 +44,23 @@ impl Drop for Cli {
 #[test]
 fn the_shell_follows_its_own_selections_but_not_other_shells() {
     let cli = Cli(tempfile::tempdir().expect("temporary workspace"));
+    // BaseDirs checks both known folders under the temporary USERPROFILE
+    // before CCCC can use the explicit CCCC_HOME.
+    #[cfg(windows)]
+    for leaf in ["Roaming", "Local"] {
+        std::fs::create_dir_all(cli.0.path().join("AppData").join(leaf))
+            .expect("isolated Windows known folder");
+    }
     let home = HomeLayout::from_path(cli.0.path().join("data")).expect("home");
+    let start = cli
+        .command("")
+        .args(["daemon", "start"])
+        .output()
+        .expect("start daemon");
     assert!(
-        cli.command("")
-            .args(["daemon", "start"])
-            .output()
-            .expect("start")
-            .status
-            .success()
+        start.status.success(),
+        "daemon start failed: {}",
+        super::detail(&start)
     );
     let attached = cli.result("", &["attach", "."]);
     let a = attached["group_id"].as_str().expect("A").to_owned();

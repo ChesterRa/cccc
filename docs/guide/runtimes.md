@@ -84,6 +84,8 @@ The two modes keep separate conversations, because OMP can lose a turn when its 
 
 Sessions you start yourself with `omp` can join a Group too; see [native sessions](./local-sessions). These are separate from the members above.
 
+After an update, an agent you kept running or a session that was already open may still be using the CCCC 0.4.88 tools. In a Group with an OMP member, that version of `cccc_bootstrap` fails. Restart the agent, or [load the new tools into the session](./local-sessions#upgrade-an-existing-integration).
+
 Do not confuse OMP with `pi`: CCCC runs Pi through its RPC interface, and the two do not share settings or conversations. [OMP settings](https://github.com/can1357/oh-my-pi/blob/v19.8.14/docs/settings.md) · [OMP approval modes](https://github.com/can1357/oh-my-pi/blob/v19.8.14/docs/approval-mode.md)
 
 ## Autonomy Defaults
