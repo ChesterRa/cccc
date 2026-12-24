@@ -21,6 +21,7 @@ const SUPPORTED: &[&str] = &[
     "grok",
     "hermes",
     "kimi",
+    "omp",
     "opencode",
     "pi",
     "qoder",
@@ -65,6 +66,19 @@ pub fn run(home: &HomeLayout, args: SetupArgs) -> Result<()> {
                 "tested_version":cccc_runtime::QODER_ACP_VERSION,
                 "mcp":mcp, "login_command":"qoder login",
                 "note":"Install stable Qoder CLI on the CCCC host and sign in with qoder login (or qodercli login when using that command); setup does not check the installation or sign-in."
+            }))?
+        );
+        return Ok(());
+    }
+    if runtime == "omp" {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "runtime":"omp", "runtime_mode":args.runtime_mode, "mode":mode,
+                "status":"ready", "minimum_version":cccc_runtime::OMP_VERSION,
+                "tested_version":cccc_runtime::OMP_VERSION,
+                "mcp":mcp, "setup_command":"omp",
+                "note":"Install stable OMP from omp.sh on the CCCC host, then run omp once to sign in and choose a model. CCCC does not change OMP's own settings; setup does not check the installation, sign-in or model."
             }))?
         );
         return Ok(());
@@ -217,7 +231,7 @@ fn overview() -> Vec<serde_json::Value> {
         .iter()
         .map(|runtime| {
             let (members, setup_writes) = match *runtime {
-                "claude" | "opencode" | "kilo" | "pi" | "hermes" | "qoder" | "vibe" => {
+                "claude" | "opencode" | "kilo" | "omp" | "pi" | "hermes" | "qoder" | "vibe" => {
                     ("per_launch", None)
                 }
                 "codex" => (

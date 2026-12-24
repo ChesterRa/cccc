@@ -216,10 +216,11 @@ export function WebAccessTab({
     session,
   );
 
-  const pushHint = (value: string) => {
-    setHint(value);
-    window.setTimeout(() => setHint(""), 1800);
-  };
+  useEffect(() => {
+    if (!hint) return;
+    const timer = window.setTimeout(() => setHint(""), 1800);
+    return () => window.clearTimeout(timer);
+  }, [hint]);
 
   const closeRestartDialog = useCallback(() => {
     setRestartDialog(null);
@@ -677,7 +678,7 @@ export function WebAccessTab({
           }
         : prev,
     );
-    pushHint(t("webAccess.signOutSuccess"));
+    setHint(t("webAccess.signOutSuccess"));
     if (endConnectFrame()) return;
     window.setTimeout(() => {
       window.location.replace(
@@ -762,7 +763,7 @@ export function WebAccessTab({
       commitRemoteState(resp.result.remote_access, true);
       if (resp.result.remote_access.restart_required) {
         if (resp.result.remote_access.apply_supported) {
-          pushHint(t("webAccess.applyReady"));
+          setHint(t("webAccess.applyReady"));
         } else {
           const effectiveHost = String(
             resp.result.remote_access.config?.web_host || trimmedHost || "127.0.0.1",
@@ -779,10 +780,10 @@ export function WebAccessTab({
             restartCommand: "cccc",
             standaloneCommand: "cccc web",
           });
-          pushHint(t("webAccess.restartRequired"));
+          setHint(t("webAccess.restartRequired"));
         }
       } else {
-        pushHint(t("common:saved"));
+        setHint(t("common:saved"));
       }
     } catch {
       setError(t("webAccess.saveFailed"));
@@ -806,10 +807,10 @@ export function WebAccessTab({
       }
       commitRemoteState(resp.result.remote_access, true);
       if (!resp.result.accepted) {
-        pushHint(t("webAccess.applyNotNeeded"));
+        setHint(t("webAccess.applyNotNeeded"));
         return;
       }
-      pushHint(t("webAccess.applying"));
+      setHint(t("webAccess.applying"));
       if (endConnectFrame()) return;
       const targetUrl = resolveApplyRedirectUrl(
         resp.result.remote_access,
@@ -855,7 +856,7 @@ export function WebAccessTab({
         return;
       }
       commitRemoteState(resp.result.remote_access, true);
-      pushHint(t("webAccess.started"));
+      setHint(t("webAccess.started"));
     } catch {
       setError(t("webAccess.startFailed"));
     } finally {
@@ -873,7 +874,7 @@ export function WebAccessTab({
         return;
       }
       commitRemoteState(resp.result.remote_access, true);
-      pushHint(t("webAccess.stopped"));
+      setHint(t("webAccess.stopped"));
     } catch {
       setError(t("webAccess.stopFailed"));
     } finally {
@@ -1320,7 +1321,7 @@ export function WebAccessTab({
                     type="button"
                     onClick={async () => {
                       const ok = await copyTextToClipboard(restartDialog.restartCommand);
-                      if (ok) pushHint(t("webAccess.copied"));
+                      if (ok) setHint(t("webAccess.copied"));
                     }}
                     className={`${secondaryButtonClass("sm")} mt-2`}
                   >
@@ -1336,7 +1337,7 @@ export function WebAccessTab({
                     type="button"
                     onClick={async () => {
                       const ok = await copyTextToClipboard(restartDialog.standaloneCommand);
-                      if (ok) pushHint(t("webAccess.copied"));
+                      if (ok) setHint(t("webAccess.copied"));
                     }}
                     className={`${secondaryButtonClass("sm")} mt-2`}
                   >
@@ -1357,7 +1358,7 @@ export function WebAccessTab({
               type="button"
               onClick={async () => {
                 const ok = await copyTextToClipboard(restartDialog.remoteUrl || "");
-                if (ok) pushHint(t("webAccess.copied"));
+                if (ok) setHint(t("webAccess.copied"));
               }}
               className={secondaryButtonClass()}
             >
@@ -1810,7 +1811,7 @@ export function WebAccessTab({
                   if (changed) void load();
                 });
               }}
-              onCopied={() => pushHint(t("webAccess.copied"))}
+              onCopied={() => setHint(t("webAccess.copied"))}
               onCopyFailed={() => setError(t("common:copyFailed"))}
             />
 
@@ -2026,7 +2027,7 @@ export function WebAccessTab({
                 onApply={() => void handleApplyReachability()}
                 onCopyEndpoint={async () => {
                   const ok = await copyTextToClipboard(remoteState?.endpoint || "");
-                  if (ok) pushHint(t("webAccess.copied"));
+                  if (ok) setHint(t("webAccess.copied"));
                 }}
               />
             ) : null}

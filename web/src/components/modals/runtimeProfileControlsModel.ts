@@ -24,6 +24,7 @@ export const RUNTIME_DEFAULT_COMMANDS: Record<string, string> = {
   grok: "grok --always-approve",
   hermes: "hermes --tui --yolo",
   kimi: "kimi --auto",
+  omp: "omp --yolo",
   opencode: "opencode --auto",
   pi: "pi",
   qoder: "qoder --permission-mode bypass_permissions",

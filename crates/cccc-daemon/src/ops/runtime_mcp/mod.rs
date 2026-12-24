@@ -1,3 +1,4 @@
+pub(super) mod omp;
 mod process;
 mod state;
 

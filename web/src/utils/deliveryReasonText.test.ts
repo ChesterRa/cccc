@@ -21,6 +21,7 @@ describe("deliveryReasonText", () => {
       "droid_login_required",
       "grok_login_required",
       "auggie_login_required",
+      "omp_setup_required",
       "resume_paused",
       "credential_rejected",
       "credential_unavailable",

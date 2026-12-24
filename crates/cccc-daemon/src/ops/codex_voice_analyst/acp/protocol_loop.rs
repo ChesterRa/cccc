@@ -1327,7 +1327,22 @@ fn rpc_error(
         }
     }
     let diagnostic_values = private_values.diagnostics();
-    let message = super::diagnostic::sanitize(reported_message, diagnostic_values);
+    // A prompt failure is diagnostic only. It must not be mistaken for a
+    // refused launch, which would put the message back on automatic retry.
+    let message = if runtime == "omp"
+        && method == "session/prompt"
+        && code == Some(-32603)
+        && reported_message == "Internal error"
+        && let Some(detail) = error.pointer("/data/details").and_then(Value::as_str)
+        && (detail.lines().next() == Some("No model selected.")
+            || detail.starts_with("No API key found for "))
+    {
+        super::super::AcpAuthenticationRequired::OmpSetup
+            .guidance()
+            .to_owned()
+    } else {
+        super::diagnostic::sanitize(reported_message, diagnostic_values)
+    };
     // Only error.message supplies evidence of a busy rejection. Use the
     // admission policy selected by the adapter, regardless of the diagnostic.
     let kind = if runtime == "vibe"
@@ -1383,6 +1398,33 @@ mod tests {
     use crate::ops::codex_voice_analyst::acp::events::ActiveTurn;
     use crate::ops::codex_voice_analyst::acp::pending::PendingKind;
     use serde_json::json;
+
+    #[test]
+    fn omp_prompt_setup_guidance_keeps_the_rpc_code_and_never_requests_automatic_retry() {
+        use crate::ops::codex_voice_analyst::AcpAuthenticationRequired as Auth;
+        let private = PrivateValues::DiagnosticsOnly(Vec::new());
+        let check = |runtime: &str, method: &str, code: i64, detail: &str| {
+            let refusal =
+                json!({"code": code, "message": "Internal error", "data":{"details":detail}});
+            let error = rpc_error(runtime, method, &refusal, &private);
+            assert!(Auth::from_io(&error).is_none());
+            assert_eq!(error.kind(), std::io::ErrorKind::Other);
+            let msg = error.to_string();
+            assert!(msg.contains(method) && msg.contains(&code.to_string()));
+            assert!(!msg.contains("private"));
+            msg.contains("/model")
+        };
+        for details in [
+            "No model selected.\n\nUse /login, private",
+            "No API key found for private",
+        ] {
+            assert!(check("omp", "session/prompt", -32603, details));
+            assert!(!check("omp", "session/new", -32603, details));
+            assert!(!check("omp", "session/prompt", -32000, details));
+            assert!(!check("kimi", "session/prompt", -32603, details));
+        }
+        assert!(!check("omp", "session/prompt", -32603, "private"));
+    }
 
     #[test]
     fn hermes_unknown_execution_keeps_its_distinct_rpc_outcome() {

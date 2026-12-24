@@ -9,9 +9,10 @@ it("names Hermes's first setup apart from Claude's confirmation and the startup 
   const qoder = runtimeConfirmationKeys("claude", "qoder_login_required");
   const vibe = runtimeConfirmationKeys("qoder", "vibe_credentials_required");
   const antigravity = runtimeConfirmationKeys("antigravity", "antigravity_login_required");
+  const omp = runtimeConfirmationKeys("omp", "omp_setup_required");
   const other = runtimeConfirmationKeys("kiro");
   // These keys are built at run time, so the literal key scan cannot see them.
-  for (const keys of [hermes, claude, qoder, vibe, antigravity, other])
+  for (const keys of [hermes, claude, qoder, vibe, antigravity, omp, other])
     for (const key of Object.values(keys)) expect(en).toHaveProperty([key]);
   expect(hermes).toMatchObject({ pending: "runtimeSetupPending", paused: "runtimeSetupPaused" });
   // Claude still waits for its confirmation, but once the terminal has closed it is
@@ -35,6 +36,10 @@ it("names Hermes's first setup apart from Claude's confirmation and the startup 
   expect(antigravity).toMatchObject({
     paused: "runtimeAntigravityLoginPaused",
     pausedHint: "runtimeAntigravityLoginPausedHint",
+  });
+  expect(omp).toMatchObject({
+    paused: "runtimeOmpSetupPaused",
+    pausedHint: "runtimeOmpSetupPausedHint",
   });
 });
 

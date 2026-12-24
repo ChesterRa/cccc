@@ -372,10 +372,28 @@ mod linux {
             if real_uid(&pid.to_string())? != target.uid {
                 return None;
             }
+            // OMP's per-user daemon inherits the first terminal's Group.
+            // Other sessions still use it after that Group has been deleted.
+            if std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| {
+                matches!(
+                    exe.file_name().and_then(OsStr::to_str),
+                    Some("omp" | "omp (deleted)")
+                ) && std::fs::read(format!("/proc/{pid}/cmdline"))
+                    .is_ok_and(|args| omp_worker(&args))
+            }) {
+                return None;
+            }
             let actor_id = env_value(&environ, b"CCCC_ACTOR_ID").unwrap_or_default();
             Some(String::from_utf8_lossy(actor_id).into_owned())
         };
         matches().map_or(Attribution::Foreign, Attribution::Ours)
+    }
+
+    fn omp_worker(args: &[u8]) -> bool {
+        let mut fields = args.splitn(2, |b| *b == 0);
+        let exe = fields.next().unwrap_or_default();
+        Path::new(OsStr::from_bytes(exe)).file_name() == Some(OsStr::new("omp"))
+            && fields.next() == Some(b"__omp_worker_daemon\0".as_slice())
     }
 
     /// The first `key=value` entry of a NUL-separated environment, as getenv
@@ -526,6 +544,18 @@ mod linux {
 
     #[cfg(test)]
     mod tests {
+        #[test]
+        fn only_the_exact_omp_worker_command_is_shared() {
+            assert!(super::omp_worker(b"/opt/omp\0__omp_worker_daemon\0"));
+            for args in [
+                b"omp\0acp\0".as_slice(),
+                b"/bin/other\0__omp_worker_daemon\0",
+                b"omp\0__omp_worker_daemon\0child\0",
+            ] {
+                assert!(!super::omp_worker(args));
+            }
+        }
+
         use super::fixture::Fixture;
         use super::*;
         use std::sync::atomic::{AtomicU32, Ordering};

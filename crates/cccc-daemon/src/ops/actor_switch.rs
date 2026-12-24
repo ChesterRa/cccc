@@ -483,13 +483,16 @@ fn plan_managed(
     {
         if matches!(
             resolved.runtime,
-            cccc_contracts::ActorRuntime::Kilo | cccc_contracts::ActorRuntime::Claude
+            cccc_contracts::ActorRuntime::Kilo
+                | cccc_contracts::ActorRuntime::Claude
+                | cccc_contracts::ActorRuntime::Omp
         ) {
             actor_runtime::validate_start_command(&resolved, "actor.start")?;
         }
         // A switch that clears the member's stored private values launches
         // without them.
         let stored_private = !(leaving_native || leaving_profile);
+        actor_runtime::check_omp_configuration(home, group, &resolved, stored_private)?;
         if let Some(conflict) =
             super::runtime_session::precheck(home, group, &resolved, stored_private)
         {

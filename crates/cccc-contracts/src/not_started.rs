@@ -6,7 +6,9 @@ pub enum NotStarted {
     /// The launch looked for the member's command and found none.
     #[serde(rename = "command_not_found")]
     Command,
-    /// The operating system refused to create the process.
+    /// The operating system refused to create the process, or CCCC established
+    /// before creating it that an OMP member has a conflicting MCP entry or
+    /// that its conversation is open elsewhere.
     #[serde(rename = "process_not_started")]
     Process,
     /// The member's CLI ran and refused the CCCC MCP entry.

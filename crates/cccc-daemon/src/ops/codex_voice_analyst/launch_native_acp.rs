@@ -117,6 +117,20 @@ impl AnalystSession {
         );
         let generation = uuid::Uuid::new_v4().simple().to_string();
         add_mcp_session_identity(&mut mcp, &env, purpose, &generation);
+        if runtime == ActorRuntime::Omp {
+            super::super::runtime_mcp::omp::configure(
+                home,
+                &binding.root,
+                &mut launch_command,
+                &mut env,
+                false,
+            )?;
+            if let Some(id) = cccc_core::build_info::source_id()
+                && let Some(values) = mcp["env"].as_array_mut()
+            {
+                values.push(serde_json::json!({"name":"CCCC_MCP_BUILD","value":id}));
+            }
+        }
         let gateway_editor = (runtime == ActorRuntime::Hermes && viewer).then(|| {
             // Hermes hashes the descriptor its ACP adapter serializes. Its
             // schema includes a null `_meta` at both levels when absent.

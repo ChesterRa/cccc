@@ -339,10 +339,13 @@ executable to switch these to a runtime the older version knows:
 - Chet, if set to Qoder or Vibe;
 - the Voice Secretary, if set to Qoder.
 
+Versions before 0.4.89 do not recognize the OMP (`omp`) runtime. In the same way,
+switch every agent and Chet away from OMP before returning to one.
+
 This includes a runtime chosen through a Runtime Profile. Otherwise the older
 version cannot read the Group of such an agent, cannot read the instance
 settings that hold Chet and the Voice Secretary, and cannot resolve a Profile
-that names either runtime. Groups and history are kept.
+that names one of these runtimes. Groups and history are kept.
 
 ### Restarting CCCC without checking for a release
 

@@ -97,6 +97,7 @@ impl AnalystSession {
             | ActorRuntime::Kiro
             | ActorRuntime::Hermes
             | ActorRuntime::Droid
+            | ActorRuntime::Omp
             | ActorRuntime::Qoder
             | ActorRuntime::Vibe => {
                 Self::launch_native_acp(

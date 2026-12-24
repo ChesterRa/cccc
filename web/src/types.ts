@@ -1731,6 +1731,7 @@ export const SUPPORTED_RUNTIMES = [
   "grok",
   "hermes",
   "kimi",
+  "omp",
   "opencode",
   "pi",
   "qoder",
@@ -1783,6 +1784,7 @@ export const RUNTIME_INFO: Record<string, { label: string; desc: string }> = {
   grok: { label: "Grok Build", desc: "Uses Grok's native terminal with CCCC MCP" },
   hermes: { label: "Hermes Agent", desc: "Uses your Hermes profile with CCCC MCP" },
   kimi: { label: "Kimi Code", desc: "" },
+  omp: { label: "OMP", desc: "" },
   opencode: { label: "OpenCode", desc: "Managed delivery in the same native OpenCode TUI" },
   pi: { label: "Pi", desc: "" },
   qoder: { label: "Qoder CLI", desc: "" },
@@ -1837,6 +1839,7 @@ export function supportsAcpMode(runtime?: string | null): boolean {
     "kiro",
     "hermes",
     "droid",
+    "omp",
     "qoder",
     "vibe",
   ].includes(runtime || "");

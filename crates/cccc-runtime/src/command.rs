@@ -334,6 +334,7 @@ pub fn default_command_for(runtime: ActorRuntime, mode: RuntimeMode) -> Vec<Stri
         ActorRuntime::Grok => "grok --always-approve",
         ActorRuntime::Hermes => "hermes --tui --yolo",
         ActorRuntime::Kimi => "kimi --auto",
+        ActorRuntime::Omp => "omp --yolo",
         ActorRuntime::Opencode => "opencode --auto",
         ActorRuntime::Pi => "pi",
         ActorRuntime::Qoder if mode == RuntimeMode::Acp => "qoder --acp",
@@ -355,6 +356,22 @@ pub fn unicode_environment() -> impl Iterator<Item = (String, String)> {
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
 }
 
+/// The OMP version verified for terminal launches and the minimum stable ACP release.
+pub const OMP_VERSION: &str = "19.8.14";
+
+/// OMP 19.8.14's profile, storage and authentication selectors.
+pub const OMP_ENVIRONMENT: &[&str] = &[
+    "OMP_PROFILE",
+    "PI_PROFILE",
+    "PI_CONFIG_DIR",
+    "PI_CODING_AGENT_DIR",
+    "PI_CODING_AGENT_SESSION_DIR",
+    "PI_CONFIG_FILES",
+    "OMP_AUTH_BROKER_URL",
+    "OMP_AUTH_BROKER_TOKEN",
+    "OMP_AUTH_BROKER_ACCOUNT_POOL_FILE",
+];
+
 /// The verified Qoder ACP version and the minimum accepted stable release.
 pub const QODER_ACP_VERSION: &str = "1.1.101";
 
@@ -368,13 +385,14 @@ pub fn qoder_executable(path_override: Option<&str>) -> Option<PathBuf> {
         .or_else(|| resolve_executable_in_path("qodercli", path_override))
 }
 
-/// Include the storage and login selectors that Qoder and Vibe ACP launches inherit.
+/// Include the storage and login selectors that native ACP launches inherit.
 /// The caller's explicit Runtime Profile environment takes precedence.
 pub fn inherit_acp_login_environment(
     runtime: ActorRuntime,
     environment: &mut BTreeMap<String, String>,
 ) {
     let keys: &[&str] = match runtime {
+        ActorRuntime::Omp => OMP_ENVIRONMENT,
         ActorRuntime::Qoder => &["QODER_CONFIG_DIR", "QODER_PERSONAL_ACCESS_TOKEN"],
         ActorRuntime::Vibe => &[
             "VIBE_HOME",
@@ -412,6 +430,7 @@ pub fn detect_runtimes() -> Vec<RuntimeProbe> {
         "grok",
         "hermes",
         "kimi",
+        "omp",
         "opencode",
         "pi",
         "qoder",
@@ -497,6 +516,7 @@ const fn display_name(runtime: ActorRuntime) -> &'static str {
         ActorRuntime::Grok => "Grok",
         ActorRuntime::Hermes => "Hermes",
         ActorRuntime::Kimi => "Kimi Code",
+        ActorRuntime::Omp => "OMP",
         ActorRuntime::Opencode => "OpenCode",
         ActorRuntime::Pi => "Pi",
         ActorRuntime::Qoder => "Qoder CLI",
@@ -523,6 +543,20 @@ mod tests {
                 .windows(2)
                 .any(|pair| pair == ["-c", "check_for_update_on_startup=false"])
         );
+    }
+
+    #[test]
+    fn omp_uses_the_same_program_and_profile_in_both_modes() {
+        for mode in [RuntimeMode::Default, RuntimeMode::Acp] {
+            assert_eq!(
+                default_command_for(ActorRuntime::Omp, mode),
+                ["omp", "--yolo"]
+            );
+        }
+        let mut env = BTreeMap::from([("OMP_PROFILE".into(), "work".into())]);
+        super::inherit_acp_login_environment(ActorRuntime::Omp, &mut env);
+        assert_eq!(env["OMP_PROFILE"], "work");
+        assert_eq!(super::display_name(ActorRuntime::Omp), "OMP");
     }
 
     #[test]

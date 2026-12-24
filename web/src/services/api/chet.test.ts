@@ -196,6 +196,7 @@ it("rejects a malformed status rather than guessing live work", async () => {
     "droid_login_required",
     "grok_login_required",
     "auggie_login_required",
+    "omp_setup_required",
     "start_timeout",
     "runtime_retired",
     "start_failed",

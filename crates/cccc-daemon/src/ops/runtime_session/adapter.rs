@@ -33,7 +33,7 @@ fn normalized(rt: Runtime, command: &[String]) -> (Vec<String>, String, String) 
             continue;
         }
         let is_model = matches!(flag, "--model" | "-m") && rt != Runtime::Kilo;
-        let is_effort = rt == Runtime::Pi && flag == "--thinking";
+        let is_effort = matches!(rt, Runtime::Pi | Runtime::Omp) && flag == "--thinking";
         let log = matches!(rt, Runtime::Kilo | Runtime::Opencode) && flag == "--log-level";
         if (is_model || is_effort || log)
             && let Some(v) = value.or_else(|| command.get(i + 1).map(String::as_str))
@@ -102,6 +102,7 @@ pub(crate) fn effective(rt: Runtime, env: &Env, member: &Env) -> Env {
             "COPILOT_PROVIDER_TYPE",
             "GH_HOST",
         ],
+        Runtime::Omp => cccc_runtime::OMP_ENVIRONMENT,
         Runtime::Qoder => &["QODER_CONFIG_DIR", "QODER_PERSONAL_ACCESS_TOKEN"],
         Runtime::Vibe => &[
             "VIBE_HOME",
@@ -143,9 +144,9 @@ pub(crate) fn parts(rt: Runtime, cwd: &Path, cmd: &[String], env: &Env) -> Parts
             .split_once('=')
             .map_or((arg, None), |(k, v)| (k, Some(v)));
         let target = match (rt, key) {
-            (Runtime::Hermes, "-p" | "--profile") | (Runtime::Qoder, "--config-dir") => {
-                &mut storage_flags
-            }
+            (Runtime::Hermes, "-p" | "--profile")
+            | (Runtime::Omp, "--profile")
+            | (Runtime::Qoder, "--config-dir") => &mut storage_flags,
             (Runtime::Pi, "--provider")
             | (
                 Runtime::Grok,
@@ -193,11 +194,12 @@ pub(crate) fn parts(rt: Runtime, cwd: &Path, cmd: &[String], env: &Env) -> Parts
             continue;
         }
         if key.ends_with("_HOME")
+            || (rt == Runtime::Omp && cccc_runtime::OMP_ENVIRONMENT.contains(&key.as_str()))
             || key.ends_with("_DB")
             || key.ends_with("_CONFIG_DIR")
             || (matches!(
                 rt,
-                Runtime::Pi | Runtime::Opencode | Runtime::Kilo | Runtime::Hermes
+                Runtime::Pi | Runtime::Omp | Runtime::Opencode | Runtime::Kilo | Runtime::Hermes
             ) && matches!(
                 key.as_str(),
                 "OPENAI_API_KEY" | "ANTHROPIC_API_KEY" | "ANTHROPIC_AUTH_TOKEN"
@@ -240,7 +242,7 @@ pub(crate) fn parts(rt: Runtime, cwd: &Path, cmd: &[String], env: &Env) -> Parts
 
 fn provider(rt: Runtime, model: &str) -> Option<&str> {
     let sep = match rt {
-        Runtime::Opencode | Runtime::Copilot | Runtime::Pi => '/',
+        Runtime::Opencode | Runtime::Copilot | Runtime::Pi | Runtime::Omp => '/',
         Runtime::Hermes => ':',
         _ => return None,
     };
@@ -259,7 +261,7 @@ pub(super) fn compare(
         model: matches!(
             rt,
             Runtime::Pi | Runtime::Hermes | Runtime::Opencode | Runtime::Kimi | Runtime::Copilot
-        ) || (rt == Runtime::Grok && !terminal),
+        ) || (matches!(rt, Runtime::Grok | Runtime::Omp) && !terminal),
         effort: rt == Runtime::Pi,
     };
     let previous = Parts::from_receipt(saved);
@@ -301,6 +303,17 @@ pub(super) fn compare(
     };
     if matches!(result, Err(Conflict::Workspace | Conflict::Storage)) {
         return result.map_err(Conflict::into_io);
+    }
+    // Two different display names can resolve to different providers even
+    // though neither name contains a slash. Require a qualified model ID
+    // on both sides before changing the model of a saved OMP conversation.
+    if rt == Runtime::Omp
+        && result.as_ref().is_ok_and(Option::is_some)
+        && old
+            .and_then(|name| provider(rt, name))
+            .is_none_or(str::is_empty)
+    {
+        return Err(Conflict::Address.into_io());
     }
     if let Some(old) = old
         && !old.is_empty()
@@ -506,8 +519,39 @@ mod tests {
     }
 
     #[test]
+    fn omp_model_switches_require_acp_readback_and_the_same_provider() {
+        for old in [&["omp"][..], &["omp", "--model", "First"]] {
+            let error = classify(Runtime::Omp, old, &["omp", "--model", "Other"], false)
+                .expect_err("unconfirmed provider");
+            assert_eq!(decision::refused(&error), Some(Conflict::Address));
+        }
+        let old = &["omp", "--model", "lab/small"];
+        let next = &["omp", "--model", "lab/large"];
+        assert!(
+            classify(Runtime::Omp, old, next, false)
+                .expect("ACP switch")
+                .is_some()
+        );
+        let conflict = |new: &[&str], terminal| {
+            decision::refused(
+                &classify(Runtime::Omp, old, new, terminal).expect_err("unsupported change"),
+            )
+        };
+        assert_eq!(conflict(next, true), Some(Conflict::UnconfirmedModel));
+        assert_eq!(
+            conflict(&["omp", "--model", "other/small"], false),
+            Some(Conflict::Address)
+        );
+        assert_eq!(
+            conflict(&["omp", "--model", "lab/small", "--thinking", "high"], true),
+            Some(Conflict::UnconfirmedModel)
+        );
+    }
+
+    #[test]
     fn inherited_acp_storage_and_login_selectors_are_compared_without_recording_values() {
         for (runtime, keys) in [
+            (Runtime::Omp, cccc_runtime::OMP_ENVIRONMENT),
             (
                 Runtime::Qoder,
                 &["QODER_CONFIG_DIR", "QODER_PERSONAL_ACCESS_TOKEN"][..],

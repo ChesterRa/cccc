@@ -29,6 +29,7 @@ const DAEMON_ERROR_KEY_BY_CODE: Record<string, string> = {
   qoder_login_required: "common:daemonErrors.qoder_login_required",
   vibe_credentials_required: "common:daemonErrors.vibe_credentials_required",
   droid_login_required: "common:daemonErrors.droid_login_required",
+  omp_setup_required: "common:daemonErrors.omp_setup_required",
   runtime_retired: "common:daemonErrors.runtime_retired",
 };
 

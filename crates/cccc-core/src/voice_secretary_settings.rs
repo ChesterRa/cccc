@@ -93,7 +93,8 @@ pub fn resolve(
 pub fn supports_runtime(runtime: ActorRuntime, mode: RuntimeMode) -> bool {
     // Vibe combines session, user and workspace MCP settings. The Secretary
     // requires a launch surface that admits only its task-bound CCCC server.
-    runtime != ActorRuntime::Vibe
+    // That restriction has not been verified for OMP.
+    !matches!(runtime, ActorRuntime::Omp | ActorRuntime::Vibe)
         && codex_voice_settings::supports_structured_runtime(runtime, mode)
 }
 

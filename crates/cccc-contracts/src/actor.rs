@@ -55,7 +55,7 @@ impl RuntimeMode {
     pub fn validate(self, runtime: ActorRuntime) -> Result<(), &'static str> {
         if self == Self::Acp && !runtime.supports_acp_mode() {
             return Err(
-                "runtime_mode=acp requires Antigravity, Auggie, Copilot, Devin, Grok Build, Kimi Code, Kiro, Hermes, Droid, Qoder CLI or Mistral Vibe",
+                "runtime_mode=acp requires Antigravity, Auggie, Copilot, Devin, Grok Build, Kimi Code, Kiro, Hermes, Droid, OMP, Qoder CLI or Mistral Vibe",
             );
         }
         Ok(())
@@ -82,6 +82,7 @@ pub enum ActorRuntime {
     Grok,
     Hermes,
     Kimi,
+    Omp,
     Opencode,
     Pi,
     Qoder,
@@ -127,6 +128,7 @@ impl ActorRuntime {
             Self::Grok => "grok",
             Self::Hermes => "hermes",
             Self::Kimi => "kimi",
+            Self::Omp => "omp",
             Self::Opencode => "opencode",
             Self::Pi => "pi",
             Self::Qoder => "qoder",
@@ -153,6 +155,7 @@ impl ActorRuntime {
                 | Self::Kiro
                 | Self::Hermes
                 | Self::Droid
+                | Self::Omp
                 | Self::Qoder
                 | Self::Vibe
         )
@@ -431,7 +434,7 @@ mod tests {
         assert!(ActorRuntime::WebModel.is_browser_web_model());
     }
 
-    const ALL_RUNTIMES: [ActorRuntime; 24] = [
+    const ALL_RUNTIMES: [ActorRuntime; 25] = [
         ActorRuntime::Amp,
         ActorRuntime::Antigravity,
         ActorRuntime::Auggie,
@@ -448,6 +451,7 @@ mod tests {
         ActorRuntime::Grok,
         ActorRuntime::Hermes,
         ActorRuntime::Kimi,
+        ActorRuntime::Omp,
         ActorRuntime::Opencode,
         ActorRuntime::Pi,
         ActorRuntime::Qoder,
@@ -569,6 +573,7 @@ mod tests {
             ActorRuntime::Copilot,
             ActorRuntime::Devin,
             ActorRuntime::Cursor,
+            ActorRuntime::Omp,
             ActorRuntime::Qoder,
             ActorRuntime::Vibe,
         ] {

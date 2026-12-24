@@ -122,6 +122,21 @@ describe("Web Access connection drafts", () => {
     expect(lan.querySelector("[data-settings-choice-saved]")).not.toBeNull();
   });
 
+  it("leaves no notice timer running once the page is closed", async () => {
+    await render();
+    await choose("lan");
+    vi.useFakeTimers();
+    try {
+      await click("webAccess.saveChanges");
+      expect(host.querySelector("[data-settings-notice]")?.textContent).toBe("common:saved");
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      await act(async () => root.render(null));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports a saved setting as status and a failed save as an alert", async () => {
     await render();
     await choose("lan");

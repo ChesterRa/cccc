@@ -241,6 +241,7 @@ fails browser startup when Xvfb is missing instead of silently falling back to t
 - Grok Build (`grok`)
 - Hermes Agent (`hermes`)
 - Kimi Code (`kimi`)
+- OMP (`omp`)
 - OpenCode (`opencode`)
 - Pi (`pi`)
 - Amp (`amp`)

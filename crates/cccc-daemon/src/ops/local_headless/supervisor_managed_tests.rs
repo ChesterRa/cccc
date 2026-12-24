@@ -218,6 +218,7 @@ mod structured_admission {
                 ActorRuntime::Opencode => "opencode",
                 ActorRuntime::Hermes => "hermes",
                 ActorRuntime::Kimi => "kimi",
+                ActorRuntime::Omp => "omp",
                 ActorRuntime::Qoder => "qoder",
                 ActorRuntime::Vibe => "vibe-acp",
                 ActorRuntime::Copilot => "copilot",
@@ -536,6 +537,11 @@ mod structured_admission {
                 assert!(response.result.get("startup_advisory").is_none());
             }
         }
+    }
+
+    #[test]
+    fn omp_empty_model_catalog_pauses_delivery_before_any_prompt_until_the_user_retries() {
+        check_authentication_pause_and_retry(ActorRuntime::Omp, "omp_setup_required", "/model");
     }
 
     #[test]
@@ -1059,6 +1065,19 @@ mod structured_admission {
         assert_eq!(row["runner_effective"], "pty");
         assert_eq!(row["runtime_confirmation_paused"], false);
         assert!(row["runtime_confirmation_pause_reason"].is_null());
+    }
+
+    #[test]
+    fn omp_release_below_the_version_floor_does_not_create_a_session() {
+        let (fixture, actor) =
+            Fixture::unstarted(ActorRuntime::Omp, RuntimeMode::Acp, &["v3_old_omp_version"]);
+        let error =
+            local_headless::start(&fixture.home, &fixture.group, &actor).expect_err("version gate");
+        assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
+        assert!(error.to_string().contains(cccc_runtime::OMP_VERSION));
+        let requests = fixture.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0]["method"], "initialize");
     }
 
     #[test]

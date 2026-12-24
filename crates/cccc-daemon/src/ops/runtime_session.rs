@@ -18,6 +18,7 @@ mod grok;
 #[cfg(test)]
 mod grok_tests;
 pub(crate) mod native_acp;
+pub(crate) mod omp;
 mod opencode;
 pub(crate) mod paths;
 pub(crate) use opencode::valid_opencode_session_id;
@@ -389,6 +390,8 @@ pub(crate) fn precheck(
             ActorRuntime::Claude => return claude::precheck(home, &config),
             _ => check_adapter(home, &config),
         }
+    } else if launch.runtime == ActorRuntime::Omp {
+        omp::check(home, group_id, &launch, &cwd).map(drop)
     } else if launch.runtime == ActorRuntime::Grok {
         check_grok_terminal(
             home,

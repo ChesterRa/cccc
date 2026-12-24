@@ -98,7 +98,7 @@ def finish(reason="end_turn"):
 def session_result(new=False):
     model = "model-" + {
         "kiro-cli": "kiro", "hermes": "hermes", "droid": "droid", "kimi": "kimi",
-        "qoder": "qoder", "vibe-acp": "vibe", "copilot": "copilot", "auggie": "auggie",
+        "qoder": "qoder", "vibe-acp": "vibe", "copilot": "copilot", "auggie": "auggie", "omp": "omp",
     }[vendor]
     mode_ids = ["fixture-agent", "default", "auto-high"]
     if vendor == "kimi":
@@ -106,6 +106,11 @@ def session_result(new=False):
     result = {"models": {"availableModels": [{"modelId": model, "name": "Fixture model"}]},
               "configOptions": [{"id": "model", "options": [{"value": model, "name": "Fixture model"}]}],
               "modes": {"availableModes": [{"id": mode, "name": mode} for mode in mode_ids]}}
+    if vendor == "omp":
+        result.pop("models")
+        if (root / "v3_needs_login").exists():
+            result["configOptions"] = []
+        result["configOptions"].extend([{"id": "mode"}, {"id": "thinking"}])
     if (root / "v3_offer_approval_mode").exists():
         mode = {"qoder": "yolo", "vibe-acp": "auto-approve"}[vendor]
         result["modes"]["availableModes"].append({"id": mode, "name": mode})
@@ -140,6 +145,12 @@ for line in sys.stdin:
     if method == "initialize":
         result = {"protocolVersion": 99 if (root / "v3_bad_protocol").exists() else 1,
                   "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"list": {}}}}
+        if vendor == "omp":
+            assert sys.argv[1] == "acp"
+            assert "--config" in sys.argv
+            assert os.environ["OMP_SKIP_SETUP"] == "1"
+            version = "19.8.13" if (root / "v3_old_omp_version").exists() else "19.8.14"
+            result["agentInfo"] = {"name": "omp", "title": "omp", "version": version}
         if vendor == "qoder":
             version = "1.1.101"
             if (root / "v3_old_qoder_version").exists():

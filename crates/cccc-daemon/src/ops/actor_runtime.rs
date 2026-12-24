@@ -296,7 +296,29 @@ pub(super) fn command_pause_reason(error: &OpError) -> Option<&str> {
     }
 }
 
+/// Before replacing a live session, check the same OMP sources as its launcher.
+pub(super) fn check_omp_configuration(
+    home: &HomeLayout,
+    group: &GroupDoc,
+    actor: &Actor,
+    stored_private: bool,
+) -> Result<(), OpError> {
+    if actor.runtime == ActorRuntime::Omp && actor.runtime_mode == RuntimeMode::Default {
+        let (mut target, cwd) = inspect_launch_actor(home, group, actor, stored_private)?;
+        super::runtime_mcp::omp::check_terminal(&cwd, &target.command, &mut target.env)
+            .map_err(OpError::io)?;
+    }
+    Ok(())
+}
+
 pub(super) fn validate_start_command(actor: &Actor, kind: &str) -> Result<(), OpError> {
+    if actor.runtime == ActorRuntime::Omp {
+        if actor.runtime_mode == RuntimeMode::Acp {
+            return super::codex_voice_analyst::validate_omp_acp_command(&actor.command)
+                .map_err(|error| OpError::invalid(error.to_string()));
+        }
+        return super::runtime_mcp::omp::validate_terminal(&actor.command);
+    }
     if actor.runtime == ActorRuntime::Kilo && actor.external_session_id.is_empty() {
         return super::codex_voice_analyst::validate_kilo_member_command(&actor.command)
             .map_err(|error| OpError::new(KILO_TERMINAL_OPTIONS, error.to_string()));
@@ -559,6 +581,29 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
                 command.extend(args);
             }
         }
+    }
+    if actor.runtime == ActorRuntime::Omp {
+        if cccc.is_none() {
+            return Err(OpError::new(
+                "runtime_mcp_executable_missing",
+                "Cannot locate the CCCC executable for OMP.",
+            ));
+        }
+        super::runtime_mcp::omp::configure(home, &cwd, &mut command, &mut env, true)
+            .map_err(launch_error)?;
+        let id = super::runtime_session::omp::terminal_id(
+            home,
+            &group.group_id,
+            &actor,
+            &cwd,
+            &command[0],
+            &env,
+        )
+        .map_err(|error| {
+            super::runtime_session::note_refused_launch(home, group, &actor.id, &error);
+            launch_error(error)
+        })?;
+        command.extend(["--session-id".into(), id]);
     }
     super::runtime_mcp::inject_pty_arguments(actor.runtime, &mut command, &mut env)?;
     // Only the PTY registry reads these host-owned attribution fields. Managed

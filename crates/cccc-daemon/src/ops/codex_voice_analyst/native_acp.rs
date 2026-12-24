@@ -133,6 +133,7 @@ pub(crate) fn name(runtime: ActorRuntime) -> &'static str {
         ActorRuntime::Hermes => "hermes",
         ActorRuntime::Droid => "droid",
         ActorRuntime::Qoder => "qoder",
+        ActorRuntime::Omp => "omp",
         ActorRuntime::Vibe => "vibe",
         _ => unreachable!("native ACP runtime was validated at launch"),
     }
@@ -165,6 +166,7 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
         ActorRuntime::Hermes => stem == Some("hermes"),
         ActorRuntime::Droid => stem == Some("droid"),
         ActorRuntime::Qoder => matches!(stem, Some("qoder" | "qodercli")),
+        ActorRuntime::Omp => stem == Some("omp"),
         ActorRuntime::Vibe => stem == Some("vibe-acp"),
         _ => false,
     };
@@ -198,6 +200,15 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
             .split_once('=')
             .map_or((argument.as_str(), None), |(k, v)| (k, Some(v)));
         match (runtime, flag) {
+            (ActorRuntime::Omp, "--yolo") if inline.is_none() => {
+                result.unrestricted = true;
+                result.command.push(flag.into());
+            }
+            (ActorRuntime::Omp, "--profile") => {
+                result
+                    .command
+                    .extend([flag.into(), value(inline, &mut args)?]);
+            }
             (ActorRuntime::Qoder, "--acp") if inline.is_none() => {}
             (ActorRuntime::Qoder, "--config-dir") => result
                 .command
@@ -373,6 +384,7 @@ pub(super) fn options(runtime: ActorRuntime, command: &[String]) -> io::Result<O
             "cli".into(),
         ]),
         ActorRuntime::Hermes => result.command.push("acp".into()),
+        ActorRuntime::Omp => result.command.insert(1, "acp".into()),
         ActorRuntime::Droid => {
             result.command.insert(1, "exec".into());
             result
@@ -431,6 +443,7 @@ pub(super) async fn initialize(
         ));
     }
     let pinned = match runtime {
+        ActorRuntime::Omp => Some(("OMP", "omp", cccc_runtime::OMP_VERSION)),
         ActorRuntime::Qoder => Some(("Qoder CLI", "qoder-cli", cccc_runtime::QODER_ACP_VERSION)),
         ActorRuntime::Vibe => Some((
             "Mistral Vibe",
@@ -513,17 +526,37 @@ pub(super) async fn initialize(
         .ok_or_else(|| io::Error::other("Official ACP server returned an invalid session ID"))?
         .to_owned();
     configure_preview_approval(protocol, runtime, &id, &result).await?;
+    // OMP 19.8.14 opens an empty session even with no configured provider.
+    // Its model selector is present only when there are available models.
+    // Stop before offering the first pending message to such a session.
+    if runtime == ActorRuntime::Omp
+        && let Some(config) = result["configOptions"].as_array()
+        && config.iter().any(|option| option["id"] == "mode")
+        && !config.iter().any(|option| option["id"] == "model")
+    {
+        return Err(super::AcpAuthenticationRequired::OmpSetup.into_io());
+    }
     let applied_model = options
         .model
         .as_deref()
         .map(|model| advertised_model(runtime, &result, model))
         .transpose()?;
     if let Some(model) = applied_model {
+        if runtime == ActorRuntime::Omp
+            && change.is_some()
+            && options.model.as_deref() != Some(model)
+        {
+            return Err(crate::ops::runtime_session::decision::Conflict::Address.into_io());
+        }
         // Reapply explicit intent on new and load for the adapters with
         // a session-level model control. Copilot uses its launch argument.
         if matches!(
             runtime,
-            ActorRuntime::Devin | ActorRuntime::Kimi | ActorRuntime::Kiro | ActorRuntime::Droid
+            ActorRuntime::Devin
+                | ActorRuntime::Kimi
+                | ActorRuntime::Kiro
+                | ActorRuntime::Droid
+                | ActorRuntime::Omp
         ) {
             let reply=protocol
                 .request(
@@ -539,7 +572,7 @@ pub(super) async fn initialize(
                         io::Error::other(format!("{} ACP model selection failed: {error}. Use an exact configured model ID or advertised name", name(runtime)))
                     }
                 })?;
-            if change.is_some() && runtime == ActorRuntime::Kimi {
+            if runtime == ActorRuntime::Omp || (change.is_some() && runtime == ActorRuntime::Kimi) {
                 confirm_acp_model(&reply, model)?;
             }
         } else if change.is_some() && runtime == ActorRuntime::Copilot {
@@ -813,17 +846,19 @@ fn advertised_model<'a>(
             .flatten()
             .filter_map(|choice| Some((choice["modelId"].as_str()?, choice["name"].as_str()?)))
             .collect(),
-        ActorRuntime::Devin | ActorRuntime::Kimi | ActorRuntime::Kiro | ActorRuntime::Droid => {
-            result["configOptions"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|option| option["id"] == "model")
-                .filter_map(|option| option["options"].as_array())
-                .flatten()
-                .filter_map(|choice| Some((choice["value"].as_str()?, choice["name"].as_str()?)))
-                .collect()
-        }
+        ActorRuntime::Devin
+        | ActorRuntime::Kimi
+        | ActorRuntime::Kiro
+        | ActorRuntime::Droid
+        | ActorRuntime::Omp => result["configOptions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|option| option["id"] == "model")
+            .filter_map(|option| option["options"].as_array())
+            .flatten()
+            .filter_map(|choice| Some((choice["value"].as_str()?, choice["name"].as_str()?)))
+            .collect(),
         _ => return Ok(requested),
     };
     advertised_choice(choices, requested)
@@ -859,6 +894,36 @@ pub(crate) fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn omp_owns_one_acp_entry_and_accepts_only_the_selected_profile_and_model() {
+        let launch = options(ActorRuntime::Omp, &[]).expect("default OMP ACP command");
+        assert_eq!(launch.command, ["omp", "acp", "--yolo"]);
+        assert!(launch.unrestricted);
+        let configured = options(
+            ActorRuntime::Omp,
+            &[
+                "omp".into(),
+                "--profile=work".into(),
+                "--model".into(),
+                "lab/twin".into(),
+            ],
+        )
+        .expect("OMP profile and model");
+        assert_eq!(configured.command, ["omp", "acp", "--profile", "work"]);
+        assert_eq!(configured.model.as_deref(), Some("lab/twin"));
+        assert!(!configured.unrestricted);
+        for arg in [
+            "acp",
+            "--resume=x",
+            "--session-id=x",
+            "--mode=rpc",
+            "--config=x",
+            "--yolo=no",
+        ] {
+            assert!(options(ActorRuntime::Omp, &["omp".into(), arg.into()]).is_err());
+        }
+    }
 
     #[test]
     fn qoder_command_preserves_the_config_root_and_has_one_acp_flag() {

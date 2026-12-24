@@ -1038,6 +1038,9 @@ pub(super) fn lifecycle_leading(
         && (kind != "actor.start" || !runtime_was_running)
     {
         actor_runtime::validate_start_command(actor, kind)?;
+        if replacing_running {
+            actor_runtime::check_omp_configuration(home, &group, actor, true)?;
+        }
         // A change the saved conversation cannot take is refused before the
         // running member stops and before its delivery or resume state moves.
         if kind != "actor.new_session"
@@ -1056,7 +1059,8 @@ pub(super) fn lifecycle_leading(
     let retry_runtime = effective
         .filter(|actor| {
             kind != "actor.new_session"
-                && (actor.runtime != ActorRuntime::Grok || actor.runtime_mode == RuntimeMode::Acp)
+                && (!matches!(actor.runtime, ActorRuntime::Grok | ActorRuntime::Omp)
+                    || actor.runtime_mode == RuntimeMode::Acp)
         })
         .map(|actor| actor.runtime);
     let retry_claude_trust = retry_runtime == Some(cccc_contracts::ActorRuntime::Claude)

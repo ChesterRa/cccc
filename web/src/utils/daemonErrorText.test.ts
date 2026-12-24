@@ -129,6 +129,7 @@ describe("formatDaemonError", () => {
     ["droid_login_required", null],
     ["qoder_login_required", null],
     ["vibe_credentials_required", null],
+    ["omp_setup_required", null],
   ] as const)("gives %s a copy key only when one command signs it in", async (code, command) => {
     await i18n.changeLanguage("ja");
     const text = formatDaemonError({ code, message: "Sign in on the CCCC host." });

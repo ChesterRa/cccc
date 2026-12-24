@@ -19,6 +19,7 @@ export function detectsModesSeparately(runtime: string): boolean {
 }
 
 const SETUP_HINT_KEYS: Readonly<Record<string, string>> = {
+  omp: "ompRuntimeHint",
   qoder: "qoderRuntimeHint",
   vibe: "vibeRuntimeHint",
 };

@@ -407,6 +407,7 @@ fn runtime_label(runtime: &str) -> String {
         ActorRuntime::Grok => "Grok Build",
         ActorRuntime::Hermes => "Hermes",
         ActorRuntime::Kimi => "Kimi Code",
+        ActorRuntime::Omp => "OMP",
         ActorRuntime::Opencode => "OpenCode",
         ActorRuntime::Pi => "Pi",
         ActorRuntime::Qoder => "Qoder CLI",

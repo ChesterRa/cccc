@@ -48,6 +48,11 @@ describe("shouldReconcileStoppedActorStatus", () => {
   it("does not offer a new native or browser session for the resident Dots runtime", () => {
     expect(actorSupportsNewSession("chatgpt_dots")).toBe(false);
   });
+
+  it("offers a new session for OMP in both modes, so a changed folder has a way on", () => {
+    expect(actorSupportsNewSession("omp", "default")).toBe(true);
+    expect(actorSupportsNewSession("omp", "acp")).toBe(true);
+  });
   const recoverableStoppedActor = {
     activated: true,
     isVisible: true,

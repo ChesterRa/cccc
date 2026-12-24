@@ -90,20 +90,28 @@ describe("Voice Analyst settings model", () => {
     expect(voiceAnalystIdentityChanged(loaded, loaded, "custom", [], false)).toBe(false);
   });
 
-  it.each(["copilot", "devin", "kimi", "auggie", "kiro", "hermes", "droid", "qoder", "vibe"])(
-    "selects ACP and detects launch identity changes for %s Voice Analyst",
-    (runtime) => {
-      expect(managedAnalystRuntimes.has(runtime)).toBe(true);
-      const loaded = normalizeVoiceAnalystSettings({ runtime, command: [] });
-      expect(loaded.runtime_mode).toBe("acp");
-      expect(loaded.command).toBe("");
-      expect(defaultAnalystRuntimeCommand(runtime)).toContain(runtime);
-      expect(
-        voiceAnalystIdentityChanged({ ...loaded, command: "changed" }, loaded, "custom", [], false),
-      ).toBe(true);
-      expect(voiceAnalystIdentityChanged(loaded, loaded, "custom", [], false)).toBe(false);
-    },
-  );
+  it.each([
+    "copilot",
+    "devin",
+    "kimi",
+    "auggie",
+    "kiro",
+    "hermes",
+    "droid",
+    "omp",
+    "qoder",
+    "vibe",
+  ])("selects ACP and detects launch identity changes for %s Voice Analyst", (runtime) => {
+    expect(managedAnalystRuntimes.has(runtime)).toBe(true);
+    const loaded = normalizeVoiceAnalystSettings({ runtime, command: [] });
+    expect(loaded.runtime_mode).toBe("acp");
+    expect(loaded.command).toBe("");
+    expect(defaultAnalystRuntimeCommand(runtime)).toContain(runtime);
+    expect(
+      voiceAnalystIdentityChanged({ ...loaded, command: "changed" }, loaded, "custom", [], false),
+    ).toBe(true);
+    expect(voiceAnalystIdentityChanged(loaded, loaded, "custom", [], false)).toBe(false);
+  });
   it("reads a retired runtime's saved settings back unchanged and never carries its command", () => {
     expect(managedAnalystRuntimes.has("cursor")).toBe(false);
     const loaded = normalizeVoiceAnalystSettings({

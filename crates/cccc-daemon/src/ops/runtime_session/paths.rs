@@ -205,6 +205,10 @@ pub(super) fn selected(
                 split: false,
             });
         }
+        if rt == Runtime::Omp {
+            let file = super::omp::receipt_path(home, group, id)?;
+            return Ok(Slot::primary(file.clone(), read_file(&file)?, None));
+        }
         Some(rt)
     } else {
         None
@@ -259,6 +263,7 @@ fn unlink(p: &Path) -> io::Result<()> {
 }
 pub(crate) fn retire_all(home: &HomeLayout, group: &str, actor: &str) -> io::Result<()> {
     let primary = path(home, group, actor)?;
+    unlink(&super::omp::receipt_path(home, group, actor)?)?;
     for runtime in SHARED {
         unlink(&separate(&primary, runtime))?;
     }

@@ -25,6 +25,7 @@ Independently started Codex, Claude Code, Pi and OpenCode V2 CLI sessions can al
 | Grok Build | `grok` | Native TUI or ACP | Native registration with identity inherited per session |
 | Hermes Agent | `hermes` | Structured control and native TUI on the same Hermes Gateway session, or ACP only | Injected per session |
 | Kimi Code | `kimi` | Native TUI or official ACP | Native registration for TUI; injected per ACP session |
+| OMP | `omp` | Native `omp` terminal or official ACP. See [OMP](#omp). | Per native launch or per ACP session |
 | OpenCode | `opencode` | CCCC-managed V2 HTTP/SSE + authenticated native TUI | Injected into each managed session |
 | Pi | `pi` | Official RPC (headless; no native terminal attachment) | Injected per managed session |
 | Qoder CLI | `qoder` | Native `qoder` / `qodercli` terminal or official ACP. See [Qoder CLI](#qoder-cli). | Per native launch or per ACP session |
@@ -63,6 +64,26 @@ Use the same `VIBE_HOME` when configuring the provider and starting the member. 
 
 Vibe is available for members and Chet. Linux x86-64 validation used Vibe 3.1.5 with a loopback model fixture, and a signed-in user later reported no problems with either mode. On Vibe 3.2.3 the same fixture's member checks for both modes, and Chet's sign-in and reply checks, also pass. [Vibe 3.1.5](https://github.com/mistralai/mistral-vibe/releases/tag/v3.1.5) · [Vibe 3.2.3](https://github.com/mistralai/mistral-vibe/releases/tag/v3.2.3) · [Vibe approval policies](https://docs.mistral.ai/vibe/code/safety-approvals-permissions)
 
+## OMP
+
+[OMP](https://omp.sh/) (`omp`) began as a fork of Pi and is a separate runtime in CCCC. Use stable OMP 19.8.14 or newer. Install it on the CCCC host, run `omp` once to sign in with `/login`, and choose a model. `cccc setup --runtime omp` prints the minimum and tested releases.
+
+- **TUI.** The default. CCCC starts `omp --yolo` in the member pane. CCCC skips OMP's first-run setup wizard, so sign in and choose a model beforehand.
+- **ACP.** CCCC runs `omp acp --yolo` with protocol 1. If OMP has no usable model, messages wait until you sign in or choose a model in OMP and start the member again. Chet accepts OMP in ACP mode.
+
+CCCC adds its MCP server and these settings for each launch and does not change your own OMP configuration:
+
+- OMP's messaging between its own sessions is off for these launches, so members reach each other through CCCC.
+- Terminal members use OMP's default symbols and status line and do not show its guess at your next message. CCCC reads the input box to know when the first message can be sent. Your color theme still applies.
+- Your other MCP servers stay available in terminal members, where each member runs its own copy. ACP members get only CCCC's server unless you list others under `mcp.acpServers` in OMP.
+- ACP members cannot start OMP's named background services, which would keep running after the member stops.
+
+If your OMP or project configuration already defines an MCP server named `cccc`, the terminal member does not start, and the error says whether the entry is in the user or the project configuration and in which file. Remove or rename that entry.
+
+The two modes keep separate conversations, because OMP can lose a turn when its terminal and ACP write to the same one. Switching back returns to that mode's conversation. Using `/new` or `/resume` inside the terminal does not change the conversation CCCC restores at the next start; use **New session** in CCCC instead. After you change a member's folder, start a new session. While a member is stopped, `omp -c` in the same folder can continue its conversation; choose your own with `omp --resume` instead. If that conversation is still open in another terminal, the terminal member does not start. CCCC cannot detect one that is open over ACP. OMP subagents use the member's identity. The Voice Secretary does not offer OMP.
+
+Do not confuse OMP with `pi`: CCCC runs Pi through its RPC interface, and the two do not share settings or conversations. [OMP settings](https://github.com/can1357/oh-my-pi/blob/v19.8.14/docs/settings.md) · [OMP approval modes](https://github.com/can1357/oh-my-pi/blob/v19.8.14/docs/approval-mode.md)
+
 ## Autonomy Defaults
 
 CCCC applies runtime-specific launch defaults for agents it starts. These defaults are intended to keep agent sessions moving without repeated approval prompts, while still leaving agent and Profile commands editable in the Web settings.
@@ -81,6 +102,7 @@ CCCC applies runtime-specific launch defaults for agents it starts. These defaul
 | `grok` | `grok --always-approve` | Starts Grok Build with approval prompts bypassed. |
 | `hermes` | `hermes --tui --yolo` | Opens Hermes's TUI in YOLO mode on the shared session. CCCC grants one-time approval when Hermes offers it for a turn CCCC submitted. |
 | `kimi` | `kimi --auto` | Kimi's Never Ask mode. An explicit `kimi --yolo` command continues to select Ask When Needed. |
+| `omp` | `omp --yolo` | Runs OMP in its YOLO approval mode in both modes. Your OMP tool and bash rules still apply. |
 | `qoder` | `qoder --permission-mode bypass_permissions` (TUI), `qoder --acp` (ACP) | Qoder owns workspace trust and the Bypass Permissions policy. |
 | `vibe` | `vibe --auto-approve` (TUI), `vibe-acp` (ACP) | Auto-approve is applied when Vibe offers it. Per-workspace and administrator settings still apply. |
 | `pi` | `pi` | Uses official RPC; project trust and native-tool permissions remain Pi's responsibility. Extension decisions remain explicit user interactions. |
@@ -126,7 +148,7 @@ cccc actor add worker --runtime custom --command "my-agent --with-flags"
 ## Runtime interaction
 
 Users choose a Runtime. Antigravity, Auggie, Copilot, Devin, Grok Build, Kimi Code, Kiro, Hermes,
-Droid, Qoder CLI and Mistral Vibe offer an explicit official ACP mode without a
+Droid, OMP, Qoder CLI and Mistral Vibe offer an explicit official ACP mode without a
 terminal. Pi uses its official RPC surface by default. Runtimes with an attached
 native terminal let you inspect and operate the agent there. Codex, Claude Code,
 OpenCode, Kilo and default-mode Hermes also run a structured background protocol
@@ -143,7 +165,7 @@ MCP connector.
 
 Cline currently opens a fresh native terminal on each start. CCCC does not persist or reuse Cline's `--id` session identifier.
 
-In terminal mode, Amp, Auggie, Cline, Copilot, Devin, Droid, Grok Build, Kimi Code, Kiro, Qoder CLI and Mistral Vibe can open with a trust, privacy, login or welcome screen. Handle these prompts in the terminal. CCCC waits for a verified chat input box before typing queued messages. For Qoder or any unrecognized ready screen, choose **Done, send now** above the terminal once the chat input box is open. If the terminal closes before CCCC can deliver, messages wait until you start the agent again.
+In terminal mode, Amp, Auggie, Cline, Copilot, Devin, Droid, Grok Build, Kimi Code, Kiro, OMP, Qoder CLI and Mistral Vibe can open with a trust, privacy, login or welcome screen. Handle these prompts in the terminal. CCCC waits for a verified chat input box before typing queued messages. For Qoder or any unrecognized ready screen, choose **Done, send now** above the terminal once the chat input box is open. If the terminal closes before CCCC can deliver, messages wait until you start the agent again.
 
 #### Native session validation
 
@@ -647,7 +669,11 @@ wait while the agent is stopped. Group start can still start the other agents.
 
 To change models, edit the launch command and restart. For an agent linked
 to a Runtime Profile, edit the profile first. This works for Codex, Claude
-Code, OpenCode, Pi, Hermes and the ACP modes of Kimi, Copilot and Grok.
+Code, OpenCode, Pi, Hermes and the ACP modes of Kimi, Copilot, Grok and OMP.
+For OMP in ACP mode, both the old and the new `--model` must be full
+`provider/model` IDs from the same provider. In an OMP terminal, a new `--model` in the launch command needs a new session.
+`/model` inside the terminal keeps the conversation, but choosing the default
+role there changes OMP's own default for your other OMP sessions too.
 Codex can also apply a change to `model_reasoning_effort`, and Pi to
 `--thinking`. Use Pi's exact model ID. Removing an explicit choice can
 leave the old choice in effect, so CCCC stops and asks you to decide.
@@ -676,7 +702,7 @@ their own runtime's session controls.
 
 ## Native TUI or official ACP
 
-Copilot, Devin, Kimi Code, Auggie, Kiro and Droid keep their native **TUI** as the default. Hermes's default opens its TUI on the shared Gateway session (see [Kiro, Hermes and Droid details](#kiro-hermes-and-droid-details)). [Antigravity](#antigravity-tui-or-official-acp), [Qoder CLI](#qoder-cli) and [Mistral Vibe](#mistral-vibe) also offer both modes. Choose **ACP** in agent or Runtime Profile settings, or pass `--runtime-mode acp` to the agent CLI, for a CCCC-managed structured workspace with no native terminal. Codex, Claude, OpenCode and Kilo use their native terminal alongside their managed session. A changed mode/command applies on next start, or immediately with **Save & Restart**.
+Copilot, Devin, Kimi Code, Auggie, Kiro and Droid keep their native **TUI** as the default. Hermes's default opens its TUI on the shared Gateway session (see [Kiro, Hermes and Droid details](#kiro-hermes-and-droid-details)). [Antigravity](#antigravity-tui-or-official-acp), [OMP](#omp), [Qoder CLI](#qoder-cli) and [Mistral Vibe](#mistral-vibe) also offer both modes. Choose **ACP** in agent or Runtime Profile settings, or pass `--runtime-mode acp` to the agent CLI, for a CCCC-managed structured workspace with no native terminal. Codex, Claude, OpenCode and Kilo use their native terminal alongside their managed session. A changed mode/command applies on next start, or immediately with **Save & Restart**.
 
 Saving without restarting keeps messages flowing through the current session: a native terminal remains native, and a running ACP session remains ACP. **Start** is idempotent while that session runs; use **Restart** to apply the saved mode.
 

@@ -43,7 +43,7 @@ do not block the Secretary, and viewing status does not retry failed work.
 
 Open **Settings → This instance → Voice → Voice Secretary** to select a Runtime
 directly or link a Runtime Profile, and manage recognition and document-processing defaults. Secretary supports the same
-structured runtimes as Chet except Mistral Vibe: **Codex, Claude Code, OpenCode,
+structured runtimes as Chet except Mistral Vibe and OMP: **Codex, Claude Code, OpenCode,
 Kilo and Pi**, and the ACP mode of a runtime that has one, such as **Grok Build,
 Antigravity, GitHub Copilot or Devin**. A Grok Build or Hermes Agent Profile runs in
 ACP mode whichever mode it was saved with; other native TUI Profiles are excluded. Tasks have distinct working copies and share one persistent execution session;

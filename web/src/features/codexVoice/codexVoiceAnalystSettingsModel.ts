@@ -57,7 +57,7 @@ export function defaultAnalystRuntimeCommand(runtime: string): string {
   if (runtime === "opencode") return "opencode";
   if (runtime === "kilo") return "kilo";
   if (runtime === "pi") return "pi";
-  if (runtime === "kimi") return defaultCommandForRuntime(runtime);
+  if (runtime === "kimi" || runtime === "omp") return defaultCommandForRuntime(runtime);
   if (runtime === "auggie") return "auggie";
   if (runtime === "kiro") return "kiro-cli chat --trust-all-tools";
   if (runtime === "hermes") return "hermes --tui --yolo";

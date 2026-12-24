@@ -22,6 +22,7 @@ pub fn required(runtime: ActorRuntime) -> bool {
             | ActorRuntime::Cline
             | ActorRuntime::Grok
             | ActorRuntime::Kimi
+            | ActorRuntime::Omp
             | ActorRuntime::Qoder
             | ActorRuntime::Vibe
     )
@@ -300,6 +301,20 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
                     && frame[2].starts_with('╰')
             }) && !has("Trust this folder?")
         }
+        ActorRuntime::Omp => {
+            // The setup wizard can already report an MCP connection. Require
+            // a selected model and the adjacent empty editor in the live UI.
+            lines.windows(2).any(|frame| {
+                frame[0].split_once(" > ").is_some_and(|(brand, rest)| {
+                    (brand == "π" || brand.starts_with("π-"))
+                        && rest.split_once(" > ").is_some_and(|(model, _)| {
+                            !model.is_empty() && !model.ends_with("no-model")
+                        })
+                }) && frame[1].strip_prefix("╰─").is_some_and(|input| {
+                    matches!(input.trim(), "" | "⇧⇥ to change thinking effort")
+                })
+            }) && !has("press ⏎ to skip")
+        }
         ActorRuntime::Vibe => {
             // The entry box is already drawn during initialization. The
             // surrounding prompt, status footer and completed render are
@@ -449,6 +464,26 @@ mod tests {
             runtime,
             &text.lines().map(str::to_owned).collect::<Vec<_>>(),
         )
+    }
+
+    #[test]
+    fn omp_holds_input_during_setup_without_a_model_or_with_a_draft() {
+        let ready = "π > ⬢ Lab > 🗑 …/home/project > ⑂ master ?2 ▶─10%╎┃128K─\n╰─   ⇧⇥ to change thinking effort";
+        assert!(required(ActorRuntime::Omp));
+        assert!(screen(ActorRuntime::Omp, ready));
+        assert!(screen(
+            ActorRuntime::Omp,
+            "π-work > ⬢ Lab > ~/work ▶───\n╰─"
+        ));
+        for blocked in [
+            "Connected to MCP server: cccc:cccc.\npress ⏎ to skip".to_owned(),
+            ready.replace("Lab", "no-model"),
+            ready.replace("╰─", "╰─ draft"),
+            format!("{ready}\npress ⏎ to skip"),
+            "╰─   ⇧⇥ to change thinking effort".to_owned(),
+        ] {
+            assert!(!screen(ActorRuntime::Omp, &blocked), "{blocked}");
+        }
     }
 
     #[test]

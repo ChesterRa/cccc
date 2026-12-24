@@ -37,7 +37,10 @@ impl ResolvedAgentRuntime {
         // existing store identity when its member mode changes.
         if self.runtime.supports_acp_mode() && self.runtime != ActorRuntime::Grok {
             let mut inherited_environment;
-            let environment = if matches!(self.runtime, ActorRuntime::Qoder | ActorRuntime::Vibe) {
+            let environment = if matches!(
+                self.runtime,
+                ActorRuntime::Omp | ActorRuntime::Qoder | ActorRuntime::Vibe
+            ) {
                 inherited_environment = self.environment.clone();
                 cccc_runtime::inherit_acp_login_environment(
                     self.runtime,
@@ -179,6 +182,7 @@ pub fn supports_structured_runtime(
             | ActorRuntime::Kiro
             | ActorRuntime::Hermes
             | ActorRuntime::Droid
+            | ActorRuntime::Omp
             | ActorRuntime::Pi
             | ActorRuntime::Qoder
             | ActorRuntime::Vibe

@@ -624,6 +624,7 @@ cccc setup --runtime kiro --runtime-mode acp   # Official V3; session-owned MCP
 cccc setup --runtime hermes        # Report session-owned MCP (both modes)
 cccc setup --runtime droid --runtime-mode acp  # Official ACP; session-owned MCP
 cccc setup --runtime pi            # Report CCCC-owned RPC session MCP
+cccc setup --runtime omp           # Print the minimum and tested OMP versions and MCP placement (terminal; add --runtime-mode acp for ACP)
 cccc setup --runtime qoder         # Print the minimum and tested Qoder versions, MCP placement and login command (terminal; add --runtime-mode acp for ACP)
 cccc setup --runtime vibe          # Print the minimum and tested Mistral Vibe versions, MCP placement and setup command (terminal; add --runtime-mode acp for ACP)
 cccc setup --runtime kilo          # Report CCCC-owned per-session MCP for Kilo Code CLI

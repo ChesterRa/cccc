@@ -70,6 +70,7 @@
     "vibe_credentials_required": "Mistral のホスト型モデルを使う場合は、CCCC を実行しているホストで vibe-acp --setup を実行するか、Vibe の環境に MISTRAL_API_KEY を設定してから、もう一度お試しください。",
     "copilot_login_required": "GitHub Copilot へのサインインが必要です。CCCC を実行しているホストで copilot login を実行してサインインしてから、もう一度お試しください。",
     "kimi_login_required": "Kimi Code へのサインインが必要です。CCCC を実行しているホストで kimi login を実行してサインインしてから、もう一度お試しください。",
+    "omp_setup_required": "OMP で使えるモデルがまだありません。CCCC を実行しているホストで omp を実行し、/login でサインインするかプロバイダーを設定し、/model でモデルを選んでから、もう一度お試しください。",
     "kiro_login_required": "Kiro へのサインインが必要です。CCCC を実行しているホストで kiro-cli login を実行するか、Kiro の環境に KIRO_API_KEY を設定してから、もう一度お試しください。",
     "droid_login_required": "Droid の認証が必要です。CCCC を実行しているホストで Droid の環境に有効な FACTORY_API_KEY を設定してから、もう一度お試しください。",
     "grok_login_required": "Grok へのサインインが必要です。CCCC を実行しているホストで grok login を実行してサインインしてから、もう一度お試しください。",

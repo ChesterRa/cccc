@@ -178,6 +178,9 @@ async fn whatever_the_runtime_a_missing_command_leaves_out_only_its_member() {
         ("kimi", "default", default.clone()),
         ("kiro", "acp", default.clone()),
         ("kiro", "default", default.clone()),
+        ("omp", "acp", default.clone()),
+        ("omp", "default", default.clone()),
+        ("omp", "default", gone("omp")),
         ("opencode", "default", gone("opencode")),
         ("pi", "default", default.clone()),
         ("pi", "default", gone("pi")),
@@ -197,11 +200,15 @@ async fn whatever_the_runtime_a_missing_command_leaves_out_only_its_member() {
         fixture.call("actor_add", args).await;
         expected.push(json!({"actor_id": id, "reason": "command_not_found"}));
     }
-    let started = fixture.call("group_start", json!({})).await;
-    assert_eq!(started["failed_actors"], json!(expected));
-    let running = fixture.running().await.into_iter();
-    let running: Vec<_> = running.filter(|(_, running)| *running).collect();
-    assert_eq!(running, state(&[("one", true)]));
+    // The first attempt can leave a saved conversation ID behind. It must not
+    // turn the missing command of the next attempt into another failure.
+    for attempt in ["first", "second"] {
+        let started = fixture.call("group_start", json!({})).await;
+        assert_eq!(started["failed_actors"], json!(expected), "{attempt} start");
+        let running = fixture.running().await.into_iter();
+        let running: Vec<_> = running.filter(|(_, running)| *running).collect();
+        assert_eq!(running, state(&[("one", true)]), "{attempt} start");
+    }
 }
 
 #[tokio::test]

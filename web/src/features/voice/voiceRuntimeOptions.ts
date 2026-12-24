@@ -16,11 +16,14 @@ export const structuredVoiceRuntimes = [
   "kiro",
   "hermes",
   "droid",
+  "omp",
   "qoder",
   "vibe",
 ] as const;
 
-export const secretaryRuntimes = structuredVoiceRuntimes.filter((runtime) => runtime !== "vibe");
+export const secretaryRuntimes = structuredVoiceRuntimes.filter(
+  (runtime) => runtime !== "vibe" && runtime !== "omp",
+);
 
 export function voiceRuntimeUsesAcp(runtime?: string): boolean {
   return supportsAcpMode(runtime);

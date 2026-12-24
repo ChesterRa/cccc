@@ -28,6 +28,9 @@ pub(crate) use launch_secretary::{
 };
 mod launch_antigravity;
 mod native_acp;
+pub(super) fn validate_omp_acp_command(command: &[String]) -> io::Result<()> {
+    native_acp::options(ActorRuntime::Omp, command).map(drop)
+}
 pub(crate) use native_acp::{
     hermes_profile, hermes_setup, name as native_acp_name, valid_id as valid_native_acp_id,
 };
@@ -91,6 +94,7 @@ pub fn hermes_setup_required(error: &io::Error) -> bool {
 /// An observed provider authentication refusal before an ACP session is admitted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcpAuthenticationRequired {
+    OmpSetup,
     AntigravitySignIn,
     QoderSignIn,
     VibeCredentials,
@@ -103,7 +107,8 @@ pub enum AcpAuthenticationRequired {
 }
 
 impl AcpAuthenticationRequired {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
+        Self::OmpSetup,
         Self::AntigravitySignIn,
         Self::QoderSignIn,
         Self::VibeCredentials,
@@ -119,6 +124,7 @@ impl AcpAuthenticationRequired {
         match self {
             Self::AntigravitySignIn => ActorRuntime::Antigravity,
             Self::QoderSignIn => ActorRuntime::Qoder,
+            Self::OmpSetup => ActorRuntime::Omp,
             Self::VibeCredentials => ActorRuntime::Vibe,
             Self::CopilotSignIn => ActorRuntime::Copilot,
             Self::KimiSignIn => ActorRuntime::Kimi,
@@ -133,6 +139,7 @@ impl AcpAuthenticationRequired {
         match self {
             Self::AntigravitySignIn => "antigravity_login_required",
             Self::QoderSignIn => "qoder_login_required",
+            Self::OmpSetup => "omp_setup_required",
             Self::VibeCredentials => "vibe_credentials_required",
             Self::CopilotSignIn => "copilot_login_required",
             Self::KimiSignIn => "kimi_login_required",
@@ -151,6 +158,9 @@ impl AcpAuthenticationRequired {
             }
             Self::QoderSignIn => {
                 "Sign in to Qoder on the CCCC host with `qoder login` (or `qodercli login` when using that command), then start it again."
+            }
+            Self::OmpSetup => {
+                "On the CCCC host, open omp, sign in with /login or configure a provider, select a model with /model, then restart this agent."
             }
             Self::VibeCredentials => {
                 "On the CCCC host, run `vibe-acp --setup` or set `MISTRAL_API_KEY` in Vibe's environment, then start it again."

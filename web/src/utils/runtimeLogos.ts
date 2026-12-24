@@ -21,6 +21,7 @@ export const RUNTIME_LOGO_FILE_BY_RUNTIME: Partial<Record<RuntimeLogoRuntime, st
   qoder: "logos/qoder.svg",
   vibe: "logos/mistral.svg",
   kimi: "logos/kimi.png",
+  omp: "logos/omp.svg",
   opencode: "logos/opencode.svg",
   pi: "logos/pi.svg",
   web_model: "logos/codex.png",
