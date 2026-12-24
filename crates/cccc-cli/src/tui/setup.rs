@@ -1,4 +1,4 @@
-//! The work behind `/setup`: checking the four native apps, then connecting
+//! The work behind `/setup`: checking the native apps, then connecting
 //! the ones the user picked, one at a time. It runs as a Tokio task fed by
 //! the interface thread, and stops when the host stops it.
 
@@ -9,10 +9,11 @@ use std::path::PathBuf;
 use tokio::sync::{mpsc, watch};
 
 /// The apps, in the order the flow lists and installs them.
-pub(super) const RUNTIMES: [LocalSessionRuntime; 4] = [
+pub(super) const RUNTIMES: [LocalSessionRuntime; 5] = [
     LocalSessionRuntime::Codex,
     LocalSessionRuntime::Claude,
     LocalSessionRuntime::Pi,
+    LocalSessionRuntime::Omp,
     LocalSessionRuntime::Opencode,
 ];
 
@@ -134,13 +135,14 @@ pub(super) async fn run(
 }
 
 async fn check(home: &HomeLayout) -> Vec<SetupInspection> {
-    let (codex, claude, pi, opencode) = tokio::join!(
+    let (codex, claude, pi, omp, opencode) = tokio::join!(
         setup::inspect(home, LocalSessionRuntime::Codex.as_str()),
         setup::inspect(home, LocalSessionRuntime::Claude.as_str()),
         setup::inspect(home, LocalSessionRuntime::Pi.as_str()),
+        setup::inspect(home, LocalSessionRuntime::Omp.as_str()),
         setup::inspect(home, LocalSessionRuntime::Opencode.as_str()),
     );
-    vec![codex, claude, pi, opencode]
+    vec![codex, claude, pi, omp, opencode]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -54,7 +54,8 @@ fn runtime_rank(runtime: LocalSessionRuntime) -> u8 {
         LocalSessionRuntime::Codex => 0,
         LocalSessionRuntime::Claude => 1,
         LocalSessionRuntime::Pi => 2,
-        LocalSessionRuntime::Opencode => 3,
+        LocalSessionRuntime::Omp => 3,
+        LocalSessionRuntime::Opencode => 4,
     }
 }
 

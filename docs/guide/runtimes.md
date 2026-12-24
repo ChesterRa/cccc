@@ -4,7 +4,7 @@ CCCC can run multiple agent runtimes in the same working group. Each agent choos
 
 Use `cccc runtime list --all` to see the full supported list on your machine, and `cccc doctor` to check which CLI runtimes are installed.
 
-Independently started Codex, Claude Code, Pi and OpenCode V2 CLI sessions can also [connect as native sessions](./local-sessions), with native ownership preserved and no session-history import.
+Independently started Codex, Claude Code, Pi, OMP and OpenCode V2 CLI sessions can also [connect as native sessions](./local-sessions), with native ownership preserved and no session-history import.
 
 ## First-Class Runtimes
 
@@ -81,6 +81,8 @@ CCCC adds its MCP server and these settings for each launch and does not change 
 If your OMP or project configuration already defines an MCP server named `cccc`, the terminal member does not start, and the error says whether the entry is in the user or the project configuration and in which file. Remove or rename that entry.
 
 The two modes keep separate conversations, because OMP can lose a turn when its terminal and ACP write to the same one. Switching back returns to that mode's conversation. Using `/new` or `/resume` inside the terminal does not change the conversation CCCC restores at the next start; use **New session** in CCCC instead. After you change a member's folder, start a new session. While a member is stopped, `omp -c` in the same folder can continue its conversation; choose your own with `omp --resume` instead. If that conversation is still open in another terminal, the terminal member does not start. CCCC cannot detect one that is open over ACP. OMP subagents use the member's identity. The Voice Secretary does not offer OMP.
+
+Sessions you start yourself with `omp` can join a Group too; see [native sessions](./local-sessions). These are separate from the members above.
 
 Do not confuse OMP with `pi`: CCCC runs Pi through its RPC interface, and the two do not share settings or conversations. [OMP settings](https://github.com/can1357/oh-my-pi/blob/v19.8.14/docs/settings.md) · [OMP approval modes](https://github.com/can1357/oh-my-pi/blob/v19.8.14/docs/approval-mode.md)
 

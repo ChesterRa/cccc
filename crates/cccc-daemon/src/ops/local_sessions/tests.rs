@@ -1682,6 +1682,37 @@ fn recovery_survives_end_without_restoring_authority_and_quotes_the_original_env
 }
 
 #[test]
+fn omp_recovery_command_selects_the_profile_that_has_the_extension() {
+    for (agent_dir, expected) in [
+        (
+            "/u/.omp/agent",
+            "PI_CODING_AGENT_DIR=/u/.omp/agent OMP_PROFILE=default",
+        ),
+        ("/u/.omp/profiles/work/agent", "OMP_PROFILE=work"),
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.source.runtime = LocalSessionRuntime::Omp;
+        fixture.source.pi_agent_dir = Some(agent_dir.into());
+        native::write(&fixture.home, fixture.source.clone()).expect("native callback");
+        fixture.attach();
+        let created = fixture.call(
+            "local_session_conversation",
+            json!({"source_ids":[fixture.source.source_id]}),
+        );
+        let recovery = fixture.call(
+            "local_session_recovery",
+            json!({"group_id":created["group_id"],"actor_id":created["group"]["actors"][0]["id"]}),
+        );
+        let command = recovery["recovery"]["command"].as_str().expect("command");
+        let resume = format!(
+            "{expected} omp --resume {}",
+            fixture.source.native_session_id
+        );
+        assert!(command.ends_with(&resume), "{command}");
+    }
+}
+
+#[test]
 fn recovery_distinguishes_disconnect_disable_host_exit_and_unknown_without_guessing_claude_ids() {
     let fixture = Fixture::new();
     let group = fixture.conversation();

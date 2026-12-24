@@ -1,7 +1,7 @@
 use super::{App, ConfirmChoice, Effect, Notice, Screen, SetupStep};
 use crate::host_state::{HostIntent, HostPhase};
 use crate::tui::sessions::SessionList;
-use crate::tui::setup::{InstallState, SetupCommand, SetupProgress};
+use crate::tui::setup::{InstallState, RUNTIMES, SetupCommand, SetupProgress};
 use crate::tui::test_support::{checks, context, running, source};
 use cccc_contracts::local_session::LocalSessionRuntime;
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -355,7 +355,7 @@ fn only_found_apps_can_be_picked_and_one_is_needed() {
     open_setup(&mut app);
     checks_arrive(&mut app);
     assert_eq!(app.picked(), Vec::new());
-    for _ in 0..5 {
+    for _ in 0..=RUNTIMES.len() {
         app.handle(key(KeyCode::Down, KeyEventKind::Repeat));
     }
     app.handle(press(KeyCode::Enter));
@@ -367,6 +367,7 @@ fn only_found_apps_can_be_picked_and_one_is_needed() {
     app.handle(press(KeyCode::Up));
     app.handle(press(KeyCode::Enter));
     assert_eq!(app.picked(), Vec::new(), "OpenCode was not found");
+    app.handle(press(KeyCode::Up));
     app.handle(press(KeyCode::Up));
     app.handle(press(KeyCode::Enter));
     app.handle(key(KeyCode::Enter, KeyEventKind::Repeat));
@@ -382,7 +383,7 @@ fn confirming_installs_the_picked_apps_in_order() {
     app.handle(press(KeyCode::Char(' ')));
     app.handle(press(KeyCode::Up));
     app.handle(press(KeyCode::Char(' ')));
-    for _ in 0..4 {
+    for _ in 0..RUNTIMES.len() {
         app.handle(press(KeyCode::Down));
     }
     app.handle(press(KeyCode::Enter));
@@ -413,7 +414,7 @@ fn a_running_install_can_only_be_cancelled_then_left_once_done() {
     open_setup(&mut app);
     checks_arrive(&mut app);
     app.handle(press(KeyCode::Char(' ')));
-    for _ in 0..4 {
+    for _ in 0..RUNTIMES.len() {
         app.handle(press(KeyCode::Down));
     }
     app.handle(press(KeyCode::Enter));
@@ -440,7 +441,7 @@ fn setup_confirmation_defaults_to_cancel_and_needs_an_explicit_selection() {
     open_setup(&mut app);
     checks_arrive(&mut app);
     app.handle(press(KeyCode::Enter));
-    for _ in 0..4 {
+    for _ in 0..RUNTIMES.len() {
         app.handle(press(KeyCode::Down));
     }
     app.handle(press(KeyCode::Enter));

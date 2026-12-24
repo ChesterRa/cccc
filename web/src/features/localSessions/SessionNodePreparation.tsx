@@ -14,6 +14,7 @@ import type { useSessionNodeTicket } from "./useSessionNodeTicket";
 const RUNTIME_LABELS: Record<LocalSessionSource["runtime"], string> = {
   codex: "Codex",
   claude: "Claude Code",
+  omp: "OMP",
   pi: "Pi",
   opencode: "OpenCode",
 };

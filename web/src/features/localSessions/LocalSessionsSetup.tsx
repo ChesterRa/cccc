@@ -8,6 +8,7 @@ const runtimes = [
   { value: "codex", label: "Codex", instruction: "setupCodex" },
   { value: "claude", label: "Claude Code", instruction: "setupClaude" },
   { value: "pi", label: "Pi", instruction: "setupPi" },
+  { value: "omp", label: "OMP", instruction: "setupOmp" },
   { value: "opencode", label: "OpenCode V2", instruction: "setupOpencode" },
 ];
 

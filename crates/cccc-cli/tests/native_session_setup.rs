@@ -2971,3 +2971,137 @@ exit 91
         original
     );
 }
+
+/// A stand-in `omp` that keeps its plugin list in one file, as the real one
+/// reports it through `plugin list --json`.
+fn omp_fixture(root: &Path) -> PathBuf {
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    std::fs::create_dir_all(root.join("agent")).expect("agent directory");
+    let cli = bin.join("omp");
+    std::fs::write(
+        &cli,
+        r#"#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/native-calls"
+case "$1 $2" in
+"--version ") echo omp/19.8.14 ;;
+"config path") echo "$HOME/agent" ;;
+"plugin list") cat "$HOME/plugins.json" 2>/dev/null || echo '{"npm":[],"marketplace":[]}' ;;
+"plugin link") test ! -e "$HOME/no-link" || exit 1; printf '{"npm":[{"name":"cccc-native-omp","path":"%s","enabled":true}],"marketplace":[]}\n' "$3" > "$HOME/plugins.json" ;;
+"plugin uninstall") rm "$HOME/plugins.json" ;;
+*) exit 91 ;;
+esac
+"#,
+    )
+    .expect("native CLI fixture");
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).expect("mode");
+    bin
+}
+
+fn omp_sessions(root: &Path, action: &str) -> std::process::Output {
+    let bin = omp_fixture(root);
+    Command::new(env!("CARGO_BIN_EXE_cccc"))
+        .args(["sessions", action, "--runtime", "omp"])
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("HOME", root)
+        .env("CCCC_HOME", root.join("cccc"))
+        .current_dir(root)
+        .output()
+        .expect("native setup")
+}
+
+#[test]
+fn omp_native_receipts_and_tools_belong_to_one_conversation() {
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipping OMP extension fixture: Node is unavailable");
+        return;
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let result = Command::new("node")
+        .arg(root.join("tests/fixtures/omp_native.mjs"))
+        .arg(root.join("resources/native/omp.ts"))
+        .output()
+        .expect("isolated OMP extension fixture");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
+fn omp_native_setup_links_and_removes_only_its_own_extension() {
+    let temp = tempfile::tempdir().expect("isolated Home");
+    let root = temp.path();
+    for attempt in ["first", "again"] {
+        let enabled = omp_sessions(root, "enable");
+        assert!(enabled.status.success(), "{attempt}: {enabled:?}");
+    }
+    let plugin = root.join("cccc/integrations/omp");
+    for name in ["index.ts", "receive.ts"] {
+        let text = std::fs::read_to_string(plugin.join(name)).expect("extension file");
+        assert!(!text.contains("__CCCC_"), "{name} keeps a placeholder");
+    }
+    assert!(
+        std::fs::read_to_string(plugin.join("receive.ts"))
+            .expect("receiver")
+            .contains(r#""--runtime", "omp""#)
+    );
+    let disabled = omp_sessions(root, "disable");
+    assert!(disabled.status.success(), "{disabled:?}");
+    assert!(!root.join("plugins.json").exists());
+
+    // Neither an unreadable list nor a failed link leaves a half-enabled app.
+    std::fs::write(root.join("plugins.json"), "{}").expect("unexpected list");
+    assert!(!omp_sessions(root, "enable").status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join("plugins.json")).expect("kept list"),
+        "{}"
+    );
+    std::fs::remove_file(root.join("plugins.json")).expect("next case");
+    std::fs::write(root.join("no-link"), "").expect("failing link");
+    assert!(!omp_sessions(root, "enable").status.success());
+    let state = std::fs::read_dir(root.join("cccc/state/local_sessions"))
+        .expect("integration state")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    assert!(
+        state
+            .iter()
+            .any(|name| name.contains("omp") && name.contains("disabled")),
+        "{state:?}"
+    );
+    std::fs::remove_file(root.join("no-link")).expect("next case");
+
+    // Another installation's extension stays, for both commands.
+    let other =
+        json!({"npm":[{"name":"cccc-native-omp","path":"/other/integrations/omp","enabled":true}]});
+    std::fs::write(root.join("plugins.json"), other.to_string()).expect("foreign plugin");
+    let refused = omp_sessions(root, "enable");
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("omp plugin uninstall"));
+    assert!(omp_sessions(root, "disable").status.success());
+    let kept = std::fs::read_to_string(root.join("plugins.json")).expect("foreign plugin");
+    assert_eq!(kept, other.to_string());
+}
+
+#[test]
+fn omp_native_setup_refuses_an_own_cccc_server_without_changing_it() {
+    let temp = tempfile::tempdir().expect("isolated Home");
+    let root = temp.path();
+    for name in ["mcp.json", ".mcp.json"] {
+        let path = root.join("agent").join(name);
+        std::fs::create_dir_all(root.join("agent")).expect("agent directory");
+        let own = json!({"mcpServers":{"cccc":{"command":"other"}}}).to_string();
+        std::fs::write(&path, &own).expect("own server");
+        let refused = omp_sessions(root, "enable");
+        assert!(!refused.status.success());
+        let stderr = String::from_utf8_lossy(&refused.stderr).into_owned();
+        assert!(stderr.contains(name), "{stderr}");
+        assert_eq!(std::fs::read_to_string(&path).expect("own server"), own);
+        assert!(!root.join("plugins.json").exists());
+        std::fs::remove_file(path).expect("next case");
+    }
+}

@@ -14,6 +14,7 @@ use cccc_contracts::session_node::{
 use cccc_contracts::{Actor, ActorRuntime, DaemonRequest, GroupState};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 mod codex;
@@ -183,6 +184,7 @@ fn recovery_actor(
     let runtime = match actor.runtime {
         ActorRuntime::Codex => LocalSessionRuntime::Codex,
         ActorRuntime::Claude => LocalSessionRuntime::Claude,
+        ActorRuntime::Omp => LocalSessionRuntime::Omp,
         ActorRuntime::Pi => LocalSessionRuntime::Pi,
         ActorRuntime::Opencode => LocalSessionRuntime::Opencode,
         _ => {
@@ -305,7 +307,7 @@ fn recovery_for_actor(
     if let Some(provider_home) = session.as_ref().and_then(|session| match runtime {
         LocalSessionRuntime::Codex => session.codex_home.as_ref(),
         LocalSessionRuntime::Claude => session.claude_config_dir.as_ref(),
-        LocalSessionRuntime::Pi => session.pi_agent_dir.as_ref(),
+        LocalSessionRuntime::Omp | LocalSessionRuntime::Pi => session.pi_agent_dir.as_ref(),
         LocalSessionRuntime::Opencode => session.opencode_config_dir.as_ref(),
     }) {
         environment.push((
@@ -325,6 +327,18 @@ fn recovery_for_actor(
             },
         ));
     }
+    // A named OMP profile ignores PI_CODING_AGENT_DIR, and one set in the
+    // terminal where the command runs would win over the default profile.
+    if runtime == LocalSessionRuntime::Omp
+        && let Some((name, path)) = environment.last_mut()
+        && *name == "PI_CODING_AGENT_DIR"
+    {
+        if let Some(profile) = omp_profile(path) {
+            (*name, *path) = ("OMP_PROFILE", profile);
+        } else {
+            environment.push(("OMP_PROFILE", Path::new("default")));
+        }
+    }
     for (name, path) in environment {
         let value = quote(&path.to_string_lossy());
         command.push_str(&match shell {
@@ -335,6 +349,7 @@ fn recovery_for_actor(
     command.push_str(match runtime {
         LocalSessionRuntime::Codex => "codex resume",
         LocalSessionRuntime::Claude => "claude --resume",
+        LocalSessionRuntime::Omp => "omp --resume",
         LocalSessionRuntime::Pi => "pi --session",
         LocalSessionRuntime::Opencode => "opencode --session",
     });
@@ -358,6 +373,14 @@ fn recovery_for_actor(
         "group_id":required_arg(request,"group_id")?,"actor_id":actor.id,"source_id":actor.external_session_id,
         "recovery":LocalSessionRecovery{state,cwd,shell,command}
     }))
+}
+
+/// The name in `<config root>/profiles/<name>/agent`, the folder of a named OMP profile.
+fn omp_profile(agent_dir: &Path) -> Option<&Path> {
+    let profile = agent_dir.parent()?;
+    (agent_dir.ends_with("agent") && profile.parent()?.ends_with("profiles"))
+        .then(|| profile.file_name().map(Path::new))
+        .flatten()
 }
 
 fn refresh(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
@@ -748,6 +771,7 @@ fn actor_runtime(runtime: LocalSessionRuntime) -> ActorRuntime {
     match runtime {
         LocalSessionRuntime::Codex => ActorRuntime::Codex,
         LocalSessionRuntime::Claude => ActorRuntime::Claude,
+        LocalSessionRuntime::Omp => ActorRuntime::Omp,
         LocalSessionRuntime::Pi => ActorRuntime::Pi,
         LocalSessionRuntime::Opencode => ActorRuntime::Opencode,
     }

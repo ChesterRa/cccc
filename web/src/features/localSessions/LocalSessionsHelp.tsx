@@ -37,6 +37,7 @@ export function LocalSessionsHelp({
             <li>{t("localSessions.troubleshootCodex")}</li>
             <li>{t("localSessions.troubleshootClaude")}</li>
             <li>{t("localSessions.troubleshootPi")}</li>
+            <li>{t("localSessions.troubleshootOmp")}</li>
             <li>{t("localSessions.troubleshootOpencode")}</li>
           </ul>
         </div>

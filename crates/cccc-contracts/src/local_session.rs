@@ -13,6 +13,7 @@ pub enum SessionSourceKind {
 pub enum LocalSessionRuntime {
     Codex,
     Claude,
+    Omp,
     Pi,
     Opencode,
 }
@@ -22,6 +23,7 @@ impl LocalSessionRuntime {
         match self {
             Self::Codex => "codex",
             Self::Claude => "claude",
+            Self::Omp => "omp",
             Self::Pi => "pi",
             Self::Opencode => "opencode",
         }

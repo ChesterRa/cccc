@@ -508,7 +508,7 @@ pub(super) fn sessions_message(app: &App, theme: Theme) -> Option<(String, Style
             theme.error(),
         )),
         (_, Some(_)) => Some((
-            "No sessions yet. Choose /setup in the Tab menu to connect Codex, Claude Code, Pi or OpenCode."
+            "No sessions yet. Choose /setup in the Tab menu to connect Codex, Claude Code, Pi, OMP or OpenCode."
                 .to_owned(),
             Style::new(),
         )),
@@ -609,6 +609,7 @@ pub(super) fn runtime_label(runtime: LocalSessionRuntime) -> &'static str {
         LocalSessionRuntime::Codex => "Codex CLI",
         LocalSessionRuntime::Claude => "Claude Code",
         LocalSessionRuntime::Pi => "Pi",
+        LocalSessionRuntime::Omp => "OMP",
         LocalSessionRuntime::Opencode => "OpenCode",
     }
 }

@@ -26,7 +26,7 @@ pub(crate) async fn inspect(home: &HomeLayout, runtime: &str) -> SetupInspection
         provider_dir: None,
         configured: None,
         disabled: false,
-        reconfigure_disconnects: matches!(runtime, "pi" | "opencode"),
+        reconfigure_disconnects: matches!(runtime, "omp" | "pi" | "opencode"),
         issue: None,
         codex_auto_start: None,
     };
@@ -45,11 +45,12 @@ async fn inspect_into(
     let kind = match runtime {
         "codex" => LocalSessionRuntime::Codex,
         "claude" => LocalSessionRuntime::Claude,
+        "omp" => LocalSessionRuntime::Omp,
         "pi" => LocalSessionRuntime::Pi,
         "opencode" => LocalSessionRuntime::Opencode,
         _ => bail!("Unsupported native runtime"),
     };
-    if runtime != "opencode" {
+    if !matches!(runtime, "omp" | "opencode") {
         result.provider_dir = Some(provider_directory(runtime)?);
     }
     result.disabled = local_sessions::integration_disabled(home, kind)?;
@@ -60,12 +61,14 @@ async fn inspect_into(
     result.version = Some(version(runtime).await?);
     if runtime == "opencode" {
         result.provider_dir = Some(opencode::config_directory().await?);
+    } else if runtime == "omp" {
+        result.provider_dir = Some(super::omp_directory().await?);
     }
     let provider = result
         .provider_dir
         .as_ref()
         .context("Native configuration directory is unavailable")?;
-    let executable = if matches!(runtime, "pi" | "opencode") {
+    let executable = if matches!(runtime, "omp" | "pi" | "opencode") {
         crate::commands::setup::public_executable()?
     } else {
         current_executable
@@ -100,6 +103,7 @@ async fn inspect_into(
                 && current
                 && claude_plugin_owned(home).await?
         }
+        LocalSessionRuntime::Omp => super::omp_configured(home, &executable).await?,
         LocalSessionRuntime::Pi => pi_configured(home, &executable, provider)?,
         LocalSessionRuntime::Opencode => opencode::configured(home, &executable, provider)?,
     };
@@ -176,6 +180,7 @@ fn pi_configured(
         return Ok(false);
     }
     let expected = include_str!("../../../resources/native/pi.ts")
+        .replace("__CCCC_RUNTIME__", "\"pi\"")
         .replace("__CCCC_EXECUTABLE__", &serde_json::to_string(executable)?)
         .replace("__CCCC_HOME__", &serde_json::to_string(home.root())?);
     match std::fs::read(plugin.join("index.ts")) {
@@ -199,7 +204,7 @@ mod tests {
             assert_eq!(executable, root.join("cccc-test"));
             std::fs::remove_file(executable).expect("remove only fixture executable");
             let home = HomeLayout::from_path(root.join("cccc")).expect("fixture Home");
-            for runtime in ["codex", "claude", "pi", "opencode"] {
+            for runtime in ["codex", "claude", "omp", "pi", "opencode"] {
                 let failure = enable(&home, runtime)
                     .await
                     .expect_err("unusable installation");

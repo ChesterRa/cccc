@@ -15,12 +15,14 @@ pub(super) async fn bridge(
         return Ok(());
     }
     let runtime = match runtime {
+        "omp" => LocalSessionRuntime::Omp,
         "pi" => LocalSessionRuntime::Pi,
         "opencode" => LocalSessionRuntime::Opencode,
         _ => bail!("Unsupported native extension runtime"),
     };
-    if runtime == LocalSessionRuntime::Pi {
-        uuid::Uuid::parse_str(session_id).context("Pi supplied an invalid session ID")?;
+    if runtime != LocalSessionRuntime::Opencode {
+        uuid::Uuid::parse_str(session_id)
+            .with_context(|| format!("{} supplied an invalid session ID", runtime.as_str()))?;
     } else {
         anyhow::ensure!(
             session_id.starts_with("ses_")
@@ -66,10 +68,10 @@ pub(super) async fn bridge(
             host: host.clone(),
             cwd: cwd.to_string_lossy().into_owned(),
             title: default_session_title(
-                if runtime == LocalSessionRuntime::Pi {
-                    "Pi"
-                } else {
-                    "OpenCode"
+                match runtime {
+                    LocalSessionRuntime::Omp => "OMP",
+                    LocalSessionRuntime::Pi => "Pi",
+                    _ => "OpenCode",
                 },
                 cwd,
                 &session_id[session_id.len().saturating_sub(6)..],
@@ -81,7 +83,7 @@ pub(super) async fn bridge(
             codex_can_receive: false,
             codex_program: None,
             claude_config_dir: None,
-            pi_agent_dir: (runtime == LocalSessionRuntime::Pi).then(|| provider_home.into()),
+            pi_agent_dir: (runtime != LocalSessionRuntime::Opencode).then(|| provider_home.into()),
             opencode_config_dir: (runtime == LocalSessionRuntime::Opencode)
                 .then(|| provider_home.into()),
             opencode_server: backend,

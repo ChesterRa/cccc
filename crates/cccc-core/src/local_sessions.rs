@@ -225,6 +225,7 @@ pub struct NativeSession {
     #[serde(default)]
     pub claude_config_dir: Option<PathBuf>,
     #[serde(default)]
+    /// The agent directory of Pi, or of OMP, which kept Pi's name for it.
     pub pi_agent_dir: Option<PathBuf>,
     #[serde(default)]
     pub opencode_config_dir: Option<PathBuf>,
@@ -238,7 +239,7 @@ pub struct NativeSession {
 }
 
 impl NativeSession {
-    /// Captured Claude/Pi conversation metadata for recovery and diagnostics.
+    /// Captured Claude, Pi or OMP conversation metadata for recovery and diagnostics.
     /// This match alone grants no authority: the daemon must also fence the
     /// lifecycle, prove the old host exited, and preserve membership access.
     pub fn same_native_conversation(&self, other: &Self) -> bool {
@@ -253,7 +254,9 @@ impl NativeSession {
                 self.claude_config_dir.as_ref(),
                 other.claude_config_dir.as_ref(),
             ),
-            LocalSessionRuntime::Pi => (self.pi_agent_dir.as_ref(), other.pi_agent_dir.as_ref()),
+            LocalSessionRuntime::Omp | LocalSessionRuntime::Pi => {
+                (self.pi_agent_dir.as_ref(), other.pi_agent_dir.as_ref())
+            }
             _ => return false,
         };
         match directories {
@@ -287,7 +290,7 @@ fn path(home: &HomeLayout, source_id: &str) -> io::Result<PathBuf> {
     let (runtime, key) = source_id
         .split_once(':')
         .ok_or_else(|| io::Error::other("Invalid native source identifier"))?;
-    if !matches!(runtime, "codex" | "claude" | "pi" | "opencode")
+    if !matches!(runtime, "codex" | "claude" | "omp" | "pi" | "opencode")
         || key.is_empty()
         || key.len() > 256
         || !key
@@ -427,7 +430,8 @@ pub fn validate_binding(
             ) | (
                 cccc_contracts::ActorRuntime::Claude,
                 LocalSessionRuntime::Claude
-            ) | (cccc_contracts::ActorRuntime::Pi, LocalSessionRuntime::Pi)
+            ) | (cccc_contracts::ActorRuntime::Omp, LocalSessionRuntime::Omp)
+                | (cccc_contracts::ActorRuntime::Pi, LocalSessionRuntime::Pi)
                 | (
                     cccc_contracts::ActorRuntime::Opencode,
                     LocalSessionRuntime::Opencode
@@ -638,6 +642,7 @@ pub fn scan(home: &HomeLayout) -> io::Result<(Vec<NativeSession>, Vec<String>)> 
     let (mut sessions, mut errors) = scan_records(home)?;
     let codex_disabled = integration_disabled(home, LocalSessionRuntime::Codex)?;
     let claude_disabled = integration_disabled(home, LocalSessionRuntime::Claude)?;
+    let omp_disabled = integration_disabled(home, LocalSessionRuntime::Omp)?;
     let pi_disabled = integration_disabled(home, LocalSessionRuntime::Pi)?;
     let opencode_disabled = integration_disabled(home, LocalSessionRuntime::Opencode)?;
     sessions.retain(|session| {
@@ -646,6 +651,7 @@ pub fn scan(home: &HomeLayout) -> io::Result<(Vec<NativeSession>, Vec<String>)> 
             && !match session.runtime {
                 LocalSessionRuntime::Codex => codex_disabled,
                 LocalSessionRuntime::Claude => claude_disabled,
+                LocalSessionRuntime::Omp => omp_disabled,
                 LocalSessionRuntime::Pi => pi_disabled,
                 LocalSessionRuntime::Opencode => opencode_disabled,
             }

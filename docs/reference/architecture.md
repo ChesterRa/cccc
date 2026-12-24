@@ -91,7 +91,7 @@ Who connects to the daemon, and how:
 
 - Agents CCCC runs (Claude Code, Codex, Grok Build and the other managed runtimes, or `custom`):
   their terminal or runtime protocol, plus MCP.
-- Sessions you run yourself (Codex, Claude Code, Pi, OpenCode): MCP plus native hooks, a plugin
+- Sessions you run yourself (Codex, Claude Code, Pi, OMP, OpenCode): MCP plus native hooks, a plugin
   or an extension.
 - Web models (ChatGPT Web, Grok Bot): browser delivery or a Webhook, plus a remote MCP connector.
 - ChatGPT Dots: MCP events, plus a remote MCP connector.

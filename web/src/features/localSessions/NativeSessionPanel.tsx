@@ -349,6 +349,8 @@ function RecoveryGuidance({
               <p>{t("nativeSession.recovery.claudeReconnect")}</p>
             ) : actor.runtime === "pi" ? (
               <p>{t("nativeSession.recovery.piReconnect")}</p>
+            ) : actor.runtime === "omp" ? (
+              <p>{t("nativeSession.recovery.ompReconnect")}</p>
             ) : actor.runtime === "opencode" ? (
               <p>{t("nativeSession.recovery.opencodeReconnect")}</p>
             ) : null}

@@ -46,7 +46,7 @@ impl ReceiveNotice {
 impl Context {
     pub fn new(runtime: &str, host_pid: Option<u32>) -> Result<Self> {
         anyhow::ensure!(
-            matches!(runtime, "codex" | "claude" | "pi" | "opencode"),
+            matches!(runtime, "codex" | "claude" | "omp" | "pi" | "opencode"),
             "Unsupported native session runtime"
         );
         Ok(Self {
@@ -311,11 +311,16 @@ impl Context {
                     .filter(|old| old.host != session.host && session.same_native_conversation(old)
                         && old.retired != Some(cccc_core::local_sessions::RetireReason::IntegrationDisabled))
                     .collect::<Vec<_>>();
-                let reload = if session.runtime == cccc_contracts::local_session::LocalSessionRuntime::Pi {"/reload"} else {"/reload-plugins"};
+                let reload = match session.runtime {
+                    cccc_contracts::local_session::LocalSessionRuntime::Pi => "/reload in the original application",
+                    // OMP loads extensions only when it starts.
+                    cccc_contracts::local_session::LocalSessionRuntime::Omp => "`omp --resume` in a terminal",
+                    _ => "/reload-plugins in the original application",
+                };
                 let next = if let Some(old)=previous.iter().find(|old|old.host_alive()) {
-                    format!("Another host of this conversation is still running as PID {}. If you intend to continue here, close that instance, then use {reload} in the original application to reload CCCC and retry recovery. ",old.host.pid)
+                    format!("Another host of this conversation is still running as PID {}. If you intend to continue here, close that instance, then use {reload} to reload CCCC and retry recovery. ",old.host.pid)
                 } else if let [old]=previous.as_slice() && old.host.has_exited() {
-                    format!("This Group still references your conversation's previous host PID {}. Use {reload} in the original application to reload CCCC and retry recovery after closing any other live instance. ",old.host.pid)
+                    format!("This Group still references your conversation's previous host PID {}. Use {reload} to reload CCCC and retry recovery after closing any other live instance. ",old.host.pid)
                 } else {String::new()};
                 ToolCallError::new(
                     "native_membership_missing",

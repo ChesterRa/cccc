@@ -58,8 +58,8 @@ pub(super) fn missing(runtime: LocalSessionRuntime) -> SetupInspection {
     }
 }
 
-/// The four checks in display order: Codex and Claude Code found and not
-/// yet set up, Pi set up by this CCCC, OpenCode missing.
+/// The checks in display order: Codex and Claude Code found and not
+/// yet set up, Pi set up by this CCCC, OMP and OpenCode missing.
 pub(super) fn checks() -> Vec<SetupInspection> {
     vec![
         found(LocalSessionRuntime::Codex, "0.164.0", "/home/me/.codex"),
@@ -68,6 +68,7 @@ pub(super) fn checks() -> Vec<SetupInspection> {
             configured: Some(true),
             ..found(LocalSessionRuntime::Pi, "1.4.0", "/home/me/.pi/agent")
         },
+        missing(LocalSessionRuntime::Omp),
         missing(LocalSessionRuntime::Opencode),
     ]
 }

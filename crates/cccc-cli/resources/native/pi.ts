@@ -13,7 +13,7 @@ export default function (pi) {
   pi.on("session_start", async (_event, ctx) => {
     if (["CCCC_ACTOR_ID", "CCCC_SECRETARY_TASK_TOKEN", "CCCC_SECRETARY_TASK_TOKEN_FILE"].some(k => process.env[k]) || process.env.CCCC_MCP_TOOL_PROFILE === "secretary-task") return;
     const session = ctx.sessionManager.getSessionId();
-    const child = spawn(executable, ["sessions", "extension-bridge", "--runtime", "pi", "--host-pid", String(process.pid), "--session-id", session, "--cwd", ctx.cwd, "--provider-home", getAgentDir()], {
+    const child = spawn(executable, ["sessions", "extension-bridge", "--runtime", __CCCC_RUNTIME__, "--host-pid", String(process.pid), "--session-id", session, "--cwd", ctx.cwd, "--provider-home", getAgentDir()], {
       env: { ...process.env, CCCC_HOME: home }, stdio: ["pipe", "pipe", "pipe"],
     });
     let active = true;
@@ -25,7 +25,7 @@ export default function (pi) {
     });
     const lines = createInterface({ input: child.stdout });
     // A bridge can exit between admission and its ACK. Losing that receipt is
-    // uncertain delivery, not an unhandled EPIPE in the user's Pi process.
+    // uncertain delivery, not an unhandled EPIPE in the user's native process.
     child.stdin.on("error", () => {});
     // Do not mirror CLI diagnostics or message bodies into another conversation.
     child.stderr.resume();
@@ -61,7 +61,7 @@ export default function (pi) {
         pi.sendUserMessage(handoff.text, { deliverAs: "followUp" });
       } catch {
         acknowledge(handoff, "rejected");
-        ctx.ui.notify("CCCC input was rejected by Pi. Check the Actor Inbox.", "warning");
+        ctx.ui.notify("CCCC input was rejected. Check the Actor Inbox.", "warning");
       }
     });
     // close also fires when spawn fails; exit alone does not.
@@ -74,7 +74,7 @@ export default function (pi) {
       const timer = setTimeout(() => child.kill(), 5000);
       try { await exited; } finally { clearTimeout(timer); lines.close(); }
     };
-    try { await started; } catch {
+    try { await started; return true; } catch {
       ctx.ui.notify("CCCC native receive is unavailable. Check `cccc sessions list --include-offline`.", "warning");
     }
   });

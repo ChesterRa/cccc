@@ -184,6 +184,7 @@ pub(super) fn local_sources(home: &HomeLayout) -> Result<Vec<LocalSessionSource>
             let connected = match session.runtime {
                 LocalSessionRuntime::Codex => session.codex_can_receive,
                 LocalSessionRuntime::Claude
+                | LocalSessionRuntime::Omp
                 | LocalSessionRuntime::Pi
                 | LocalSessionRuntime::Opencode => lease_active(&leases, home, &session.source_id),
             };

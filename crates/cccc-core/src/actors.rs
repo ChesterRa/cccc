@@ -176,6 +176,7 @@ pub fn add(group: &mut GroupDoc, mut actor: Actor) -> io::Result<Actor> {
             actor.runtime,
             cccc_contracts::ActorRuntime::Codex
                 | cccc_contracts::ActorRuntime::Claude
+                | cccc_contracts::ActorRuntime::Omp
                 | cccc_contracts::ActorRuntime::Pi
                 | cccc_contracts::ActorRuntime::Opencode
         )

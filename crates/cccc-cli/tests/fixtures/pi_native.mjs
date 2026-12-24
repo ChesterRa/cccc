@@ -22,7 +22,7 @@ const spawn = () => {
 };
 const sandbox = {
   spawn, createInterface, getAgentDir: () => "/fixture/pi", process: { pid: 123, env: {} },
-  setTimeout, clearTimeout, __CCCC_EXECUTABLE__: "/fixture/cccc", __CCCC_HOME__: "/fixture/cccc-home",
+  setTimeout, clearTimeout, __CCCC_RUNTIME__: "pi", __CCCC_EXECUTABLE__: "/fixture/cccc", __CCCC_HOME__: "/fixture/cccc-home",
 };
 runInNewContext(readFileSync(process.argv[2], "utf8")
   .replace(/^import .*;\n/gm, "").replaceAll("new Promise<void>", "new Promise")

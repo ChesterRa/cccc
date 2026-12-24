@@ -155,7 +155,7 @@ fn select(
     ];
     let Some(checks) = app.checks() else {
         lines.push(Line::styled(
-            " Checking Codex, Claude Code, Pi and OpenCode...",
+            " Checking Codex, Claude Code, Pi, OMP and OpenCode...",
             theme.dim(),
         ));
         return (lines, "Esc back".into(), None);
@@ -260,8 +260,14 @@ fn status(check: &SetupInspection, theme: Theme) -> (String, Style) {
 }
 
 fn disconnect_warning(runtime: LocalSessionRuntime) -> String {
+    // OMP loads extensions only when it starts.
+    let again = if runtime == LocalSessionRuntime::Omp {
+        "restart"
+    } else {
+        "reload"
+    };
     format!(
-        "Open {} sessions disconnect until you reload them.",
+        "Open {} sessions disconnect until you {again} them.",
         runtime_label(runtime)
     )
 }
@@ -439,6 +445,9 @@ fn next_steps(app: &App, runtime: LocalSessionRuntime, check: Option<&SetupInspe
             steps
         }
         LocalSessionRuntime::Pi => "Run /reload in Pi, or start Pi.".to_owned(),
+        LocalSessionRuntime::Omp => {
+            "Restart OMP (omp --resume picks the conversation to continue).".to_owned()
+        }
         LocalSessionRuntime::Opencode => {
             "Reopen the OpenCode session. A blank new session needs a first message.".to_owned()
         }

@@ -5,6 +5,7 @@ import { isDeviceSessionSource } from "./remoteSessionPolicy";
 const runtimeNames: Record<string, string> = {
   codex: "Codex",
   claude: "Claude Code",
+  omp: "OMP",
   pi: "Pi",
   opencode: "OpenCode",
 };

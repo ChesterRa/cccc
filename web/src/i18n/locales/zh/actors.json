@@ -538,6 +538,7 @@
         "body": "CCCC 通过 Codex 的共享后台（app-server）送信。窗口单独运行时，你仍能聊天，但共享后台找不到这个会话，CCCC 就无法投递。\n\n已知的一种情况：Linux 上的 Codex CLI 0.177.3，启动或恢复时如果命令行带了 -c model_context_window=…，即使开启了 daemon_auto_start，窗口也可能单独运行。需要这个设置的话，把 model_context_window 写进 Codex 的 config.toml 顶层（第一个 [分区] 之前），启动命令里不要再带这一项。\n\n如果是这种情况，按上面的提示恢复同一会话即可，不用重启整个共享后台。"
       },
       "piReconnect": "恢复原 Pi 会话后，请重载其 CCCC 集成。原会话无法继续时，管理员可选择“切换运行方式”。",
+      "ompReconnect": "恢复原 OMP 会话后，扩展启动时会重新接上 CCCC。原会话无法继续时，管理员可选择“切换运行方式”。",
       "opencodeReconnect": "在原来的本地后端和 CCCC 插件配置下恢复 OpenCode 会话。原会话无法继续时，管理员可选择“切换运行方式”。"
     }
   },

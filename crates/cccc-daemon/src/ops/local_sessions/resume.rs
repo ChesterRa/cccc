@@ -49,7 +49,7 @@ fn left_by_switch(group: &GroupDoc, member: &Actor, current: &NativeSession) -> 
 pub(super) fn restore_memberships(home: &HomeLayout, receiver: &Receiver) -> Result<(), OpError> {
     if !matches!(
         receiver.runtime,
-        LocalSessionRuntime::Claude | LocalSessionRuntime::Pi
+        LocalSessionRuntime::Claude | LocalSessionRuntime::Omp | LocalSessionRuntime::Pi
     ) {
         return Ok(());
     }

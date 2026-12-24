@@ -16,14 +16,14 @@ pub enum SessionsAction {
     },
     /// Enable same-user native session collaboration once for this runtime.
     Enable {
-        /// Native app: codex, claude, pi or opencode.
-        #[arg(long,value_parser=["codex","claude","pi","opencode"])]
+        /// Native app: codex, claude, omp, pi or opencode.
+        #[arg(long,value_parser=["codex","claude","omp","pi","opencode"])]
         runtime: String,
     },
     /// Disable this CCCC integration without closing the native apps.
     Disable {
-        /// Native app: codex, claude, pi or opencode.
-        #[arg(long,value_parser=["codex","claude","pi","opencode"])]
+        /// Native app: codex, claude, omp, pi or opencode.
+        #[arg(long,value_parser=["codex","claude","omp","pi","opencode"])]
         runtime: String,
     },
     /// List native sources that can currently receive collaboration messages.
@@ -88,7 +88,7 @@ pub enum SessionsAction {
     },
     #[command(hide = true)]
     Hook {
-        /// Native app: codex, claude, pi or opencode.
+        /// Native app: codex, claude, omp, pi or opencode.
         #[arg(long,value_parser=["codex","claude"])]
         runtime: String,
         #[arg(long, conflicts_with = "host_shell_pid")]
@@ -108,8 +108,8 @@ pub enum SessionsAction {
     /// Extension-owned receive lease for one native context.
     #[command(hide = true)]
     ExtensionBridge {
-        /// Native app: codex, claude, pi or opencode.
-        #[arg(long,value_parser=["pi","opencode"])]
+        /// Native app: codex, claude, omp, pi or opencode.
+        #[arg(long,value_parser=["omp","pi","opencode"])]
         runtime: String,
         #[arg(long)]
         host_pid: u32,

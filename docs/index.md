@@ -25,7 +25,7 @@ features:
     link: /guide/getting-started/
     linkText: Getting Started
   - title: Connect the sessions you already run
-    details: Bring running Claude Code, Codex, Pi and OpenCode sessions into a Group. Each app keeps its account, approvals and terminal. Experimental.
+    details: Bring running Claude Code, Codex, Pi, OMP and OpenCode sessions into a Group. Each app keeps its account, approvals and terminal. Experimental.
     link: /guide/local-sessions
     linkText: Native sessions
   - title: Let CCCC run agents

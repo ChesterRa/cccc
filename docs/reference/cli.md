@@ -77,7 +77,7 @@ Commands:
 - `/groups` opens the page of the Group selected on the main screen.
 - `/sessions` lists every native session this CCCC knows. Enter shows the
   selected session's details.
-- `/setup` connects Codex, Claude Code, Pi or OpenCode sessions; see
+- `/setup` connects Codex, Claude Code, Pi, OMP or OpenCode sessions; see
   [Native sessions](../guide/local-sessions).
 - `/help` lists the commands and keys. It scrolls with Up/Down when the terminal
   is short.
@@ -151,7 +151,7 @@ cccc runtime list --all # Also include the custom runtime
 
 ## Local native sessions
 
-`cccc sessions enable|disable --runtime codex|claude|pi|opencode` installs or removes the same-user native integration; `/setup` in the terminal interface runs the same enable step for the apps you pick. Use `cccc sessions list` (`--include-offline` also lists registered sources that cannot receive right now), `send --to <source_id> --text <text>`, and `create --sources <ids...>` to collaborate without pairwise invitations.
+`cccc sessions enable|disable --runtime codex|claude|omp|pi|opencode` installs or removes the same-user native integration; `/setup` in the terminal interface runs the same enable step for the apps you pick. Use `cccc sessions list` (`--include-offline` also lists registered sources that cannot receive right now), `send --to <source_id> --text <text>`, and `create --sources <ids...>` to collaborate without pairwise invitations.
 
 Use `cccc sessions join --group <group_id> --sources <ids...>` to add sources to an existing Group, or `leave --group <group_id> --from <source_id>` to pause one source's access without stopping its native process. `recovery --group <group_id> --actor <actor_id>` reads recovery status for a member. On a local Codex member, `--refresh` also rechecks its existing receive channel. Neither form starts or resumes the native application or replays messages.
 

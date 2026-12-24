@@ -538,6 +538,7 @@
         "body": "CCCC delivers through Codex's shared backend (app-server). When a window runs on its own, you can still chat, but the shared backend can't find this session, so CCCC can't deliver to it.\n\nOne known case: on Linux, Codex CLI 0.177.3 started or resumed with -c model_context_window=… on the command line can run on its own even with daemon_auto_start enabled. If you need that setting, put model_context_window at the top level of Codex's config.toml (before the first [section]) and leave it out of the launch command.\n\nIf that's the case, resume the same session as the hint above describes. You don't need to restart the whole shared backend."
       },
       "piReconnect": "After resuming the original Pi session, reload its CCCC integration. If it cannot continue, an administrator can choose Switch runtime.",
+      "ompReconnect": "After resuming the original OMP session, CCCC reconnects when its extension starts. If it cannot continue, an administrator can choose Switch runtime.",
       "opencodeReconnect": "Resume the original OpenCode session with its local backend and CCCC plugin. If it cannot continue, an administrator can choose Switch runtime."
     }
   },

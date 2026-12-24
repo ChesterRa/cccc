@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub(super) const COMMANDS: [(&str, &str); 7] = [
     ("/groups", "Open the selected group: tasks, start, stop"),
     ("/sessions", "Browse native sessions and their details"),
-    ("/setup", "Connect Codex, Claude Code, Pi or OpenCode"),
+    ("/setup", "Connect Codex, Claude Code, Pi, OMP or OpenCode"),
     ("/update", "Check for a newer CCCC and update to it"),
     ("/restart", "Restart CCCC using the program on disk"),
     ("/help", "Commands and keyboard shortcuts"),

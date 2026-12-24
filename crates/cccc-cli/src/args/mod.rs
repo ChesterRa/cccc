@@ -176,7 +176,7 @@ pub enum CommandKind {
     Active,
     /// Add, start, stop and manage agents in a Group.
     Actor(ActorArgs),
-    /// Work with user-owned native Codex, Claude, Pi and OpenCode sessions.
+    /// Work with user-owned native Codex, Claude, Pi, OMP and OpenCode sessions.
     Sessions(SessionsArgs),
     /// Show the session prompt CCCC gives an agent.
     Prompt(PromptArgs),
@@ -248,7 +248,7 @@ pub enum CommandKind {
     /// Run the MCP server over stdio, for agent integration.
     Mcp {
         /// Bind this stdio port to an opted-in user-owned native session.
-        #[arg(long, value_parser = ["codex", "claude", "pi", "opencode"])]
+        #[arg(long, value_parser = ["codex", "claude", "omp", "pi", "opencode"])]
         local_session_runtime: Option<String>,
         #[arg(long, hide = true, requires = "local_session_runtime")]
         local_session_host_pid: Option<u32>,

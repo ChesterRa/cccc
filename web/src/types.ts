@@ -1850,7 +1850,7 @@ export type SessionSourceKind = "local" | "device";
 export interface LocalSessionSource {
   source_id: string;
   source_kind?: SessionSourceKind;
-  runtime: "codex" | "claude" | "pi" | "opencode";
+  runtime: "codex" | "claude" | "omp" | "pi" | "opencode";
   native_session_id?: string;
   cwd: string;
   title: string;

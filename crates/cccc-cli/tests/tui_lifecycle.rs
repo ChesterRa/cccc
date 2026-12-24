@@ -986,7 +986,8 @@ fn cancelling_each_native_installer_reaps_it_and_reports_an_incomplete_setup() {
         (0, "codex", "0.163.0"),
         (1, "claude", "2.1.306"),
         (2, "pi", "1.4.0"),
-        (3, "opencode", "2.1.4"),
+        (3, "omp", "19.8.14"),
+        (4, "opencode", "2.1.4"),
     ] {
         let fixture = Fixture::new();
         let bin = fixture.root.path().join("bin");
@@ -1019,7 +1020,9 @@ fn cancelling_each_native_installer_reaps_it_and_reports_an_incomplete_setup() {
 if [ "$1" = --version ]; then echo '{version}'; exit 0; fi
 if [ -f "$HOME/fail-after-cancel" ]; then exit 91; fi
 if [ "$1" = features ]; then echo 'daemon_auto_start stable true'; exit 0; fi
-if [ "$1 $2" = 'mcp list' ] || [ "$1" = plugin ]; then echo '[]'; exit 0; fi
+if [ "$1 $2" = 'config path' ]; then echo "$HOME/.omp/agent"; exit 0; fi
+if [ "$1 $2 $3" = 'plugin list --json' ] && [ "${{0##*/}}" = omp ]; then echo '{{"npm":[]}}'; exit 0; fi
+if [ "$1 $2" = 'mcp list' ] || {{ [ "$1" = plugin ] && [ "${{0##*/}}" != omp ]; }}; then echo '[]'; exit 0; fi
 if [ "$1" = debug ] && [ ! -f "$HOME/paths-checked" ]; then
     : > "$HOME/paths-checked"
     printf 'config %s/opencode\n' "$XDG_CONFIG_HOME"
@@ -1045,7 +1048,7 @@ IFS= read -r _ <&3
             terminal.send(b"\x1b[B");
         }
         terminal.send(b" ");
-        for _ in 0..4 {
+        for _ in 0..5 {
             terminal.send(b"\x1b[B");
         }
         let before = terminal.mark();

@@ -55,6 +55,159 @@ fn pi_mcp(home: &HomeLayout, executable: &std::path::Path) -> Value {
         "env":{"CCCC_HOME":home.root()},"exposure":"direct"})
 }
 
+const OMP_PLUGIN: &str = "cccc-native-omp";
+
+/// OMP resolves its own profile and directory settings.
+async fn omp_directory() -> Result<PathBuf> {
+    let output = invoke("omp", &["config".into(), "path".into()]).await?;
+    let path = PathBuf::from(String::from_utf8(output.stdout)?.trim());
+    anyhow::ensure!(
+        output.status.success() && !output.stdout_truncated && path.is_absolute(),
+        "OMP did not report its configuration directory: run `omp config path` in a terminal"
+    );
+    Ok(path)
+}
+
+fn omp_plugin_files(
+    home: &HomeLayout,
+    executable: &std::path::Path,
+) -> Result<[(&'static str, String); 3]> {
+    let fill = |source: &str| -> Result<String> {
+        Ok(source
+            .replace("__CCCC_RUNTIME__", "\"omp\"")
+            .replace("__CCCC_EXECUTABLE__", &serde_json::to_string(executable)?)
+            .replace("__CCCC_HOME__", &serde_json::to_string(home.root())?))
+    };
+    Ok([
+        (
+            "receive.ts",
+            fill(include_str!("../../../resources/native/pi.ts"))?,
+        ),
+        (
+            "index.ts",
+            fill(include_str!("../../../resources/native/omp.ts"))?,
+        ),
+        (
+            "package.json",
+            serde_json::to_string_pretty(&json!({
+                "name":OMP_PLUGIN,"version":env!("CARGO_PKG_VERSION"),"type":"module",
+                "omp":{"extensions":["./index.ts"]},
+            }))?,
+        ),
+    ])
+}
+
+/// CCCC's extension as OMP has it linked.
+#[derive(Clone, Copy, PartialEq)]
+enum OmpLink {
+    None,
+    /// This installation's. It loads nothing while turned off in OMP.
+    Own {
+        on: bool,
+    },
+    /// From another CCCC_HOME.
+    Other,
+}
+
+async fn omp_linked(plugin: &std::path::Path) -> Result<OmpLink> {
+    let output = invoke("omp", &["plugin".into(), "list".into(), "--json".into()]).await?;
+    anyhow::ensure!(
+        output.status.success() && !output.stdout_truncated,
+        "Could not read OMP's plugins: run `omp plugin list` in a terminal"
+    );
+    let listed: Value = serde_json::from_slice(&output.stdout)
+        .context("Could not read OMP's plugins: run `omp plugin list` in a terminal")?;
+    // An unexpected answer is not proof that no other installation is linked.
+    Ok(listed["npm"]
+        .as_array()
+        .context("Could not read OMP's plugins: run `omp plugin list` in a terminal")?
+        .iter()
+        .find(|entry| entry["name"] == OMP_PLUGIN)
+        .map_or(OmpLink::None, |entry| {
+            if same_path(entry["path"].as_str(), plugin) {
+                OmpLink::Own {
+                    on: entry["enabled"] != false,
+                }
+            } else {
+                OmpLink::Other
+            }
+        }))
+}
+
+async fn omp_configured(home: &HomeLayout, executable: &std::path::Path) -> Result<bool> {
+    let plugin = home.root().join("integrations/omp");
+    if omp_linked(&plugin).await? != (OmpLink::Own { on: true }) {
+        return Ok(false);
+    }
+    Ok(omp_plugin_files(home, executable)?
+        .iter()
+        .all(|(name, text)| {
+            std::fs::read(plugin.join(name)).is_ok_and(|bytes| bytes == text.as_bytes())
+        }))
+}
+
+async fn configure_omp(home: &HomeLayout, enabled: bool) -> Result<SetupResult> {
+    platform()?;
+    home.initialize()?;
+    if !enabled {
+        local_sessions::set_integration_disabled(home, LocalSessionRuntime::Omp, true)?;
+    }
+    version("omp").await?;
+    let provider_dir = omp_directory().await?;
+    let plugin = home.root().join("integrations/omp");
+    let linked = omp_linked(&plugin).await?;
+    let mut warnings = Vec::new();
+    if enabled {
+        anyhow::ensure!(
+            linked != OmpLink::Other,
+            "OMP already has CCCC's extension from another CCCC installation. Disable it from that installation, or run `omp plugin uninstall {OMP_PLUGIN}`, then enable this one"
+        );
+        for name in ["mcp.json", ".mcp.json"] {
+            let config = match fs::read_json::<Value>(&provider_dir.join(name)) {
+                Ok(config) => config,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            anyhow::ensure!(
+                config["mcpServers"].get("cccc").is_none(),
+                "OMP has a conflicting cccc MCP entry in {name}; remove it in OMP before enabling native access"
+            );
+        }
+        local_sessions::set_integration_disabled(home, LocalSessionRuntime::Omp, true)?;
+        std::fs::create_dir_all(&plugin)?;
+        for (name, text) in omp_plugin_files(home, &crate::commands::setup::public_executable()?)? {
+            fs::atomic_write(&plugin.join(name), text.as_bytes())?;
+        }
+        checked(
+            "omp",
+            &[
+                "plugin".into(),
+                "link".into(),
+                plugin.to_string_lossy().into_owned(),
+            ],
+        )
+        .await?;
+        local_sessions::set_integration_disabled(home, LocalSessionRuntime::Omp, false)?;
+    } else if matches!(linked, OmpLink::Own { .. }) {
+        checked(
+            "omp",
+            &["plugin".into(), "uninstall".into(), OMP_PLUGIN.into()],
+        )
+        .await?;
+    } else if linked == OmpLink::Other {
+        warnings.push(
+            "Native OMP access is disabled; an extension from another CCCC installation was preserved."
+                .into(),
+        );
+    }
+    Ok(SetupResult {
+        provider_dir,
+        output: json!({"runtime":"omp","enabled":enabled,
+        "note":if enabled {"Configuration saved. Restart open OMP sessions (omp --resume picks the conversation to continue); OMP loads extensions only when it starts. CCCC does not own the OMP terminal."} else {"Native access is disabled. Restart open OMP sessions to unload the extension. Original sessions are retained."}}),
+        warnings,
+    })
+}
+
 async fn configure_pi(home: &HomeLayout, enabled: bool) -> Result<SetupResult> {
     platform()?;
     home.initialize()?;
@@ -95,6 +248,7 @@ async fn configure_pi(home: &HomeLayout, enabled: bool) -> Result<SetupResult> {
         let plugin = home.root().join("integrations/pi");
         std::fs::create_dir_all(&plugin)?;
         let source = include_str!("../../../resources/native/pi.ts")
+            .replace("__CCCC_RUNTIME__", "\"pi\"")
             .replace("__CCCC_EXECUTABLE__", &serde_json::to_string(&executable)?)
             .replace("__CCCC_HOME__", &serde_json::to_string(home.root())?);
         fs::atomic_write(&plugin.join("index.ts"), source.as_bytes())?;
@@ -226,10 +380,13 @@ async fn version(runtime: &str) -> Result<String> {
     let text = String::from_utf8(output.stdout).map_err(|_| unreadable())?;
     let version = text
         .split_whitespace()
+        // OMP prints omp/19.8.14.
+        .filter_map(|word| word.rsplit('/').next())
         .find_map(|word| semver::Version::parse(word.trim_start_matches('v')).ok())
         .ok_or_else(unreadable)?;
     let minimum = semver::Version::parse(match runtime {
         "codex" => "0.163.0",
+        "omp" => cccc_runtime::OMP_VERSION,
         "pi" => "1.4.0",
         "opencode" => "2.1.4",
         "claude" => "2.1.306",
@@ -697,6 +854,9 @@ pub(crate) async fn enable(home: &HomeLayout, runtime: &str) -> Result<SetupResu
     if runtime == "opencode" {
         return opencode::configure(home, true).await;
     }
+    if runtime == "omp" {
+        return configure_omp(home, true).await;
+    }
     if runtime == "pi" {
         return configure_pi(home, true).await;
     }
@@ -789,6 +949,9 @@ pub(crate) async fn enable(home: &HomeLayout, runtime: &str) -> Result<SetupResu
 pub(crate) async fn disable(home: &HomeLayout, runtime: &str) -> Result<SetupResult> {
     if runtime == "opencode" {
         return opencode::configure(home, false).await;
+    }
+    if runtime == "omp" {
+        return configure_omp(home, false).await;
     }
     if runtime == "pi" {
         return configure_pi(home, false).await;

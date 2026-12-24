@@ -150,7 +150,7 @@ DeepSeek members get CCCC's server per launch and leave no such entry; an
 entry an earlier version wrote for Copilot can still be removed below. To clean up
 before removing the executable:
 
-1. If you connected your own Claude Code, Codex, OpenCode or Pi sessions, run
+1. If you connected your own Claude Code, Codex, OpenCode, Pi or OMP sessions, run
    `cccc sessions disable --runtime <name>` for each first; see
    [local sessions](local-sessions.md). For Codex this switches back to an
    ordinary `cccc` entry, so remove that entry afterwards.
