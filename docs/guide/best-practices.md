@@ -27,6 +27,14 @@ an existing `CLAUDE.md`; configure its native instruction loading when necessary
 Saving a file does not prove that running sessions have reloaded it; see
 [When instruction files change](#when-instruction-files-change).
 
+Codex loads up to 32 KiB of project instructions by default. All the instruction files it
+finds from the project root down to the working directory share that total, and the rest is
+left out. If Codex cuts a file short, its warning says how many bytes it loaded. If the
+budget runs out between files, it names the first file it skipped. Put the rules that
+matter most first and keep the files short. To load more, set `project_doc_max_bytes` in
+Codex's `config.toml`, or in a trusted project's `.codex/config.toml`, then restart the
+session.
+
 Web Model and Dots agents can read repository files on demand with the existing
 `cccc_file` tool, for example `cccc_file(rel_path="AGENTS.md")`. Local coding runtimes
 use their own file and instruction-loading facilities.
