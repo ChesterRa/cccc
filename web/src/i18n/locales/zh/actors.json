@@ -58,7 +58,7 @@
   "runtimeSetupPaused": "设置未完成",
   "runtimeSetupPausedHint": "Hermes 的设置在 CCCC 接上之前就结束了，例如没有选好提供方。这次 CCCC 运行期间不会自动重试，发给这个智能体的消息会先等着。点「启动」重试连接；如果仍需设置，会重新打开设置向导。",
   "runtimeStartupInputPending": "等待终端就绪",
-  "runtimeStartupInputHint": "终端里可能有启动提示或引导页，请先在终端里自己处理。终端出现对话输入框后，CCCC 会自动发送待发的消息；只有在看到对话输入框、消息仍没有发出时，才点「已处理，现在发送」。",
+  "runtimeStartupInputHint": "请先在终端里完成启动步骤，例如登录、选好模型、关掉提示和选择框。准备好以后，CCCC 会自动发送待发的消息。有的程序还没准备好也会显示输入框，所以只有在已经能正常对话、输入框为空、消息仍没有发出时，才点「已处理，现在发送」。",
   "runtimeStartupInputHintQoder": "Qoder 不会告诉 CCCC 它何时就绪，所以待发的消息只有在你点「已处理，现在发送」后才会发出。请先在终端里登录或处理提示，看到对话输入框后再点它。",
   "runtimeStartupInputHintCodex": "请先在终端里处理登录或确认提示。进入正常对话后，如果消息仍未发出，再点「已处理，现在发送」。",
   "runtimeManualStartRequired": "当前不会自动启动。请先检查设置，再尝试手动启动。",

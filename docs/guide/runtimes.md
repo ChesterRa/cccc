@@ -68,7 +68,7 @@ Vibe is available for members and Chet. Linux x86-64 validation used Vibe 3.1.5 
 
 [OMP](https://omp.sh/) (`omp`) began as a fork of Pi and is a separate runtime in CCCC, from version 0.4.89. Use stable OMP 19.8.14 or newer. Install it on the CCCC host, run `omp` once to sign in with `/login`, and choose a model. `cccc setup --runtime omp` prints the minimum and tested releases.
 
-- **TUI.** The default. CCCC starts `omp --yolo` in the member pane. CCCC skips OMP's first-run setup wizard, so sign in and choose a model beforehand.
+- **TUI.** The default. CCCC starts `omp --yolo` in the member pane. CCCC skips OMP's first-run setup wizard, so sign in and choose a model beforehand. If OMP starts without a default model, messages wait. To receive them without restarting, use `/model` in the member's terminal to set an available model as the default, then close the picker.
 - **ACP.** CCCC runs `omp acp --yolo` with protocol 1. If OMP has no usable model, messages wait until you sign in or choose a model in OMP and start the member again. Chet accepts OMP in ACP mode.
 
 CCCC adds its MCP server and these settings for each launch and does not change your own OMP configuration:

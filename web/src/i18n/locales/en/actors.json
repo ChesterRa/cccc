@@ -58,7 +58,7 @@
   "runtimeSetupPaused": "Setup not finished",
   "runtimeSetupPausedHint": "Hermes setup ended before CCCC could connect, for example without a provider. CCCC will not retry on its own while it keeps running, and messages to this agent wait. Choose Launch to try connecting again; if setup is still needed, its wizard opens again.",
   "runtimeStartupInputPending": "Waiting for the terminal",
-  "runtimeStartupInputHint": "This terminal may be showing a startup prompt or welcome screen. Handle it in the terminal yourself; once the terminal shows its chat input box, CCCC sends the waiting messages. Only if you see the chat input box and the messages still have not been sent, choose Done, send now.",
+  "runtimeStartupInputHint": "Finish the startup steps in the terminal first, such as signing in, choosing a model, and closing any prompt or picker. CCCC then sends the waiting messages. Some programs show an input box before they are ready, so choose Done, send now only if you can chat there, the input box is empty, and the messages still have not been sent.",
   "runtimeStartupInputHintQoder": "Qoder does not tell CCCC when it is ready, so waiting messages are sent only when you choose Done, send now. Sign in or handle any prompt in the terminal first, then choose it once the chat input box shows.",
   "runtimeStartupInputHintCodex": "Complete any sign-in and confirmation steps in the terminal. Once the conversation is open, choose “Done, send now” only if messages are still waiting.",
   "runtimeManualStartRequired": "It won't start automatically for now. Check its settings, then try starting it manually.",

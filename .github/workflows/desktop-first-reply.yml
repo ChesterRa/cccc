@@ -24,13 +24,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, macos-15]
-        runtime: [claude, codex]
+        runtime: [claude, codex, omp]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       # A push tests this checkout's installers between two published versions.
-      # Codex on Windows may not take its first message before 0.4.85.
-      CCCC_VERSION: ${{ inputs.version || (matrix.os == 'windows-2022' && matrix.runtime == 'codex' && '0.4.85' || '0.4.84') }}
+      # Codex on Windows may not take its first message before 0.4.85. OMP needs 0.4.89.
+      CCCC_VERSION: ${{ inputs.version || (matrix.runtime == 'omp' && '0.4.89' || matrix.os == 'windows-2022' && matrix.runtime == 'codex' && '0.4.85' || '0.4.84') }}
       CCCC_NO_MODIFY_PATH: "1"
     steps:
       - uses: actions/checkout@v7
@@ -43,13 +43,30 @@ jobs:
         run: ./scripts/install.ps1 -InstallDir "$env:RUNNER_TEMP/installed"
       - if: runner.os == 'macOS'
         run: CCCC_INSTALL_DIR="$RUNNER_TEMP/installed" sh scripts/install.sh
-      - shell: bash
+      - if: matrix.runtime == 'omp'
+        shell: bash
+        env:
+          OMP: https://github.com/can1357/oh-my-pi/releases/download/v19.8.14
+        run: |
+          mkdir "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          if [ "$RUNNER_OS" = Windows ]; then
+            curl -fsSL --retry 3 -o omp.exe "$OMP/omp-windows-x64.exe"
+            echo "39960c219654fc6f524d97d54120c58e21710af6ce16b7c6066ef4edb5fa8872  omp.exe" | sha256sum -c -
+          else
+            curl -fsSL --retry 3 -o omp "$OMP/omp-darwin-arm64"
+            echo "47c2af460568b8cab892eae098e7580044b381178ff5e7bf6176e1ae2679dc8d  omp" | shasum -a 256 -c -
+            chmod +x omp
+          fi
+          node -p "require('path').join(process.env.RUNNER_TEMP, 'cli')" >> "$GITHUB_PATH"
+      - if: matrix.runtime != 'omp'
+        shell: bash
         run: |
           npm install --prefix "$RUNNER_TEMP/cli" "${{ matrix.runtime == 'claude' && '@anthropic-ai/claude-code@2.1.357' || '@openai/codex@0.180.0' }}"
           node -p "require('path').join(process.env.RUNNER_TEMP, 'cli', 'node_modules', '.bin')" >> "$GITHUB_PATH"
       - name: Check ordinary restart, optional update and in-flight keep on the final version (loopback model, network available)
         env:
-          UPGRADE_TO: ${{ github.event_name == 'push' && env.CCCC_VERSION != '0.4.85' && '0.4.85' || inputs.upgrade_to }}
+          UPGRADE_TO: ${{ github.event_name == 'push' && matrix.runtime != 'omp' && env.CCCC_VERSION != '0.4.85' && '0.4.85' || inputs.upgrade_to }}
         run: >-
           python -IBu scripts/tests/managed_cli_turns.py --first-reply --keep-restart --runtime ${{ matrix.runtime }}
           --binary "${{ runner.temp }}/installed/cccc${{ runner.os == 'Windows' && '.exe' || '' }}"

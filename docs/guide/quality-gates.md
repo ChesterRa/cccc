@@ -128,6 +128,11 @@ Use `--runtime claude` or `--runtime codex` to isolate a failure. The fixture
 uses direct tool registration for Claude Code. It does not exercise tool search
 or contact a live model provider.
 
+The **Desktop first reply** workflow runs the same script on hosted Windows and
+macOS with published CCCC versions, for Claude Code, Codex and OMP terminal members.
+It runs when an installer, the script or the workflow changes on main, or by hand.
+OMP needs CCCC 0.4.89 and `--runtime omp --first-reply`. Older versions are skipped.
+
 Python in `quality` and `package` is a build/test interpreter only. There is no
 Python daemon job, engine matrix, or cross-engine interoperability job.
 

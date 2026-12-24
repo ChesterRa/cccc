@@ -1,4 +1,4 @@
-"""Exercise the installed Claude Code and Codex CLIs against a loopback model.
+"""Exercise the installed Claude Code, Codex and OMP CLIs against a loopback model.
 
 Linux requires an unprivileged user in a loopback-only network namespace.
 Hosted Windows and macOS runners test the first reply, another after an ordinary
@@ -35,19 +35,38 @@ DESKTOP = sys.platform in ("win32", "darwin")
 IO_TIMEOUT = 60 if DESKTOP else 30  # Starting an agent may wait 20 seconds for its tools.
 TURN_TIMEOUT = 120 if DESKTOP else 30
 MOCK_TOKEN = "offline-test-only"
+OMP_SINCE = (0, 4, 89)
+QUIET = 2  # Seconds.
+
+
+def omp_tools(tools):
+    return [(entry.get("function") or {}).get("name") or "" for entry in tools]
 
 
 def offers_cccc(tools):
-    return any(re.match(r"mcp__cccc(__|$)", entry.get("name") or "") for entry in tools)
+    names = [entry.get("name") or "" for entry in tools] + omp_tools(tools)
+    return any(re.match(r"mcp__cccc(_|$)", name) for name in names)
 
 
-def offers_reply(tools, claude):
-    if claude:
+def offers_reply(tools, runtime):
+    if runtime == "omp":
+        return any(name.endswith(TOOL) for name in omp_tools(tools))
+    if runtime == "claude":
         return any(entry.get("name") == "mcp__cccc__" + TOOL for entry in tools)
     return any(
         entry.get("name") == "mcp__cccc" and any(tool.get("name") == TOOL for tool in entry.get("tools", []))
         for entry in tools
     )
+
+
+def result_ids(entries, runtime):
+    """The calls whose results the CLI sent back. An earlier turn's result must not pass for this one's."""
+    if runtime == "omp":
+        return [entry.get("tool_call_id") for entry in entries if entry.get("role") == "tool"]
+    if runtime == "codex":
+        return [entry.get("call_id") for entry in entries if entry.get("type") == "function_call_output"]
+    parts = [part for entry in entries if isinstance(entry.get("content"), list) for part in entry["content"]]
+    return [part.get("tool_use_id") for part in parts if part.get("type") == "tool_result"]
 
 
 def claude_events(model, call_id, args):
@@ -130,6 +149,21 @@ def codex_events(model, call_id, args):
     yield dict(type="response.completed", response=response)
 
 
+def omp_events(model, call_id, args, tools):
+    def chunk(delta, finish=None):
+        choice = dict(index=0, delta=delta, finish_reason=finish)
+        usage = dict(prompt_tokens=10, completion_tokens=8, total_tokens=18)
+        return dict(id="chat_" + call_id, object="chat.completion.chunk", model=model, choices=[choice], usage=usage)
+
+    if args:
+        name = next(name for name in omp_tools(tools) if name.endswith(TOOL))
+        call = dict(index=0, id=call_id, type="function", function=dict(name=name, arguments=json.dumps(args)))
+        yield chunk(dict(role="assistant", tool_calls=[call]))
+    else:
+        yield chunk(dict(role="assistant", content="Finished"))
+    yield chunk({}, "tool_calls" if args else "stop")
+
+
 class Model(BaseHTTPRequestHandler):
     door = Counter()  # This turn's requests as they arrive, before anything below reads or refuses them.
 
@@ -140,7 +174,7 @@ class Model(BaseHTTPRequestHandler):
         parsed = super().parse_request()
         if parsed:
             path = self.path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
-            path = path if path in ("responses", "messages", "models") else "other"
+            path = path if path in ("responses", "messages", "completions", "models") else "other"
             method = self.command if self.command in ("GET", "POST") else "other"
             length = self.headers.get("Content-Length", "")
             sized = "sized" if length.isdigit() else "odd length" if length else "no length"
@@ -166,14 +200,17 @@ class Model(BaseHTTPRequestHandler):
             return self.send_json({"input_tokens": 10})
         if not body.get("stream"):
             return self.send_json({})
-        claude = self.path.startswith("/v1/messages")
-        if not claude and not self.path.rstrip("/").endswith("/responses"):
+        path = self.path.split("?")[0].rstrip("/")
+        runtime = {"/v1/messages": "claude", "/v1/responses": "codex", "/v1/chat/completions": "omp"}.get(path)
+        if not runtime:
             return self.send_json({}, 404)
         turn = self.server.turn
-        prompt = json.dumps(body.get("messages" if claude else "input", []))
+        entries = body.get("input" if runtime == "codex" else "messages", [])
+        prompt = json.dumps(entries)
+        call_id = f"call_{time.monotonic_ns()}"
         args = None
         tools = body.get("tools", [])
-        offered = offers_reply(tools, claude)
+        offered = offers_reply(tools, runtime)
         ours = bool(turn and turn.ready.wait(5) and turn.source in prompt and turn.message in prompt)
         if turn:
             turn.seen.update(
@@ -200,13 +237,13 @@ class Model(BaseHTTPRequestHandler):
                     400,
                 )
             if not turn.called:
-                turn.called = True
+                turn.called = call_id
                 # A reply to the original request cannot leave until the new daemon
                 # has reattached the same generation. A cold restart loses this call.
                 if turn.hold and not turn.working.wait(max(0, turn.deadline - time.monotonic())):
                     return self.send_json({}, 400)
                 args = dict(group_id=turn.group, event_id=turn.source, to=["user"], text=turn.text, mode="send")
-            elif ("tool_result" if claude else "function_call_output") in prompt and turn.text in prompt:
+            elif turn.called in result_ids(entries, runtime):
                 # Let the observer see the new turn before we finish it. A
                 # pre-existing idle state cannot stand in for its settlement.
                 if not turn.working.wait(max(0, turn.deadline - time.monotonic())):
@@ -215,8 +252,13 @@ class Model(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        events = claude_events if claude else codex_events
-        for event in events(body["model"], f"call_{time.monotonic_ns()}", args):
+        if runtime == "omp":
+            for event in omp_events(body["model"], call_id, args, tools):
+                self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+            return
+        events = claude_events if runtime == "claude" else codex_events
+        for event in events(body["model"], call_id, args):
             self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
             self.wfile.flush()
 
@@ -234,7 +276,8 @@ class Turn:
         self.ready = threading.Event()
         self.working = threading.Event()
         self.deadline = time.monotonic() + TURN_TIMEOUT
-        self.received = self.continued = self.called = self.returned = False
+        self.received = self.continued = self.returned = False
+        self.called = None  # The id of the reply call this turn issued.
         self.seen = Counter()  # What the model was sent, for a turn that never got its reply.
 
 
@@ -309,11 +352,17 @@ def check_turn(home, group, model, turns, number, before_reply=None):
     target = "error" if number == 0 else "idle"
     deadline = turn.deadline
     while True:
-        state = rpc(home, "headless_status", group_id=group, actor_id=ACTOR)["state"]
         (actor,) = rpc(home, "actor_list", group_id=group)["actors"]
-        status = state.get("status")
         working = actor.get("effective_working_state")
-        if turn.received and status == working == "working" and not turn.working.is_set():
+        # For an OMP terminal, effective_working_state does not tell busy from
+        # idle, so the next turn waits until its output has been quiet.
+        terminal = actor["runtime"] == "omp"
+        quiet = actor.get("pty_quiet_seconds") or 0
+        state = {} if terminal else rpc(home, "headless_status", group_id=group, actor_id=ACTOR)["state"]
+        status = state.get("status")
+        busy = terminal or status == working == "working"
+        settled = quiet >= QUIET if terminal else status == working == target
+        if turn.received and busy and not turn.working.is_set():
             if before_reply:
                 before_reply()
             turn.working.set()
@@ -324,7 +373,7 @@ def check_turn(home, group, model, turns, number, before_reply=None):
             turn.received
             and (not number or (turn.called and turn.returned))
             and actor.get("running")
-            and status == working == target
+            and settled
             and failed == (number == 0)
         ):
             break
@@ -362,6 +411,10 @@ def check_turn(home, group, model, turns, number, before_reply=None):
                 raise AssertionError(f"turn {number}: never observed working before the final model response")
             if turn.called and not turn.returned:
                 raise AssertionError(f"turn {number}: reply tool result missing")
+            if terminal:
+                raise AssertionError(
+                    f"turn {number}: terminal not quiet for {QUIET} s after the reply result, last seen {quiet} s"
+                )
             raise AssertionError(
                 f"turn {number} did not settle as {target}: model received={turn.received}, "
                 f"observed working={turn.working.is_set()}, reply requested={turn.called}, "
@@ -372,7 +425,8 @@ def check_turn(home, group, model, turns, number, before_reply=None):
     if not turn.continued:
         raise AssertionError(f"turn {number}: started a conversation without the earlier reply")
     check_ledger(home, group, turns, deadline)
-    print(f"turn {number}: {target}, {'one reply' if number else 'no reply'}, ledger checked", flush=True)
+    seen = f"reply result received, terminal quiet for {QUIET} s" if terminal else target
+    print(f"turn {number}: {seen}, {'one reply' if number else 'no reply'}, ledger checked", flush=True)
 
 
 def wait_for_member(home, group):
@@ -435,6 +489,16 @@ def environment(root, project, runtime, endpoint):
             DISABLE_AUTOUPDATER="1",
             ENABLE_TOOL_SEARCH="false",
         )
+    elif runtime == "omp":
+        # OMP reads YAML, and JSON is YAML.
+        agent = root / ".omp" / "agent"
+        agent.mkdir(parents=True)
+        model = dict(id="mock", name="mock", reasoning=False, contextWindow=128000, maxTokens=8192)
+        local = dict(baseUrl=endpoint + "/v1", apiKey=MOCK_TOKEN, api="openai-completions", models=[model])
+        (agent / "models.yml").write_text(json.dumps({"providers": {"local": local}}), encoding="utf-8")
+        roles = dict.fromkeys(("default", "smol", "slow"), "local/mock")
+        (agent / "config.yml").write_text(json.dumps({"modelRoles": roles}), encoding="utf-8")
+        provider = {}
     else:
         provider = {"CODEX_HOME": env["CODEX_HOME"]}
         config = f"""model_provider = "mock"
@@ -450,24 +514,30 @@ trust_level = "trusted"
     return env | provider, provider
 
 
-def supports_keep(version, runtime):
-    # A release that ought to support keep must fail the check if it regresses.
-    minimum = {"win32": (0, 4, 85), "darwin": (0, 4, 59)}.get(sys.platform)
-    if not minimum:
-        return True
+def older(version, minimum):
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[-+][a-zA-Z0-9.+-]+)?", version)
     if not match:
-        raise RuntimeError("unexpected daemon version")
-    if tuple(map(int, match.groups())) >= minimum:
-        return True
-    message = (
-        f"SKIPPED --keep-agents for {runtime} on {sys.platform}: CCCC {version} predates "
-        f"support in {'.'.join(map(str, minimum))}. Only the other checks ran."
-    )
+        raise RuntimeError("unexpected CCCC version")
+    return tuple(map(int, match.groups())) < minimum
+
+
+def skipped(what):
+    message = f"SKIPPED {what}"
     print(f"::warning::{message}", flush=True)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as output:
             print(message, file=output)
+
+
+def supports_keep(version, runtime):
+    # A release that ought to support keep must fail the check if it regresses.
+    minimum = {"win32": (0, 4, 85), "darwin": (0, 4, 59)}.get(sys.platform)
+    if not minimum or not older(version, minimum):
+        return True
+    skipped(
+        f"--keep-agents for {runtime} on {sys.platform}: CCCC {version} predates "
+        f"support in {'.'.join(map(str, minimum))}. Only the other checks ran."
+    )
     return False
 
 
@@ -484,7 +554,8 @@ def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False, require
         env, provider = environment(root, project, runtime, f"http://127.0.0.1:{model.server_port}")
         if first_reply and sys.platform != "darwin":
             env.update(CCCC_DAEMON_TRANSPORT="tcp", CCCC_DAEMON_HOST="127.0.0.1", CCCC_DAEMON_PORT="0")
-        cli = shutil.which(runtime + ".cmd" if os.name == "nt" else runtime, path=env["PATH"])
+        # npm installs the others as .cmd files on Windows. OMP publishes a program.
+        cli = shutil.which(runtime + ".cmd" if os.name == "nt" and runtime != "omp" else runtime, path=env["PATH"])
         if not cli:
             raise RuntimeError(f"{runtime} not installed")
         if upgrade_to:
@@ -499,6 +570,8 @@ def verify(binary, runtime, first_reply, upgrade_to, keep_restart=False, require
                 [command, "--version"], cwd=project, env=env, stderr=subprocess.DEVNULL, text=True, timeout=IO_TIMEOUT
             )
             print(version.strip(), flush=True)
+            if command == binary and runtime == "omp" and older(version.split()[-1], OMP_SINCE):
+                return skipped(f"omp: CCCC {version.split()[-1]} predates support in 0.4.89. Nothing ran.")
             if command == binary and version.split()[-1] == upgrade_to:
                 raise RuntimeError(f"{upgrade_to} is already installed")
         home = Path(env["CCCC_HOME"])
@@ -693,7 +766,7 @@ def diagnostics(source, text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--runtime", choices=("claude", "codex"))
+    parser.add_argument("--runtime", choices=("claude", "codex", "omp"))
     parser.add_argument(
         "--first-reply", action="store_true", help="test a first reply and another after an ordinary restart"
     )
@@ -714,6 +787,8 @@ def main():
         parser.error("--require-keep requires --keep-restart")
     if args.keep_restart and not args.first_reply:
         parser.error("--keep-restart requires --first-reply")
+    if args.runtime == "omp" and not args.first_reply:
+        parser.error("--runtime omp requires --first-reply")
     if args.upgrade_to and not args.first_reply:
         parser.error("--upgrade-to requires --first-reply")
     if sys.platform == "linux":
