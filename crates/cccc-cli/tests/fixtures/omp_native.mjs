@@ -126,7 +126,10 @@ assert.equal(omp.notices.length, 2);
 answers = false;
 const failing = omp.emit("session_start", omp.ctx("failing"));
 const following = omp.emit("session_switch", omp.ctx("following"));
-for (const count = children.length; children.length === count;) await Promise.resolve();
+for (let turns = 0, count = children.length; children.length === count; turns++) {
+  assert.ok(turns < 1000, "the failing conversation starts its server");
+  await Promise.resolve();
+}
 answers = true;
 await Promise.all([failing, following]);
 await new Promise(setImmediate);

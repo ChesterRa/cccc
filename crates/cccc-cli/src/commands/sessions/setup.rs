@@ -163,11 +163,10 @@ async fn configure_omp(home: &HomeLayout, enabled: bool) -> Result<SetupResult> 
             "OMP already has CCCC's extension from another CCCC installation. Disable it from that installation, or run `omp plugin uninstall {OMP_PLUGIN}`, then enable this one"
         );
         for name in ["mcp.json", ".mcp.json"] {
-            let config = match fs::read_json::<Value>(&provider_dir.join(name)) {
-                Ok(config) => config,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.into()),
-            };
+            let config = cccc_core::runtime_mcp::omp_configuration(&provider_dir.join(name))
+                .with_context(|| {
+                    format!("Could not read OMP's {name} as JSON; fix or remove it before enabling native access")
+                })?;
             anyhow::ensure!(
                 config["mcpServers"].get("cccc").is_none(),
                 "OMP has a conflicting cccc MCP entry in {name}; remove it in OMP before enabling native access"

@@ -2,7 +2,7 @@
 //! use the same files: OMP expands the values inside the launching process.
 use super::{HomeLayout, OpError, is_direct_cli_for};
 use cccc_core::fs;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     collections::BTreeMap,
     io,
@@ -100,28 +100,23 @@ fn provider_dir(cwd: &Path, command: &[String], env: &Env) -> io::Result<PathBuf
 // Never let it silently replace the active member's tool identity.
 fn check_servers(dir: &Path, scope: &str) -> io::Result<()> {
     for file in ["mcp.json", ".mcp.json"] {
-        let path = dir.join(file);
-        let config: Value = match fs::read_json(&path) {
-            Ok(value) => value,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(_) => {
-                return Err(io::Error::other(format!(
-                    "Could not check the OMP {scope} configuration in {file}."
-                )));
-            }
+        let refused = |message| {
+            let reason = cccc_contracts::NotStarted::Process;
+            crate::ops::not_started::error(reason, io::ErrorKind::InvalidData, message)
         };
+        let config = cccc_core::runtime_mcp::omp_configuration(&dir.join(file)).map_err(|_| {
+            refused(format!(
+                "Could not check the OMP {scope} configuration in {file}."
+            ))
+        })?;
         if config["mcpServers"].get("cccc").is_some()
             || config["disabledServers"]
                 .as_array()
                 .is_some_and(|list| list.iter().any(|s| s == "cccc"))
         {
-            return Err(crate::ops::not_started::error(
-                cccc_contracts::NotStarted::Process,
-                io::ErrorKind::AlreadyExists,
-                format!(
-                    "OMP has a conflicting cccc MCP entry in the {scope} configuration ({file}). Resolve it in OMP or use ACP mode."
-                ),
-            ));
+            return Err(refused(format!(
+                "OMP has a conflicting cccc MCP entry in the {scope} configuration ({file}). Resolve it in OMP or use ACP mode."
+            )));
         }
     }
     Ok(())
@@ -202,6 +197,7 @@ pub(crate) fn configure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     #[test]
     fn two_terminal_members_only_share_an_identity_free_extension() -> io::Result<()> {
@@ -267,17 +263,29 @@ mod tests {
                 let path = dir.join(file);
                 fs::write_json(&path, &json!({"mcpServers":{"usertools":{}}}))?;
                 check_servers(dir, "user")?;
-                let bad = json!({"mcpServers":{"cccc":{"command":"other"}}});
-                fs::write_json(&path, &bad)?;
-                let error = check_servers(dir, "user").expect_err("same-name conflict");
-                assert_eq!(
-                    crate::ops::not_started::from_io(&error),
-                    Some(cccc_contracts::NotStarted::Process)
-                );
-                let diagnostic = error.to_string();
-                assert!(diagnostic.contains(file));
-                assert!(!diagnostic.contains(&root.display().to_string()));
-                assert_eq!(fs::read_json::<Value>(&path)?, bad);
+                for harmless in ["", " \n", "\u{feff}{}", "\u{feff}"] {
+                    std::fs::write(&path, harmless)?;
+                    check_servers(dir, "user")?;
+                }
+                let bad = json!({"mcpServers":{"cccc":{"command":"other"}}}).to_string();
+                for (text, said) in [
+                    (bad.clone(), "conflicting"),
+                    (format!("\u{feff}{bad}"), "conflicting"),
+                    // What OMP makes of these is not ours to guess.
+                    (format!("// mine\n{bad}"), "Could not check"),
+                    (bad.replace("}}}", "},}}"), "Could not check"),
+                ] {
+                    std::fs::write(&path, &text)?;
+                    let error = check_servers(dir, "user").expect_err("refused");
+                    assert_eq!(
+                        crate::ops::not_started::from_io(&error),
+                        Some(cccc_contracts::NotStarted::Process)
+                    );
+                    let diagnostic = error.to_string();
+                    assert!(diagnostic.contains(file) && diagnostic.contains(said));
+                    assert!(!diagnostic.contains(&root.display().to_string()));
+                    assert_eq!(std::fs::read_to_string(&path)?, text);
+                }
                 std::fs::remove_file(path)?;
             }
         }

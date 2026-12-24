@@ -144,8 +144,8 @@ Mail is for agent recipients and does not prompt them immediately.
 ## Selecting a Group and Sender
 
 For commands such as `cccc send`, an explicit `--group` takes precedence over
-`CCCC_GROUP_ID`. Otherwise a Group terminal uses its own selection, initially
-its own Group. Other terminals use the default shared by the same `CCCC_HOME`.
+`CCCC_GROUP_ID`. Otherwise, from CCCC 0.4.89, a Group terminal uses its own
+selection, initially its own Group. Other terminals use the default shared by the same `CCCC_HOME`.
 
 `cccc use`, `cccc attach` and `cccc group create` select a Group in the current
 Group terminal and set the shared default. When `CCCC_GROUP_ID` specifies a

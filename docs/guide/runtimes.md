@@ -66,7 +66,7 @@ Vibe is available for members and Chet. Linux x86-64 validation used Vibe 3.1.5 
 
 ## OMP
 
-[OMP](https://omp.sh/) (`omp`) began as a fork of Pi and is a separate runtime in CCCC. Use stable OMP 19.8.14 or newer. Install it on the CCCC host, run `omp` once to sign in with `/login`, and choose a model. `cccc setup --runtime omp` prints the minimum and tested releases.
+[OMP](https://omp.sh/) (`omp`) began as a fork of Pi and is a separate runtime in CCCC, from version 0.4.89. Use stable OMP 19.8.14 or newer. Install it on the CCCC host, run `omp` once to sign in with `/login`, and choose a model. `cccc setup --runtime omp` prints the minimum and tested releases.
 
 - **TUI.** The default. CCCC starts `omp --yolo` in the member pane. CCCC skips OMP's first-run setup wizard, so sign in and choose a model beforehand.
 - **ACP.** CCCC runs `omp acp --yolo` with protocol 1. If OMP has no usable model, messages wait until you sign in or choose a model in OMP and start the member again. Chet accepts OMP in ACP mode.
@@ -78,7 +78,7 @@ CCCC adds its MCP server and these settings for each launch and does not change 
 - Your other MCP servers stay available in terminal members, where each member runs its own copy. ACP members get only CCCC's server unless you list others under `mcp.acpServers` in OMP.
 - ACP members cannot start OMP's named background services, which would keep running after the member stops.
 
-If your OMP or project configuration already defines an MCP server named `cccc`, the terminal member does not start, and the error says whether the entry is in the user or the project configuration and in which file. Remove or rename that entry.
+The terminal member does not start if the OMP configuration it uses, or the project's `.omp` folder, defines or disables an MCP server named `cccc` in `mcp.json` or `.mcp.json`, or if CCCC cannot read one of those files as JSON. A missing or blank file defines nothing. The error says whether the file is in the user or the project configuration and names it. Change only that file, or use ACP mode. Configuration for other tools, such as a `.mcp.json` in the project folder itself, does not stop the member.
 
 The two modes keep separate conversations, because OMP can lose a turn when its terminal and ACP write to the same one. Switching back returns to that mode's conversation. Using `/new` or `/resume` inside the terminal does not change the conversation CCCC restores at the next start; use **New session** in CCCC instead. After you change a member's folder, start a new session. While a member is stopped, `omp -c` in the same folder can continue its conversation; choose your own with `omp --resume` instead. If that conversation is still open in another terminal, the terminal member does not start. CCCC cannot detect one that is open over ACP. OMP subagents use the member's identity. The Voice Secretary does not offer OMP.
 

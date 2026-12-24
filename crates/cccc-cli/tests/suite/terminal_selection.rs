@@ -108,6 +108,18 @@ fn the_shell_follows_its_own_selections_but_not_other_shells() {
     cli.result("", &["use", &b]);
     assert_eq!(active(""), b);
     assert_eq!(active(&shell), a);
+    // A login script can reset CCCC_HOME to the same directory with a trailing slash.
+    for suffix in ["/", "/."] {
+        let output = cli
+            .command(&shell)
+            .env("CCCC_HOME", format!("{}{suffix}", home.root().display()))
+            .args(["group", "update", "--topic", "alias"])
+            .output()
+            .expect("update using the same directory");
+        assert!(output.status.success(), "{output:?}");
+        let updated: Value = serde_json::from_slice(&output.stdout).expect("group result");
+        assert_eq!(updated["group_id"], a);
+    }
     let shown = cli.command(&shell).arg("status").output().expect("status");
     assert!(String::from_utf8_lossy(&shown.stdout).contains(&format!("({a}) *")));
     assert_eq!(

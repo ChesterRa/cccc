@@ -203,6 +203,21 @@ pub fn add_command(runtime: ActorRuntime, executable: &Path) -> Option<Vec<Strin
     })
 }
 
+/// One of OMP's MCP configuration files. A missing or blank file defines
+/// nothing, and the text may begin with a BOM: OMP starts with each of these.
+pub fn omp_configuration(path: &Path) -> std::io::Result<serde_json::Value> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    let text = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    if text.trim_ascii().is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_json::from_slice(text).map_err(std::io::Error::other)
+}
+
 #[must_use]
 pub fn remove_command(runtime: ActorRuntime) -> Option<Vec<String>> {
     let parts: &[&str] = match runtime {

@@ -3060,18 +3060,18 @@ fn omp_native_setup_links_and_removes_only_its_own_extension() {
         "{}"
     );
     std::fs::remove_file(root.join("plugins.json")).expect("next case");
+    let home = cccc_core::HomeLayout::from_path(root.join("cccc")).expect("home");
+    let disabled = || {
+        let runtime = cccc_contracts::local_session::LocalSessionRuntime::Omp;
+        cccc_core::local_sessions::integration_disabled(&home, runtime).expect("switch")
+    };
+    assert!(omp_sessions(root, "enable").status.success());
+    assert!(!disabled());
     std::fs::write(root.join("no-link"), "").expect("failing link");
     assert!(!omp_sessions(root, "enable").status.success());
-    let state = std::fs::read_dir(root.join("cccc/state/local_sessions"))
-        .expect("integration state")
-        .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
     assert!(
-        state
-            .iter()
-            .any(|name| name.contains("omp") && name.contains("disabled")),
-        "{state:?}"
+        disabled(),
+        "a failed link turns the working integration off"
     );
     std::fs::remove_file(root.join("no-link")).expect("next case");
 
@@ -3095,13 +3095,17 @@ fn omp_native_setup_refuses_an_own_cccc_server_without_changing_it() {
         let path = root.join("agent").join(name);
         std::fs::create_dir_all(root.join("agent")).expect("agent directory");
         let own = json!({"mcpServers":{"cccc":{"command":"other"}}}).to_string();
-        std::fs::write(&path, &own).expect("own server");
-        let refused = omp_sessions(root, "enable");
-        assert!(!refused.status.success());
-        let stderr = String::from_utf8_lossy(&refused.stderr).into_owned();
-        assert!(stderr.contains(name), "{stderr}");
-        assert_eq!(std::fs::read_to_string(&path).expect("own server"), own);
-        assert!(!root.join("plugins.json").exists());
-        std::fs::remove_file(path).expect("next case");
+        for text in [&own, &format!("\u{feff}{own}"), &format!("// mine\n{own}")] {
+            std::fs::write(&path, text).expect("own server");
+            let refused = omp_sessions(root, "enable");
+            assert!(!refused.status.success());
+            let stderr = String::from_utf8_lossy(&refused.stderr).into_owned();
+            assert!(stderr.contains(name), "{stderr}");
+            assert_eq!(&std::fs::read_to_string(&path).expect("own server"), text);
+            assert!(!root.join("plugins.json").exists());
+        }
+        std::fs::write(&path, "\u{feff}{}").expect("nothing defined");
     }
+    let enabled = omp_sessions(root, "enable");
+    assert!(enabled.status.success(), "{enabled:?}");
 }

@@ -4,11 +4,30 @@ use crate::{GroupStore, HomeLayout, group::validate_group_id};
 use cccc_contracts::group_terminal::CLI_SELECTION_ENV;
 use std::ffi::OsStr;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub struct Selection {
     owner: String,
     path: PathBuf,
+}
+
+// A login script may spell the daemon's home differently (for example,
+// through a symlink). Only switching homes should restore the shared default.
+fn same_home(root: &Path, recorded: &[u8]) -> io::Result<bool> {
+    if root.as_os_str().as_encoded_bytes() == recorded {
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    let recorded = {
+        use std::os::unix::ffi::OsStrExt;
+        OsStr::from_bytes(recorded)
+    };
+    #[cfg(not(unix))]
+    let recorded = std::str::from_utf8(recorded).map_err(io::Error::other)?;
+    match same_file::is_same_file(root, recorded) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        result => result,
+    }
 }
 
 impl Selection {
@@ -26,7 +45,7 @@ impl Selection {
         let mut fields = marker.as_encoded_bytes().splitn(3, |b| *b == b':');
         let id = fields.next().ok_or_else(invalid)?;
         let generation = fields.next().ok_or_else(invalid)?;
-        if fields.next().ok_or_else(invalid)? != home.root().as_os_str().as_encoded_bytes() {
+        if !same_home(home.root(), fields.next().ok_or_else(invalid)?)? {
             return Ok(None);
         }
         let id = std::str::from_utf8(id).map_err(|_| invalid())?;
@@ -92,6 +111,7 @@ mod tests {
             assert!(Selection::parse(&home, marker(&owner, bad).as_ref()).is_err());
         }
         let tag = marker(&owner, generation);
+        other.initialize().expect("another existing home");
         assert!(
             Selection::parse(&other, tag.as_ref())
                 .expect("foreign home")
@@ -111,5 +131,21 @@ mod tests {
         assert!(slot.set("g_new").is_err());
         assert!(Selection::parse(&home, tag.as_ref()).is_err());
         assert!(!group_dir.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_the_same_home_keeps_the_selection_even_for_non_utf8_paths() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = dir.path().join(OsStr::from_bytes(b"data:\xff"));
+        let alias = dir.path().join("alias");
+        std::fs::create_dir(&data).expect("home");
+        std::os::unix::fs::symlink(&data, &alias).expect("alias");
+        assert!(same_home(&alias, data.as_os_str().as_bytes()).expect("same directory"));
+        std::fs::remove_file(&alias).expect("remove alias");
+        assert!(!same_home(&data, alias.as_os_str().as_bytes()).expect("missing directory"));
+        std::os::unix::fs::symlink(&alias, &alias).expect("loop");
+        assert!(same_home(&data, alias.as_os_str().as_bytes()).is_err());
     }
 }

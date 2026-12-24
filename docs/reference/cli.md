@@ -276,7 +276,7 @@ Commands with an optional target such as `cccc group stop` use the explicit
 `--group` first, then a nonempty `CCCC_GROUP_ID`. Otherwise they use the
 selection in this Group terminal, or the shared default in an ordinary shell.
 
-A new Group terminal initially selects its own Group. Running `cccc use`,
+From CCCC 0.4.89, a new Group terminal initially selects its own Group. Running `cccc use`,
 `cccc attach` (with or without `--group`) or `cccc group create` there changes
 its selection and the default shared by all shells using the same `CCCC_HOME`.
 With `CCCC_GROUP_ID` set to a Group, these commands update only the shared
