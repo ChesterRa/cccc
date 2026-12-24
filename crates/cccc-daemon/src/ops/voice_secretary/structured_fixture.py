@@ -136,9 +136,6 @@ if runtime == "claude":
     control_dir = Path("/tmp") / ("cc-daemon-" + str(os.getuid())) / hashlib.sha256(str(root).encode()).hexdigest()[:8]
     if "--bg" in args:
         assert "--strict-mcp-config" in args
-        if os.environ.get("SECRETARY_FIXTURE_REJECT_LAUNCH"):
-            print("Offline launch rejected", file=sys.stderr)
-            sys.exit(2)
         ready = root / "fixture-ready"
         ready.unlink(missing_ok=True)
         # The old worker unlinks its socket before removing the directory the new worker creates.
@@ -147,6 +144,10 @@ if runtime == "claude":
             if time.monotonic() >= deadline:
                 sys.exit("Previous fixture control directory still exists")
             time.sleep(0.01)
+        if os.environ.get("SECRETARY_FIXTURE_REJECT_LAUNCH"):
+            (Path(os.environ["FIXTURE_EVENTS"]) / "rejected-without-control").touch()
+            print("Offline launch rejected", file=sys.stderr)
+            sys.exit(2)
         # Native Agent View filters caller environment; each worker reads its
         # own settings file. A first worker's grant must not reach later jobs.
         worker_env = {key: value for key, value in os.environ.items() if key in ("HOME", "PATH", "CLAUDE_CONFIG_DIR", "LANG")}
@@ -210,9 +211,14 @@ if runtime == "claude":
         elif operation == "kill":
             assert request["short"] == short, "unrelated job was targeted"
             stopped = True
-            deadline = time.monotonic() + 0.6
+            # Real Claude keeps the record of a stopped job.
+            write_json(state_path, {"sessionId": session_id, "daemonShort": short, "cwd": str(cwd),
+                                   "state": "stopped"})
+            deadline = time.monotonic() + 8
         client.sendall((json.dumps(result) + "\n").encode())
         client.close()
+        if stopped and operation == "list":
+            deadline = min(deadline, time.monotonic() + 0.6)
     listener.close()
     (control_dir / "control.sock").unlink(missing_ok=True)
     control_dir.rmdir()

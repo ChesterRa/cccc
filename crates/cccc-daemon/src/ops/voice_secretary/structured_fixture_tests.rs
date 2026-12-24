@@ -304,6 +304,10 @@ async fn all_structured_adapters_run_fixed_tasks_without_analyst_authority() {
                     .is_ok_and(|t| t.phase == SecretaryTaskPhase::Failed && t.cleanup_confirmed)
             })
             .await;
+            assert!(
+                events.join("rejected-without-control").exists(),
+                "only the record of the stopped job was left"
+            );
         }
         client
             .call(&DaemonRequest {
