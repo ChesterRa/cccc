@@ -109,7 +109,7 @@ Scheduled checks follow the installed release channel. Pre-release
 installations receive notices for newer release candidates. To check for a
 stable release explicitly, use `cccc update --check --channel stable`.
 
-Turn off **Check for updates automatically** in **Settings → Update**, or
+Turn off **Check for updates automatically** in **Settings → This instance → Update**, or
 start CCCC with `CCCC_DISABLE_UPDATE_CHECK=1`. Manual checks remain available.
 Debug builds, CI and read-only exhibit mode skip scheduled checks. A release
 build you compiled yourself checks only after you turn the setting on.
@@ -306,6 +306,9 @@ Web polling do not consume messages.
 
 ### How do I access CCCC from my phone?
 
+For options 1 and 3, make sure you have an **Admin Access Token** in
+**Settings > This instance > Web Access** first. You sign in with it on the phone.
+
 **Option 1: Cloudflare Tunnel**
 ```bash
 cloudflared tunnel --url http://127.0.0.1:8848
@@ -317,9 +320,9 @@ cccc im set telegram --token-env TELEGRAM_BOT_TOKEN
 cccc im start
 ```
 
-**Option 3: Tailscale**
+**Option 3: Tailscale**, when starting CCCC
 ```bash
-CCCC_WEB_HOST=$(tailscale ip -4) cccc
+cccc --host "$(tailscale ip -4)"
 ```
 
 ### Is it safe to expose the Web UI?
@@ -373,7 +376,7 @@ cccc daemon start   # Start fresh
 ### Port 8848 is unavailable
 
 ```bash
-CCCC_WEB_PORT=9000 cccc
+cccc --port 9000
 ```
 
 On Windows, Hyper-V / WSL / WinNAT / HNS can reserve a TCP port even when no

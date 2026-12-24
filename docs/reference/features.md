@@ -579,6 +579,8 @@ cccc_automation(action=run_now, rule_id=..., expected_version=...)
 
 ### Remote Access
 
+Before either option, [set up administrator access](../guide/web-ui.md#remote-access).
+
 Recommended options:
 
 - **Cloudflare Tunnel + Cloudflare Access (Recommended)**
@@ -589,7 +591,7 @@ Recommended options:
 
 - **Tailscale (VPN)**
   - Clear security boundary (Tailnet ACL)
-  - Recommend binding to tailnet IP only: `CCCC_WEB_HOST=$TAILSCALE_IP cccc`
+  - Recommend binding to tailnet IP only: `cccc --host "$(tailscale ip -4)"`
 
 ## Multi-Runtime Support
 

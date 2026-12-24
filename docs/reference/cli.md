@@ -192,7 +192,7 @@ Notes:
 ## Membership and Reach Commands
 
 Membership is optional. Local CCCC remains usable without an account. Reach is
-a Linux/macOS preview and requires an Admin Access Token in **Settings > Web
+a Linux/macOS preview and requires an Admin Access Token in **Settings > This instance > Web
 Access** before publishing the local Web surface.
 
 ```bash
@@ -508,7 +508,7 @@ Except `cccc im logs`, these commands go through the Web of the running CCCC, so
 start `cccc` first and run them as the same user with the same `CCCC_HOME`. If
 the instance has an administrator access token, they use it.
 
-`cccc im logs` needs developer mode: in Web **Settings > Developer**, turn on
+`cccc im logs` needs developer mode: in Web **Settings > This instance > Developer**, turn on
 **Enable developer mode** and choose **Save Developer Settings**.
 
 ## Group Space Commands

@@ -167,7 +167,7 @@ The guides set variables with `export NAME="value"`. In PowerShell, use `$env:NA
 
 If a configured bridge fails to start, check `last_error` in `cccc im status` for the latest
 error. `cccc im logs` only has errors that the Telegram, Weixin and Mattermost bridges
-record, and needs developer mode: in Web **Settings > Developer**, turn on **Enable developer
+record, and needs developer mode: in Web **Settings > This instance > Developer**, turn on **Enable developer
 mode** and choose **Save Developer Settings**.
 
 When CCCC starts, it tries to restore enabled bridges. If a bridge reports a

@@ -153,7 +153,7 @@ Reordering or archiving Groups does not move an existing selection.
 
 ### Group message and terminal views
 
-Use a Group's **Add Agent → Native session** to admit user-owned CLI sessions: Codex, Claude Code, Pi and OpenCode V2 on this computer, and the same applications on a paired computer; **Settings → Session access** manages which sessions and computers may join. Their native applications retain runtime ownership; the Web shows Group access, receive availability and recovery guidance instead of a mirrored terminal. See [native session setup and lifecycle](./local-sessions).
+Use a Group's **Add Agent → Native session** to admit user-owned CLI sessions: Codex, Claude Code, Pi and OpenCode V2 on this computer, and the same applications on a paired computer; **Settings → This instance → Session access** manages which sessions and computers may join. Their native applications retain runtime ownership; the Web shows Group access, receive availability and recovery guidance instead of a mirrored terminal. See [native session setup and lifecycle](./local-sessions).
 
 On desktop, Group editing, search, context and runtime controls stay directly in the header.
 **Group connections** is available under the current Group’s settings and in each Group’s sidebar **⋮** menu, including remote Groups
@@ -999,7 +999,7 @@ dialog. A warning that Chet itself is not ready opens it too.
 running now; closing it without saving drops the draft. You can edit during a call and save after
 it ends. A Profile Chet uses lists **Chet** under its usage, and cannot be deleted until Chet no
 longer uses it.
-The realtime voice's settings are in **Settings → Voice → Realtime calls**, which the call panel's
+The realtime voice's settings are in **Settings → This instance → Voice → Realtime calls**, which the call panel's
 **Voice settings** link opens; they apply to every call, whoever it talks to. Microphone and
 supported speaker choices are shared with Voice Secretary in Voice's audio section.
 Realtime calls contain the voice service and speaking voice, alongside response detail
@@ -2167,12 +2167,17 @@ The Web UI is responsive and works well on mobile:
 
 ## Remote Access
 
-To access from outside your local network:
+To open CCCC from another device, make sure you have an **Admin Access Token** in
+**Settings > This instance > Web Access** first. By default, CCCC refuses to start on a LAN
+or Tailscale address without one.
+
+The LAN and Tailscale commands below start CCCC. If CCCC is already running, see
+[how to apply the new address](#security).
 
 ### LAN / Private Network
 
 ```bash
-CCCC_WEB_HOST=0.0.0.0 cccc
+cccc --host 0.0.0.0
 ```
 
 This keeps localhost access working while also letting other devices on the same network open `http://YOUR_LAN_IP:8848/ui/`.
@@ -2189,7 +2194,7 @@ cloudflared tunnel --url http://127.0.0.1:8848
 ### Tailscale
 
 ```bash
-CCCC_WEB_HOST=$(tailscale ip -4) cccc
+cccc --host "$(tailscale ip -4)"
 ```
 
 ### Security

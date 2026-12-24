@@ -104,7 +104,7 @@ remaining Agents. Return to **Messages** to read replies or continue the discuss
 ## Troubleshooting
 
 **The page does not load:** check `cccc daemon status` and the terminal running
-CCCC. To use another Web port, run `CCCC_WEB_PORT=9000 cccc`.
+CCCC. To use another Web port, run `cccc --port 9000`.
 
 **An Agent does not start:** read the error shown when you try to start it,
 then follow [Agent won't start?](../faq.md#agent-wont-start).
