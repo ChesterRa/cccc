@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+/// A CLI selection for one shell. It does not identify an actor or authorize a request.
+pub const CLI_SELECTION_ENV: &str = "CCCC_CLI_TERMINAL";
 pub const ATTACH_OP: &str = "group_terminal_attach";
 pub const CHET_LEASE_OP: &str = "group_terminal_chet_lease";
 pub const CHET_INSTANCE_ENV: &str = "CCCC_GROUP_TERMINAL_CHET_INSTANCE";

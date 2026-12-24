@@ -1449,7 +1449,9 @@ Notes:
 
 Attach a directory scope to the supplied group, or create a new group when
 `group_id` is omitted. By default the attached directory becomes the Group's
-active/default scope, and the attached Group becomes the active CLI Group.
+active/default scope, and the attached Group becomes the shared CLI default
+for this CCCC home. A CLI attach in a Group terminal also selects that Group
+for that terminal.
 Omitting `group_id` does not select an existing group by project path.
 
 `activate=false` requires an existing `group_id` and only adds or refreshes its
@@ -9922,6 +9924,27 @@ working directory if the active workspace changes. On Unix the default is the
 account's login shell. On Windows the daemon selects PowerShell from the
 installation environment. The launch sets the daemon's `CCCC_HOME` and filters
 out other inherited `CCCC_*` settings. It carries no actor identity.
+
+Each new shell receives `CCCC_CLI_TERMINAL` with its owning Group ID, terminal
+generation and CCCC home path. The first two colons separate the fields. The
+CLI ignores this selector when using a different home. The selector confers
+no authority and does not set the MCP binding or process attribution. The
+shell and its descendants share the CLI selection for that generation. It
+starts at the owning Group. An explicit Group argument or a nonempty
+`CCCC_GROUP_ID` takes precedence. Without a terminal selector the shared
+default still applies. `cccc active` and the mark in `cccc status` show the
+effective choice.
+
+Successful `cccc use`, `cccc attach` and `cccc group create` commands update
+the shared default. They also update the calling terminal's selection unless
+a nonempty `CCCC_GROUP_ID` overrides it. A process with its own Group, including
+a member that inherits the selector, neither reads nor writes that selection.
+`group_use` only chooses a workspace. Without a record for this generation
+under the owning Group's `state/pty/`, the terminal targets its owning Group.
+An unreadable or invalid selection must not silently target the shared default.
+Reattachment keeps the selection. Opening a replacement shell creates a new
+generation. Descendants that outlive the original shell keep their selection
+until the owning Group is deleted. Group copies exclude these selections.
 
 Disconnecting a browser detaches that client. Exiting the shell, explicitly
 closing the terminal, deleting or resetting the Group, or an ordinary daemon

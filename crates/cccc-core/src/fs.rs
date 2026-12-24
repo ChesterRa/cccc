@@ -24,6 +24,16 @@ fn atomic_write_with(path: &Path, data: &[u8], preserve_mode: bool) -> io::Resul
         .parent()
         .ok_or_else(|| io::Error::other("path has no parent"))?;
     fs::create_dir_all(parent)?;
+    replace_file(parent, path, data, preserve_mode)
+}
+
+/// Atomically replace a file without creating a missing parent directory.
+pub(crate) fn replace_file(
+    parent: &Path,
+    path: &Path,
+    data: &[u8],
+    preserve_mode: bool,
+) -> io::Result<()> {
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     temp.write_all(data)?;
     temp.as_file().sync_all()?;

@@ -143,9 +143,17 @@ Mail is for agent recipients and does not prompt them immediately.
 
 ## Selecting a Group and Sender
 
-Commands that accept `--group` resolve it in this order: the explicit option,
-the `CCCC_GROUP_ID` environment variable, then the active Group selected by
-`attach` or `cccc use`. Changing directories alone does not switch Groups.
+For commands such as `cccc send`, an explicit `--group` takes precedence over
+`CCCC_GROUP_ID`. Otherwise a Group terminal uses its own selection, initially
+its own Group. Other terminals use the default shared by the same `CCCC_HOME`.
+
+`cccc use`, `cccc attach` and `cccc group create` select a Group in the current
+Group terminal and set the shared default. When `CCCC_GROUP_ID` specifies a
+Group, only the shared default changes. A selection made elsewhere, including
+creating a Group in the Web, changes the shared default but leaves open Group
+terminals alone. Check the target with `cccc active`. Changing directories
+alone does not switch Groups.
+
 Messaging uses `--by`, then `CCCC_ACTOR_ID`, then `user`. An agent therefore
 keeps its own Group when another session changes the active Group.
 

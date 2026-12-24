@@ -120,7 +120,8 @@ cccc reply LOCAL_EVENT_ID "Received" --group LOCAL_GROUP --insight "Ready to col
 ```
 
 Inside a CCCC agent, `--group` and `--by` default to its injected Group and agent
-identity. Outside an agent, the active Group and `user` are used. Supply a stable
+identity. Outside an agent, the [current CLI selection](../reference/cli.md#cccc-use)
+and `user` are used. Supply a stable
 `--idempotency-key` (MCP: `idempotency_key`) when retrying unchanged content after
 an uncertain response; do not create a new message merely because a receipt is
 still pending.

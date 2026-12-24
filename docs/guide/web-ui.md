@@ -338,6 +338,16 @@ then select the terminal tile again and choose **Open terminal**. For the first 
 from a build with daemon-owned Group terminals, finish the work in those shells
 before restarting. See [Keeping agents across a restart](./operations.md#keeping-agents-across-a-restart).
 
+In a new Group terminal, `cccc send` and `cccc group stop` target this Group
+by default. Use `cccc active` to check. Scripts launched here share the
+[terminal's selection](../reference/cli.md#cccc-use). An explicit `--group`
+or a nonempty `CCCC_GROUP_ID` takes priority.
+Commands in `tmux` follow the shell that started the `tmux` server, which may be a different terminal. Check `cccc active` there, or pass `--group`.
+Reconnecting or keeping the shell
+across a restart preserves its selection. A shell kept from an earlier version
+still uses the old rules. Finish or save your work, then close the terminal
+and open it again to use the new rules.
+
 On a touch screen a key row adds Esc, Tab, Ctrl (applied to the next key), the arrow keys and
 Paste. Paste reads the clipboard where the browser allows it. Over plain http from another device,
 such as a LAN or Tailscale address, the page cannot read the clipboard, and you may also refuse the

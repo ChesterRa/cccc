@@ -147,8 +147,9 @@ async fn run() -> Result<web_host::LaunchExit> {
             // The daemon runs from its own runtime home, not this terminal's project.
             let path = std::path::absolute(path)?;
             print(
-                call(
+                commands::common::select_after_call(
                     &client,
+                    &home,
                     "attach",
                     json!({"path":path.to_string_lossy(),"group_id":group_id,"by":"user"}),
                 )
@@ -159,9 +160,13 @@ async fn run() -> Result<web_host::LaunchExit> {
         Some(CommandKind::Groups) => print(call(&client, "group_list", json!({})).await?),
         Some(CommandKind::Use { group_id }) => {
             select_active_group(&home, &group_id)?;
-            show_active(&client, &home).await
+            show_group(&client, &group_id).await
         }
-        Some(CommandKind::Active) => show_active(&client, &home).await,
+        Some(CommandKind::Active) => {
+            let group_id = commands::common::default_group(&home)?
+                .ok_or_else(|| anyhow::anyhow!("no active group"))?;
+            show_group(&client, &group_id).await
+        }
         Some(CommandKind::Actor(args)) => commands::actor::run(&client, &home, args).await,
         Some(CommandKind::Sessions(args)) => commands::sessions::run(&home, args.action).await,
         Some(CommandKind::Prompt(args)) => {
@@ -358,8 +363,7 @@ async fn daemon(action: DaemonAction, home: HomeLayout, client: &DaemonClient) -
     }
 }
 
-async fn show_active(client: &DaemonClient, home: &HomeLayout) -> Result<()> {
-    let group_id = active::get(home)?.ok_or_else(|| anyhow::anyhow!("no active group"))?;
+async fn show_group(client: &DaemonClient, group_id: &str) -> Result<()> {
     print(call(client, "group_show", json!({"group_id":group_id})).await?)
 }
 
@@ -367,7 +371,11 @@ fn select_active_group(home: &HomeLayout, group_id: &str) -> Result<()> {
     GroupStore::new(home.clone())?
         .load(group_id)
         .map_err(|_| anyhow::anyhow!("group not found: {group_id}"))?;
+    let selection = commands::common::terminal_selection(home)?;
     active::set(home, group_id)?;
+    if let Some(selection) = selection {
+        commands::common::record_selection(&selection, group_id)?;
+    }
     Ok(())
 }
 

@@ -269,7 +269,23 @@ cccc groups             # List groups
 
 ### `cccc use`
 
-Switch to a different working group.
+Select a Group for subsequent commands. Use `cccc active` to check the target
+or look for the asterisk in `cccc status`.
+
+Commands with an optional target such as `cccc group stop` use the explicit
+`--group` first, then a nonempty `CCCC_GROUP_ID`. Otherwise they use the
+selection in this Group terminal, or the shared default in an ordinary shell.
+
+A new Group terminal initially selects its own Group. Running `cccc use`,
+`cccc attach` (with or without `--group`) or `cccc group create` there changes
+its selection and the default shared by all shells using the same `CCCC_HOME`.
+With `CCCC_GROUP_ID` set to a Group, these commands update only the shared
+default and leave the terminal's selection alone.
+Selecting a Group elsewhere or creating one in the Web changes the shared
+default without switching other Group terminals. `cccc group use` only switches
+the workspace within the specified Group. If your selected Group is deleted
+or reset, select a Group again with `cccc use`.
+Commands in `tmux` follow the shell that started the `tmux` server, which may be a different terminal. Check `cccc active` there, or pass `--group`.
 
 ```bash
 cccc use <group_id>     # Switch to group
@@ -542,7 +558,7 @@ cccc space jobs cancel --lane work <job_id>
 ```
 
 Notes:
-- `--group` is optional; defaults to the active group.
+- Without `--group`, these commands use the [current CLI selection](#cccc-use).
 - Current provider is `notebooklm`.
 - `--payload` and `--options` must be JSON objects.
 - `cccc space query --options` only supports `source_ids` (array of source IDs).

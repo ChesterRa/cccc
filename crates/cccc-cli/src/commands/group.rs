@@ -9,8 +9,9 @@ use crate::commands::common::{call, group, print};
 pub async fn run(client: &DaemonClient, home: &HomeLayout, args: GroupArgs) -> Result<()> {
     let response = match args.action {
         GroupAction::Create { title, topic } => {
-            call(
+            super::common::select_after_call(
                 client,
+                home,
                 "group_create",
                 json!({"title":title,"topic":topic,"by":"user"}),
             )

@@ -235,6 +235,11 @@ impl Session {
                     }
                 }
                 command.env("CCCC_HOME", home.as_os_str());
+                // In this internal namespace the actor key is the owning Group ID.
+                let mut marker =
+                    std::ffi::OsString::from(format!("{}:{generation}:", spec.actor_id));
+                marker.push(home.as_os_str());
+                command.env(cccc_contracts::group_terminal::CLI_SELECTION_ENV, marker);
                 #[cfg(unix)]
                 command.env("SHELL", program);
                 Some(generation)

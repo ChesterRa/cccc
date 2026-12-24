@@ -771,6 +771,7 @@ mod tests {
                 SCOPE,
                 group,
                 r#"test "$CCCC_HOME" = "$1" && test "$PWD" = "$2" &&
+                    test "$CCCC_CLI_TERMINAL" = "$3:$1" &&
                     test -z "${CCCC_ACTOR_ID+x}${CCCC_GROUP_ID+x}${CCCC_RUNNER+x}${CCCC_TEST_ONLY+x}" || exit 42
                     printf 'fixture ready\n'
                     IFS= read -r line
@@ -788,6 +789,7 @@ mod tests {
                     .to_str()
                     .expect("UTF-8 fixture workspace")
                     .into(),
+                format!("{group}:{generation}"),
             ]);
             manager::start_inner_environment(
                 launch,

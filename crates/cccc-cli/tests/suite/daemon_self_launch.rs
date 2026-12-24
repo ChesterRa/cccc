@@ -1,4 +1,7 @@
 // Included by the crate-level integration test harness.
+#[path = "terminal_selection.rs"]
+mod terminal_selection;
+
 use fs2::FileExt;
 use std::fs::OpenOptions;
 use std::path::Path;

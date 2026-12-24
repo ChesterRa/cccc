@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::Result;
 use cccc_client::DaemonClient;
 use cccc_contracts::{ActorRole, DaemonRequest};
-use cccc_core::{GroupStore, HomeLayout, active, actors};
+use cccc_core::{GroupStore, HomeLayout, actors};
 use serde_json::Map;
 
 pub async fn run(home: &HomeLayout, product_version: &str) -> Result<()> {
@@ -26,7 +26,7 @@ async fn daemon_running(home: &HomeLayout) -> bool {
 }
 
 fn render(home: &HomeLayout, product_version: &str, daemon_running: bool) -> Result<String> {
-    let active_group_id = active::get(home)?.unwrap_or_default();
+    let active_group_id = super::common::default_group(home)?.unwrap_or_default();
     let store = GroupStore::new(home.clone())?;
     let groups = store
         .list()?

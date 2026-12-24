@@ -1585,7 +1585,9 @@ mod tests {
         fs::create_dir_all(source.join("state")).expect("state");
         fs::create_dir_all(source.join("state/memory")).expect("memory");
         fs::create_dir_all(source.join("prompts")).expect("prompts");
+        fs::create_dir_all(source.join("state/pty")).expect("terminal state");
         let excluded_paths = [
+            "state/pty/0123456789abcdef0123456789abcdef",
             "state/im_weixin_credentials.json",
             "state/im_dingtalk_sessions.json",
             "state/im_pending_keys.json",
