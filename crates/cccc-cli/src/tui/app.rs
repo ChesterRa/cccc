@@ -17,6 +17,7 @@ use super::text;
 use super::update::{UpdateCommand, UpdateProgress};
 use crate::commands::sessions::setup::SetupInspection;
 use crate::host_state::{HostIntent, HostPhase, HostState, UpdateResult, WebState};
+use cccc_contracts::FailedActor;
 use cccc_contracts::local_session::{LocalSessionRuntime, LocalSessionSource};
 use cccc_contracts::reply_question::{Answer, MAX_ANSWER_CHARS};
 use cccc_core::HomeLayout;
@@ -681,7 +682,18 @@ impl App {
             let name = text::fit(&text::one_line(&command.name), 32);
             let verb = command.action.verb();
             self.notice = Some(match outcome {
-                Outcome::Done => Notice::Info(format!("{name}: {verb} done.")),
+                Outcome::Done(left_out) if left_out.is_empty() => {
+                    Notice::Info(format!("{name}: {verb} done."))
+                }
+                Outcome::Done(left_out) => Notice::Error(format!(
+                    "{name}: {}{}",
+                    text::one_line(&FailedActor::summarize(left_out)),
+                    if left_out.len() > 1 {
+                        " Start each in the Web to see why."
+                    } else {
+                        ""
+                    }
+                )),
                 Outcome::Failed(error) => Notice::Error(format!(
                     "Could not {verb} {name}: {}",
                     text::one_line(error)

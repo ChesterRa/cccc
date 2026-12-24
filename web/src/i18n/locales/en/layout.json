@@ -359,6 +359,17 @@
   },
   "groupRun": {
     "retiredSkipped": "Not started: {{names}}. Cursor CLI has been retired; choose another runtime in each member’s settings.",
+    "notStarted": "Not started: {{name}} ({{reason}}).",
+    "notStartedUnknown": "Not started: {{name}}.",
+    "notStartedHint": " Start it on its own to see the full error.",
+    "notStartedHintEach": " Start each on its own to see the full error.",
+    "notStartedReason": {
+      "command_not_found": "its command was not found",
+      "process_not_started": "its command could not be started",
+      "cccc_setup_failed": "its CLI refused the CCCC setup; it may not be signed in",
+      "profile_missing": "its profile is missing",
+      "project_missing": "its project folder is missing"
+    },
     "control": "Run controls · {{group}} · {{state}}",
     "start": "Start Group",
     "resume": "Resume running",

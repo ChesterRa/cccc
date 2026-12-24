@@ -783,10 +783,10 @@ fn only_a_single_readable_deepseek_holding_asks_the_manual_start_gate() {
         "member_manual_start_required"
     );
     let mut unreadable = deepseek_holding(&group);
-    unreadable.observation_error = Some(super::super::protocol::Failure {
-        code: "unreadable".into(),
-        message: "observation failed".into(),
-    });
+    unreadable.observation_error = Some(super::super::protocol::Failure::new(
+        "unreadable",
+        "observation failed",
+    ));
     assert_eq!(code(unreadable), "member_state_unconfirmed");
     let mut managed = deepseek_holding(&group);
     managed.owner = Some(RegisteredOwner {

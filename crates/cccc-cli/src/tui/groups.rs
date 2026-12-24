@@ -464,7 +464,8 @@ pub(super) struct GroupCommand {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
-    Done,
+    /// Done, with the members a start left out.
+    Done(Vec<cccc_contracts::FailedActor>),
     Failed(String),
     /// The request reached the daemon but no answer came back, so it may or
     /// may not have taken effect.
@@ -519,7 +520,9 @@ async fn run(client: &DaemonClient, command: &GroupCommand) -> Outcome {
         args,
     };
     match client.call(&request).await {
-        Ok(response) if response.ok => Outcome::Done,
+        Ok(response) if response.ok => {
+            Outcome::Done(cccc_contracts::FailedActor::left_out(&response.result))
+        }
         Ok(response) => Outcome::Failed(daemon::error_text(response.error)),
         Err(ClientError::OutcomeUnknown { message, .. }) => Outcome::Unknown(message),
         Err(error) => Outcome::Failed(format!("daemon unavailable ({error})")),

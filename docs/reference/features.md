@@ -18,10 +18,10 @@ Detailed feature documentation for CCCC.
 ```bash
 # CLI
 cccc send "Hello"                 # No --to: default recipient policy applies (default foreman)
-cccc send "Hello" --to @foreman
+cccc send "Hello" --to "@foreman"
 cccc send "Background context" --to peer-a --mode mail
 cccc send "Please answer" --to peer-a --mode request-reply
-cccc send "Announcement" --to @all # Explicit broadcast
+cccc send "Announcement" --to "@all" # Explicit broadcast
 cccc tracked-send "Delegated work" --to assistant --title "Task title" --outcome "Done criterion"
 cccc reply <event_id> "Reply text"
 

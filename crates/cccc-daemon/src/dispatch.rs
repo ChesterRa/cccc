@@ -371,6 +371,8 @@ pub struct OpError {
     pub code: String,
     pub message: String,
     pub details: Map<String, Value>,
+    /// Set only where the failure proves that the member never started.
+    pub(crate) not_started: Option<cccc_contracts::NotStarted>,
 }
 
 impl OpError {
@@ -379,7 +381,15 @@ impl OpError {
             code: code.into(),
             message: message.into(),
             details: Map::new(),
+            not_started: None,
         }
+    }
+    pub(crate) fn never_started(
+        mut self,
+        reason: impl Into<Option<cccc_contracts::NotStarted>>,
+    ) -> Self {
+        self.not_started = reason.into();
+        self
     }
     pub fn io(error: io::Error) -> Self {
         Self::new("io_error", error.to_string())

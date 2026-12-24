@@ -1347,10 +1347,7 @@ mod control_tests {
 
         let error = with_owner(
             &address,
-            failure(Failure {
-                code: "fixture_refusal".into(),
-                message: "typed refusal".into(),
-            }),
+            failure(Failure::new("fixture_refusal", "typed refusal")),
         );
         assert_eq!(
             error

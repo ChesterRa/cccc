@@ -305,7 +305,8 @@ pub(crate) fn managed_launch_config(
                 cccc_runtime::resolve_launch_executable(actor.runtime, beside.to_str()?, env, cwd)
             })
             .ok_or_else(|| {
-                io::Error::new(
+                super::super::not_started::error(
+                    cccc_contracts::NotStarted::Command,
                     io::ErrorKind::NotFound,
                     format!(
                         "Could not find {program} when starting this agent. If it isn't installed, \

@@ -16,6 +16,7 @@ pub mod local_session;
 pub mod message;
 pub mod message_args;
 pub mod message_pins;
+pub mod not_started;
 pub mod reply_question;
 pub mod session_node;
 pub mod voice_notifications;
@@ -34,6 +35,7 @@ pub use deepseek::{
 pub use event::Event;
 pub use ipc::{DaemonAddress, DaemonError, DaemonRequest, DaemonResponse, Transport};
 pub use message::{Attachment, ChatMessageData, ChatStreamData, MessageMode, Reference};
+pub use not_started::{FailedActor, NotStarted};
 
 pub const RUST_DAEMON_COMPATIBILITY: &str = "cccc-rust-daemon-v2";
 

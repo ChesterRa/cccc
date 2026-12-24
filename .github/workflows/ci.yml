@@ -198,6 +198,13 @@ jobs:
           cargo nextest run -p cccc-pair-runtime -p cccc-pair-daemon --lib --locked --profile ci
           -E "test(/^session_owner::/) | test(/^process_tree::launch_ledger::/)"
 
+      - name: Verify Windows launches the system refuses
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 5
+        run: >-
+          cargo nextest run -p cccc-pair-runtime --lib --locked --profile ci --no-tests=fail
+          -E "test(/^manager::refused_launch_tests::/)"
+
       - name: Verify Windows update capabilities, running image and installer phases
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10

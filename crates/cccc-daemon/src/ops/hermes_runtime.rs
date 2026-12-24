@@ -443,6 +443,7 @@ fn cli_missing() -> OpError {
         "hermes_cli_missing",
         "Hermes CLI is not installed or not in PATH",
     )
+    .never_started(Some(cccc_contracts::NotStarted::Command))
 }
 
 fn status(home: &HomeLayout) -> OpResult {

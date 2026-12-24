@@ -4922,6 +4922,7 @@ Result:
 ```ts
 { group: Record<string, unknown>; running: true; runtimes: Array<Record<string, unknown>>;
   skipped_retired_actor_ids?: string[];
+  failed_actors?: Array<{ actor_id: string; reason: string }>;
   runtime_sessions_replaced?: Array<{ actor_id: string; at: string; reasons: string[]; message: string }> }
 ```
 
@@ -4932,6 +4933,35 @@ runtime operations; it is not an exhaustive list of the Group's actors. The
 configured Runtime or retained session uses a retired Runtime. Skipping them
 allows the other eligible members to start, and does not change the saved
 members' configuration or `enabled` state. The field is absent when empty.
+
+`failed_actors` lists members left out because their own process certainly never
+came up. The others start as usual, and a member left out keeps its `enabled`
+state and waiting messages. It is absent when empty. `reason` is one of:
+
+- `command_not_found`: the member's program, or one it needs before it can
+  start, is not installed or not where the launch looks.
+- `process_not_started`: the program is there, but the operating system created
+  no process for it.
+- `cccc_setup_failed`: its CLI ran and refused the CCCC MCP entry, for example
+  because it is not signed in.
+- `profile_missing`: its linked Profile no longer exists.
+- `project_missing`: its own project directory, not the Group's, is missing.
+
+The list is open: show a member whose reason you do not know as one that did not
+start. The member's full error is not included, because it can hold a command
+line, paths or another program's output; `actor_start` for that member returns
+it. When `failed_actors` is present, the `group.start` event's data has the same
+field.
+
+Any other failure, including one after which a process may exist, fails the
+whole call. It then stops the members this call had started and leaves those
+already running; `rollback_failed` says that a stop did not succeed. When some
+member failed for a reason above and nobody started or was running, the call
+fails with `actors_not_started`: its message names each of those members and its
+reason, and `details.failed_actors` has the same list. A Group with nobody to
+start, for example with every member disabled or on a retired Runtime, still
+starts successfully.
+
 `runtime_sessions_replaced` lists each Actor whose start during this call
 replaced a saved conversation, with the same fields and rule as
 `runtime_session_replaced` on `actor_start`; it is absent when there is none.

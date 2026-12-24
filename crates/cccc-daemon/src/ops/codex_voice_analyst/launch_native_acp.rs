@@ -180,9 +180,14 @@ impl AnalystSession {
         } else {
             None
         };
-        let (process, stdin, stdout) =
-            process::spawn_piped_quiet(&launch_command, &binding.root, &env).map_err(|error| {
-                if runtime == ActorRuntime::Vibe && error.kind() == io::ErrorKind::NotFound {
+        let (process, stdin, stdout) = process::spawn_member(
+            &launch_command,
+            &binding.root,
+            &env,
+            runtime,
+            |error| {
+                let missing = error.kind() == io::ErrorKind::NotFound;
+                if runtime == ActorRuntime::Vibe && missing {
                     io::Error::new(
                         error.kind(),
                         format!(
@@ -190,7 +195,7 @@ impl AnalystSession {
                             cccc_runtime::VIBE_ACP_VERSION
                         ),
                     )
-                } else if runtime == ActorRuntime::Qoder && error.kind() == io::ErrorKind::NotFound {
+                } else if runtime == ActorRuntime::Qoder && missing {
                     io::Error::new(
                         error.kind(),
                         format!(
@@ -201,7 +206,8 @@ impl AnalystSession {
                 } else {
                     error
                 }
-            })?;
+            },
+        )?;
         let protocol = AcpClient::new_with_private_values(
             stdin,
             stdout,

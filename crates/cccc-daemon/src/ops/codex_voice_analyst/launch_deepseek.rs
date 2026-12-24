@@ -16,8 +16,13 @@ impl AnalystSession {
     ) -> io::Result<Self> {
         // The official launcher can fetch the model catalog during initialize.
         let timeout = Duration::from_secs(if policy.pinned { 30 } else { 5 });
-        let (process, stdin, stdout) =
-            process::spawn_piped_quiet(&launch.command, &launch.cwd, &env)?;
+        let (process, stdin, stdout) = process::spawn_member(
+            &launch.command,
+            &launch.cwd,
+            &env,
+            ActorRuntime::Deepseek,
+            |e| e,
+        )?;
         let process = Arc::new(process);
         let protocol = AcpClient::deepseek(stdin, stdout, generation.clone(), policy, private)
             .map_err(|error| PendingManagedStartup::stop_after_failure(&process, error))?;

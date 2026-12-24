@@ -1,3 +1,4 @@
+use crate::ops::not_started;
 use cccc_contracts::ActorRuntime;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -8,6 +9,8 @@ use std::time::Duration;
 #[derive(Debug)]
 pub(super) struct Output {
     pub code: i32,
+    /// The program ended by itself, with `code`; a signal death has none.
+    pub exited: bool,
     pub stdout: String,
     pub stderr: String,
 }
@@ -26,14 +29,28 @@ pub(super) fn run(
     let search_path = cccc_runtime::launch_env_value(env, "PATH")
         .map(OsStr::new)
         .or(inherited_path.as_deref());
-    let program = cccc_core::runtime_mcp::find_program_in(program, search_path, cwd)
-        .or_else(|| {
-            super::super::codex_mcp::resolve_beside_cccc(ActorRuntime::Custom, program, cccc)
-        })
-        .unwrap_or_else(|| PathBuf::from(program));
-    let mut process = cccc_runtime::background_command(program);
+    let found = cccc_core::runtime_mcp::find_program_in(program, search_path, cwd).or_else(|| {
+        super::super::codex_mcp::resolve_beside_cccc(ActorRuntime::Custom, program, cccc)
+    });
+    let missing = found.is_none();
+    let mut process =
+        cccc_runtime::background_command(found.unwrap_or_else(|| PathBuf::from(program)));
     process.args(args).current_dir(cwd).envs(env);
-    let output = cccc_runtime::capture_command_blocking(&mut process, None, timeout, 2_000_000)?;
+    let output = cccc_runtime::capture_command_blocking_with_start_evidence(
+        &mut process,
+        None,
+        timeout,
+        2_000_000,
+    )
+    .map_err(|error| {
+        // The member runs the same CLI later. One that exists but did not
+        // start says too little about why to leave only this member out.
+        if missing {
+            not_started::first_process(error, false, |error| error)
+        } else {
+            error.into_io_error()
+        }
+    })?;
     if output.stdout_truncated || output.stderr_truncated {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -42,6 +59,7 @@ pub(super) fn run(
     }
     Ok(Output {
         code: output.status.code().unwrap_or(-1),
+        exited: output.status.code().is_some(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })

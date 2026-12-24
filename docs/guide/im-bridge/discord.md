@@ -271,17 +271,12 @@ Use a `socks5://` URL instead when connecting through a SOCKS5 proxy. Restart th
 
 ### Bot is offline
 
-1. Check the bridge is running:
+1. Check the bridge is running. If a configured bridge fails to start, check `last_error` for the latest error:
    ```bash
    cccc im status
    ```
 
-2. Verify the token:
-   ```bash
-   cccc im logs -f
-   ```
-
-3. Regenerate token if needed
+2. If it could not verify the credentials, check the token, and regenerate it if needed
 
 ### Rate limiting
 

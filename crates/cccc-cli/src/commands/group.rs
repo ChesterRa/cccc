@@ -106,6 +106,10 @@ pub async fn run(client: &DaemonClient, home: &HomeLayout, args: GroupArgs) -> R
         }
     };
     crate::commands::actor::note_session_replaced(&response);
+    let left_out = cccc_contracts::FailedActor::left_out(&response.result);
+    if response.ok && !left_out.is_empty() {
+        eprintln!("Note: {}", cccc_contracts::FailedActor::describe(&left_out));
+    }
     print(response)
 }
 

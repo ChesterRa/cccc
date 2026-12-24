@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import i18n from "../i18n";
 import { useUIStore } from "../stores";
+import { errorReadingMs } from "../stores/useUIStore";
 import { noticeGroupStart, noticeRuntimeSessionReplaced } from "./runtimeSessionReplacedNotice";
 
 const uiBefore = useUIStore.getState();
@@ -87,4 +88,39 @@ it("reports members skipped on a retired runtime in the same notice as replaced 
 
   noticeGroupStart(nameOf, { skipped_retired_actor_ids: [] });
   expect(notice).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [
+    "zh",
+    "未启动：小C，没找到它的命令。单独启动这位，可以看到完整原因。",
+    "未启动：小C，没找到它的命令。\n未启动：d，它用的配置（Profile）不见了。逐位单独启动，可以看到完整原因。",
+  ],
+  [
+    "en",
+    "Not started: 小C (its command was not found). Start it on its own to see the full error.",
+    "Not started: 小C (its command was not found).\nNot started: d (its profile is missing). Start each on its own to see the full error.",
+  ],
+])("names the members a Group start left out and why, in %s", async (language, one, two) => {
+  const notice = vi.fn();
+  useUIStore.setState({ showNotice: notice });
+  await i18n.changeLanguage(language);
+  const nameOf = (actorId: string) => (actorId === "c" ? "小C" : actorId);
+  const missing = { actor_id: "c", reason: "command_not_found" };
+
+  noticeGroupStart(nameOf, { failed_actors: [missing] });
+  expect(notice).toHaveBeenLastCalledWith({ message: one, durationMs: errorReadingMs(one) });
+  noticeGroupStart(nameOf, {
+    failed_actors: [missing, { actor_id: "d", reason: "profile_missing" }, null, { reason: "x" }],
+  });
+  expect(notice.mock.calls[1][0].message).toBe(two);
+  noticeGroupStart(nameOf, { failed_actors: [missing] }, "Other");
+  expect(notice).toHaveBeenLastCalledWith({
+    message: `Other: ${one}`,
+    durationMs: errorReadingMs(`Other: ${one}`),
+  });
+  // The daemon's list is open: a later reason still names the member.
+  noticeGroupStart(nameOf, { failed_actors: [{ actor_id: "c", reason: "a_later_reason" }] });
+  expect(notice.mock.calls[3][0].message).toContain("小C");
+  expect(notice.mock.calls[3][0].message).not.toContain("a_later_reason");
 });

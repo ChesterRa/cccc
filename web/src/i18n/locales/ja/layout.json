@@ -359,6 +359,17 @@
   },
   "groupRun": {
     "retiredSkipped": "起動しませんでした：{{names}}。Cursor CLI は廃止されました。各メンバーの設定で別のランタイムを選んでください。",
+    "notStarted": "起動しませんでした：{{name}}。{{reason}}。",
+    "notStartedUnknown": "起動しませんでした：{{name}}。",
+    "notStartedHint": "単独で起動すると、詳しいエラーを確認できます。",
+    "notStartedHintEach": "それぞれ単独で起動すると、詳しいエラーを確認できます。",
+    "notStartedReason": {
+      "command_not_found": "コマンドが見つかりません",
+      "process_not_started": "コマンドを起動できませんでした",
+      "cccc_setup_failed": "CLI が CCCC の設定を受け付けませんでした。サインインしていない可能性があります",
+      "profile_missing": "使用するプロファイルが見つかりません",
+      "project_missing": "プロジェクトのフォルダーが見つかりません"
+    },
     "control": "実行操作 · {{group}} · {{state}}",
     "start": "グループを起動",
     "resume": "実行を再開",

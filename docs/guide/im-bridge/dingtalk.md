@@ -218,13 +218,9 @@ Attach files to your message. DingTalk files are downloaded and stored in CCCC's
 ### Robot not responding
 
 1. Check if the robot is added to the chat
-2. Verify the bridge is running:
+2. Verify the bridge is running. If a configured bridge fails to start, check `last_error` for the latest error:
    ```bash
    cccc im status
-   ```
-3. Check logs:
-   ```bash
-   cccc im logs -f
    ```
 
 ### Connection drops

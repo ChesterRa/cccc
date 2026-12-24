@@ -158,10 +158,17 @@ cccc im set <platform> --token-env <ENV_VAR>
 # Control
 cccc im start        # Start IM bridge
 cccc im stop         # Stop IM bridge
-cccc im status       # Check bridge status
-cccc im logs         # View logs
+cccc im status       # Check bridge status and its latest error
+cccc im logs         # View logs (Telegram, Weixin and Mattermost)
 cccc im logs -f      # Follow logs
 ```
+
+The guides set variables with `export NAME="value"`. In PowerShell, use `$env:NAME = "value"`.
+
+If a configured bridge fails to start, check `last_error` in `cccc im status` for the latest
+error. `cccc im logs` only has errors that the Telegram, Weixin and Mattermost bridges
+record, and needs developer mode: in Web **Settings > Developer**, turn on **Enable developer
+mode** and choose **Save Developer Settings**.
 
 When CCCC starts, it tries to restore enabled bridges. If a bridge reports a
 startup failure, for example because the computer's network is not up yet, CCCC

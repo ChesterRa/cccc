@@ -228,10 +228,7 @@ impl GroupTerminals {
             self.ready_for_input(target)?;
         }
         crate::ops::group_terminal::attach_local(&target.group_id, &target.generation, request)
-            .map_err(|error| Failure {
-                code: error.code,
-                message: error.message,
-            })
+            .map_err(|error| Failure::new(&error.code, error.message))
     }
 
     pub(super) fn observe(
@@ -539,10 +536,7 @@ fn runtime_failure(error: RuntimeError) -> Failure {
         return Failure::new("not_invited", error.to_string());
     }
     let error = crate::ops::group_terminal::runtime_error(error);
-    Failure {
-        code: error.code,
-        message: error.message,
-    }
+    Failure::new(&error.code, error.message)
 }
 
 #[cfg(all(test, target_os = "linux"))]

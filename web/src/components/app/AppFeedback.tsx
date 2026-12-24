@@ -108,7 +108,9 @@ export function AppNoticeFeedback({
       className="pointer-events-auto flex w-full max-w-xl items-center gap-3 px-4 py-3 text-sm text-[var(--color-text-primary)] glass-modal"
       role="status"
     >
-      <span className="min-w-0 flex-1 break-words">{notice.message}</span>
+      <span className="max-h-[50dvh] min-w-0 flex-1 overflow-y-auto whitespace-pre-line break-words">
+        {notice.message}
+      </span>
       {notice.onAction && notice.actionLabel ? (
         <button
           type="button"

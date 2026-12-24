@@ -108,7 +108,6 @@ If the WeCom config is already saved for the group:
 ```bash
 cccc im start
 cccc im status
-cccc im logs -f
 ```
 
 ## Step 4: Authorize the Chat
@@ -129,10 +128,10 @@ After authorization, the chat can send and receive messages normally.
 
 1. Send a plain text message to the robot in a direct chat
 2. In a group, mention the robot for both messages and commands. Try `@RobotA hello` and `@RobotA /status`. WeCom may not forward a command without a mention.
-3. Confirm the bridge log shows inbound activity:
+3. Confirm the message reached the Group, in Web chat or with:
 
 ```bash
-cccc im logs -f
+cccc tail -n 5
 ```
 
 If the bridge is connected but nothing arrives from a group, check that you mentioned the robot in WeCom and authorized that group in CCCC.

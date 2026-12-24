@@ -61,7 +61,8 @@ pub use command::{
     detect_runtimes, inherit_acp_login_environment, qoder_executable, unicode_environment,
 };
 pub use command_output::{
-    CapturedOutput, capture_command, capture_command_blocking, capture_command_holding,
+    CapturedOutput, capture_command, capture_command_blocking,
+    capture_command_blocking_with_start_evidence, capture_command_holding,
     capture_command_with_start_evidence,
 };
 pub use command_session::CommandSession;
@@ -90,7 +91,7 @@ pub use path_form::compatible_path;
 #[cfg(all(target_os = "macos", debug_assertions))]
 pub use process_tree::run_process_watchdog_test_child;
 pub use process_tree::{
-    CommandError, OwnedProcessTree, ProcessStartUnconfirmed, background_command,
+    CommandError, OwnedProcessTree, ProcessNotStarted, ProcessStartUnconfirmed, background_command,
     background_tokio_command, force_terminate_owned, owned_process_recovery_pending,
     run_process_watchdog_from_args,
 };

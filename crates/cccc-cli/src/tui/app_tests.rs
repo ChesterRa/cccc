@@ -841,7 +841,7 @@ mod groups {
         let nonce = app.want().nonce;
         app.set_action(ActionProgress {
             running: None,
-            last: Some((command.clone(), Outcome::Done)),
+            last: Some((command.clone(), Outcome::Done(Vec::new()))),
         });
         assert_eq!(app.notice, Some(Notice::Info("alpha: stop done.".into())));
         assert_eq!(app.busy_action(), None);
@@ -850,6 +850,49 @@ mod groups {
             app.handle(control('c', KeyEventKind::Press)),
             Some(Effect::Host(crate::host_state::HostIntent::Interrupt))
         );
+    }
+
+    #[test]
+    fn a_start_names_every_member_it_left_out_within_a_narrow_line() {
+        use cccc_contracts::{FailedActor, NotStarted};
+        let left_out = |id: &str| FailedActor {
+            actor_id: id.into(),
+            reason: Some(NotStarted::Command),
+        };
+        let mut app = app();
+        with_groups(
+            &mut app,
+            vec![group("g_a", "alpha", GroupStatus::Offline, "active")],
+        );
+        open(&mut app);
+        for (members, expected) in [
+            (
+                vec![left_out("c")],
+                "alpha: c did not start: its command was not found.",
+            ),
+            (
+                vec![left_out("c"), left_out("k")],
+                "alpha: 2 members did not start: c, k. Start each in the Web to see why.",
+            ),
+        ] {
+            let members_shown = members.len();
+            app.groups_view.choice = GroupChoice::Start;
+            app.handle(press(KeyCode::Enter));
+            app.handle(press(KeyCode::Down));
+            let Some(Effect::Group(command)) = app.handle(press(KeyCode::Enter)) else {
+                panic!("a start");
+            };
+            assert_eq!(command.action.verb(), "start");
+            app.set_action(ActionProgress {
+                running: None,
+                last: Some((command, Outcome::Done(members))),
+            });
+            assert_eq!(app.notice, Some(Notice::Error(expected.into())));
+            // What a 60-column terminal shows still names everyone.
+            let shown = crate::tui::text::fit(expected, 58);
+            assert!(shown.contains("not start: c") || shown.contains("c did not start"));
+            assert!(members_shown == 1 || shown.contains("c, k"), "{shown}");
+        }
     }
 
     #[test]

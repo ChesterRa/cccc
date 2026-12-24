@@ -2,7 +2,7 @@
 
 CCCC uses Python for packaging, repository checks, and test fixtures. The product
 implementation is native. Pull requests cover source correctness. Slower native
-distribution checks run nightly and again on the exact release artifacts.
+checks run on pushes to main and on a schedule. Release artifacts get their own installation checks.
 
 ## Local Commands
 
@@ -137,11 +137,31 @@ Python daemon job, engine matrix, or cross-engine interoperability job.
 | --- | --- |
 | `web-bundle` | Build the exact frontend embedded by native artifacts |
 | `rust-dist` | Release-build the Rust workspace and run Unix installation/replacement smoke |
-| `windows-installer` | Build the native Windows CLI and verify installer ownership and PATH handling |
+| `windows-installer` | Check installer ownership, PATH, terminal keys and updates on Windows Server 2022 and 2025 |
+| `browser-surface` | Exercise the browser and Web Model routes in Chrome |
+| `update-command` | Exercise `cccc update` on Linux, macOS and Windows |
 
 `rust-dist` runs `scripts/tests/smoke_rust_replacement.sh` against the built
 executable in a fresh `CCCC_HOME`. It verifies daemon lifecycle, a scoped Web
 Model actor, MCP initialization, a real `cccc_code_exec` cell, and clean stop.
+
+## Publishing a tag
+
+After CI passes on main, you can tag that commit while Nightly finishes.
+If a check has already failed, investigate it first. A pushed tag is public
+immediately. The **Release CCCC** workflow builds and verifies the candidate,
+then waits up to 40 minutes for CI and Nightly before uploading anything to
+PyPI, TestPyPI or GitHub Releases. It checks the latest push or manual run of
+each workflow on main for the exact tagged commit, including every required
+matrix job. Scheduled runs and pull requests do not qualify.
+
+Open **Actions → Release CCCC → main-checks** to find the runs. If a run is missing
+(for example, Nightly skips documentation-only pushes), run that workflow manually
+on main while it still points at the tagged commit. For a transient failure,
+re-run the affected workflow on the same commit. Once both checks pass, choose
+**Re-run failed jobs** on the blocked **Release CCCC** run. Retrying the publish
+job checks current results again without waiting. If a fix needs a different
+commit, use a new version and tag.
 
 Release verification repeats installation and same-version replacement against
 the exact Linux, Apple Silicon macOS, and Windows artifacts. Linux artifacts

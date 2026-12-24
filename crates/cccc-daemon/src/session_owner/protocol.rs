@@ -49,6 +49,14 @@ pub(super) enum OperationState {
 pub(super) struct Failure {
     pub code: String,
     pub message: String,
+    /// Evidence that a launch never started the member. Owners from before it
+    /// existed omit it, and their launch failures stay unproven.
+    #[serde(
+        default,
+        deserialize_with = "cccc_contracts::not_started::known",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub not_started: Option<cccc_contracts::NotStarted>,
 }
 
 impl std::fmt::Display for Failure {
@@ -63,7 +71,13 @@ impl Failure {
         Self {
             code: code.into(),
             message: message.into(),
+            not_started: None,
         }
+    }
+
+    pub(super) fn never_started(mut self, reason: Option<cccc_contracts::NotStarted>) -> Self {
+        self.not_started = reason;
+        self
     }
 }
 

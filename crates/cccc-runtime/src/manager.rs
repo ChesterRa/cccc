@@ -507,6 +507,10 @@ fn commit_reaped(candidates: Vec<ReapCandidate>) -> Result<Vec<SessionStatus>, R
 #[path = "manager_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "manager/refused_launch_tests.rs"]
+mod refused_launch_tests;
+
 #[cfg(all(test, unix))]
 #[path = "manager/startup_tests.rs"]
 mod startup_tests;

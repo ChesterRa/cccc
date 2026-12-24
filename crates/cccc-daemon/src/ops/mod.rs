@@ -36,6 +36,8 @@ pub(crate) mod connect_outbound;
 mod connect_peer;
 mod context;
 mod direct;
+#[cfg(all(test, unix))]
+mod group_start_tests;
 pub(crate) use connect::ConnectService;
 mod context_projection;
 pub(crate) mod deepseek_runtime;
@@ -74,6 +76,7 @@ mod message_idempotency;
 mod message_metadata;
 mod message_pins;
 mod messaging;
+pub(crate) mod not_started;
 pub(crate) use messaging::reply_crosses_groups;
 mod messaging_inbox;
 mod messaging_query;

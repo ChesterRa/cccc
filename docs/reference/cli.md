@@ -284,7 +284,7 @@ cccc group create --title "my-group"         # Create a group and make it curren
 cccc group show <group_id>                   # Show group metadata
 cccc group update --group <id> --title "..." # Update title/topic
 cccc group use <group_id> .                  # Set active scope
-cccc group start --group <id>                # Start the Group's agents
+cccc group start --group <id>                # Start the Group's agents; names any it had to leave out
 cccc group stop --group <id>                 # Stop the Group's agents
 cccc group set-state idle --group <id>       # Set state: active/idle/paused/stopped
 cccc group detach-scope <scope_key> --group <id>
@@ -357,13 +357,17 @@ Send a message.
 
 ```bash
 cccc send "Hello"                  # No --to: default recipient policy applies (default: foreman)
-cccc send "Hello" --to @foreman    # Send to foreman
+cccc send "Hello" --to "@foreman"  # Send to foreman
 cccc send "Hello" --to peer-1      # Send to a specific agent
-cccc send "Announcement" --to @all # Explicit broadcast
+cccc send "Announcement" --to "@all"  # Explicit broadcast
 cccc send "Please answer" --to peer-1 --mode request-reply
 cccc send "For later" --to peer-1 --mode mail
 cccc send "Review this scope" --path src/api
 ```
+
+Keep the quotes around names that start with `@`. PowerShell treats an unquoted
+`@foreman` as a reference to a variable and can pass a different recipient or
+none at all.
 
 `--mode` accepts `send`, `request-reply`, or `mail` and defaults to `send`.
 `request-reply` requires concrete recipients; `mail` remains in Inbox without an
@@ -493,9 +497,12 @@ cccc im set dingtalk --app-key-env DINGTALK_APP_KEY --app-secret-env DINGTALK_AP
 cccc im start                      # Start IM bridge
 cccc im stop                       # Stop IM bridge
 cccc im status                     # Check IM bridge status
-cccc im logs                       # View IM bridge logs
+cccc im logs                       # View IM bridge logs (Telegram, Weixin and Mattermost)
 cccc im logs -f                    # Follow IM bridge logs
 ```
+
+If a configured bridge fails to start, check `last_error` in `cccc im status` for the latest
+error.
 
 Except `cccc im logs`, these commands go through the Web of the running CCCC, so
 start `cccc` first and run them as the same user with the same `CCCC_HOME`. If

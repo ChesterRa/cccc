@@ -115,7 +115,7 @@ The CLI provides the same discovery and message routes:
 cccc connect --group LOCAL_GROUP
 cccc connect --group LOCAL_GROUP --instance REMOTE_INSTANCE --target-group REMOTE_GROUP
 cccc send "Hello" --group LOCAL_GROUP --dst-instance REMOTE_INSTANCE \
-  --dst-group REMOTE_GROUP --to @foreman --insight "Confirming the connection"
+  --dst-group REMOTE_GROUP --to "@foreman" --insight "Confirming the connection"
 cccc reply LOCAL_EVENT_ID "Received" --group LOCAL_GROUP --insight "Ready to collaborate"
 ```
 

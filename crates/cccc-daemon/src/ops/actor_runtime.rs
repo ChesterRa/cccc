@@ -1,11 +1,14 @@
 use crate::session_owner::runtime as cccc_runtime;
-use cccc_contracts::{Actor, ActorRuntime, RetiredRuntime, RunnerKind, RuntimeMode};
+use cccc_contracts::{
+    Actor, ActorRuntime, FailedActor, NotStarted, RetiredRuntime, RunnerKind, RuntimeMode,
+};
 use cccc_core::{GroupDoc, GroupStore, HomeLayout};
 use cccc_runtime::{LaunchSpec, SessionStatus};
 use std::path::{Path, PathBuf};
 
 use crate::dispatch::OpError;
 use crate::ops::actor_profile_runtime;
+use crate::ops::not_started;
 
 mod attributed_reap;
 mod confirmation;
@@ -459,7 +462,8 @@ fn launch_error(error: std::io::Error) -> OpError {
         return OpError::new(CLAUDE_RESUME_FAILED, error.to_string());
     }
     let Some(workspace) = super::codex_voice_analyst::untrusted_claude_workspace(&error) else {
-        return OpError::io(error);
+        let reason = not_started::from_io(&error);
+        return OpError::io(error).never_started(reason);
     };
     let mut op_error = OpError::new(CLAUDE_WORKSPACE_UNTRUSTED, error.to_string());
     op_error
@@ -528,7 +532,14 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
             cccc,
             program,
         )
-        .map_err(|error| OpError::new("runtime_mcp_setup_failed", error.to_string()))?;
+        .map_err(|error| {
+            // Its first step runs the member's own program, before the terminal.
+            let missing = error.kind() == std::io::ErrorKind::NotFound
+                && cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, &cwd)
+                    .is_none();
+            OpError::new("runtime_mcp_setup_failed", error.to_string())
+                .never_started(missing.then_some(NotStarted::Command))
+        })?;
         if !super::runtime_session::grok_terminal_selects_session(&saved_command)
             && !saved_command.iter().any(|arg| arg == "--")
         {
@@ -570,6 +581,14 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
     // Read before the launch: a change made while the runtime starts is then
     // reported instead of being taken as what it loaded.
     let instructions = super::instruction_files::Snapshot::read(&cwd);
+    // Only words the reason of a launch the system refuses; it blocks nothing.
+    let found = command.first().is_some_and(|program| {
+        cccc_runtime::resolve_launch_executable(actor.runtime, program, &env, &cwd).is_some()
+    });
+    let refused = |reason: Option<NotStarted>| match reason {
+        Some(NotStarted::Process) if !found => Some(NotStarted::Command),
+        reason => reason,
+    };
     let spec = LaunchSpec {
         group_id: group.group_id.clone(),
         actor_id: actor.id.clone(),
@@ -585,10 +604,17 @@ fn start(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> Result<SessionSt
         submit: actor.submit,
     };
     let status = if crate::session_owner::enabled(home) {
-        crate::session_owner::launch_pty(home, group, &actor, spec, history, launch)
-            .map_err(OpError::io)?
+        crate::session_owner::launch_pty(home, group, &actor, spec, history, launch).map_err(
+            |error| {
+                let reason = refused(not_started::from_io(&error));
+                OpError::io(error).never_started(reason)
+            },
+        )?
     } else {
-        cccc_runtime::start_actor_with_history(spec, history, launch).map_err(runtime_error)?
+        cccc_runtime::start_actor_with_history(spec, history, launch).map_err(|error| {
+            let reason = refused(not_started::from_runtime(&error));
+            runtime_error(error).never_started(reason)
+        })?
     };
     if let Some(snapshot) = instructions {
         super::instruction_files::record(
@@ -700,11 +726,22 @@ pub fn is_structured(actor: &Actor) -> bool {
         && (actor.runner == RunnerKind::Headless || actor.runtime.is_web_model())
 }
 
+#[derive(Default)]
+pub struct GroupStart {
+    pub statuses: Vec<SessionStatus>,
+    pub skipped_retired: Vec<String>,
+    /// Members left out because their own process certainly never came up.
+    pub failed: Vec<FailedActor>,
+}
+
+/// Start the Group's enabled members. One that certainly never started is left
+/// out and named. Any other failure stops the members this call started and
+/// fails the whole start, because that member may have left something running.
 pub fn start_group(
     home: &HomeLayout,
     group: &GroupDoc,
     retry_confirmation: bool,
-) -> Result<(Vec<SessionStatus>, Vec<String>), OpError> {
+) -> Result<GroupStart, OpError> {
     let mut statuses = Vec::new();
     let (retired, eligible): (Vec<_>, Vec<_>) = crate::session_owner::read_scope(|| {
         group
@@ -754,6 +791,8 @@ pub fn start_group(
         }
     }
     let mut started_actor_ids = Vec::new();
+    let mut failed = Vec::new();
+    let mut anyone = false;
     for actor in eligible {
         let was_running = actor_is_running(group, actor);
         if !was_running && super::deepseek_runtime::launch_blocked(home, group, actor) {
@@ -773,8 +812,10 @@ pub fn start_group(
         {
             continue;
         }
+        anyone |= was_running;
         match apply(home, group, &actor.id, "actor.start") {
             Ok(status) => {
+                anyone = true;
                 if !was_running && actor_is_running(group, actor) {
                     started_actor_ids.push(actor.id.clone());
                 }
@@ -799,6 +840,23 @@ pub fn start_group(
             {
                 continue;
             }
+            // An owner that does not answer reads as "not running": then even
+            // this evidence cannot tell that no earlier process is left.
+            Err(OpError {
+                not_started: Some(reason),
+                ..
+            }) if require_owner_observation(home, group, actor).is_ok() => {
+                // A member already running stays as it is, whatever its next
+                // launch would do.
+                if was_running || actor_is_running(group, actor) {
+                    anyone = true;
+                } else {
+                    failed.push(FailedActor {
+                        actor_id: actor.id.clone(),
+                        reason: Some(reason),
+                    });
+                }
+            }
             Err(error) => {
                 let mut rollback_failures = Vec::new();
                 for actor_id in started_actor_ids.iter().rev() {
@@ -821,7 +879,14 @@ pub fn start_group(
             }
         }
     }
-    Ok((statuses, skipped_retired))
+    if !failed.is_empty() && !anyone {
+        return Err(not_started::nobody_started(&failed));
+    }
+    Ok(GroupStart {
+        statuses,
+        skipped_retired,
+        failed,
+    })
 }
 
 pub(super) fn actor_is_running(group: &GroupDoc, actor: &Actor) -> bool {
@@ -894,10 +959,12 @@ pub(super) fn working_directory(group: &GroupDoc, actor: &Actor) -> Result<PathB
     })?;
     let path = PathBuf::from(&scope.url);
     if !path.is_dir() {
+        let own = wanted != &group.active_scope_key;
         return Err(OpError::new(
             "invalid_project_root",
             format!("project root path does not exist: {}", path.display()),
-        ));
+        )
+        .never_started(own.then_some(NotStarted::Project)));
     }
     path.canonicalize()
         .map_err(|error| OpError::new("invalid_project_root", error.to_string()))

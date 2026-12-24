@@ -104,11 +104,41 @@ pub enum CommandError {
 #[error("the process may have started before supervision was established: {0}")]
 pub struct ProcessStartUnconfirmed(#[source] io::Error);
 
+/// No terminal process was created, unlike `ProcessStartUnconfirmed`. A plain
+/// `io::Error` from the same call proves neither.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct ProcessNotStarted(io::Error);
+
+/// Supervision refused before the program was tried: every launch would fail.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+struct SupervisionRefused(io::Error);
+
+pub(crate) fn supervision_refused(error: io::Error) -> CommandError {
+    CommandError::NotStarted(io::Error::new(error.kind(), SupervisionRefused(error)))
+}
+
+fn not_started(error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), ProcessNotStarted(error))
+}
+
 fn unconfirmed_start(error: io::Error) -> io::Error {
     io::Error::other(ProcessStartUnconfirmed(error))
 }
 
 impl CommandError {
+    /// The system created no process for this very program. Supervision that
+    /// refuses every launch is `NotStarted` too, but no fault of the program.
+    pub fn program_not_started(&self) -> bool {
+        match self {
+            Self::NotStarted(error) => !error
+                .get_ref()
+                .is_some_and(|cause| cause.is::<SupervisionRefused>()),
+            Self::Started(_) => false,
+        }
+    }
+
     /// Return the I/O error carried by the start-evidence variant. An
     /// unconfirmed registration is deliberately wrapped as `Other`; its
     /// underlying OS error remains available through the error source.
@@ -153,6 +183,11 @@ impl OwnedProcessTree {
             .map_err(CommandError::into_io_error)
     }
 
+    /// The same spawn with explicit process-start evidence.
+    pub fn spawn_with_start_evidence(command: &mut Command) -> Result<(Child, Self), CommandError> {
+        Self::spawn_registered(command, BACKGROUND_CREATION_FLAGS)
+    }
+
     /// Supply Windows flags explicitly because std::Command has no flag getter.
     #[cfg(windows)]
     pub fn spawn_with_creation_flags(
@@ -183,9 +218,9 @@ impl OwnedProcessTree {
         flags: u32,
     ) -> Result<(Child, Self), CommandError> {
         let mut registry = registry();
-        registry.require_open().map_err(CommandError::NotStarted)?;
+        registry.require_open().map_err(supervision_refused)?;
         #[cfg(unix)]
-        let intent = guard::begin_intent().map_err(CommandError::NotStarted)?;
+        let intent = guard::begin_intent().map_err(supervision_refused)?;
         // Serialize admission with force termination. Windows additionally
         // assigns the Job before resuming the child; the mutex alone cannot
         // prevent child code from executing during registration.
@@ -271,7 +306,7 @@ impl OwnedProcessTree {
                     }
                 }
                 return Err(match error {
-                    CommandError::NotStarted(error) => error,
+                    CommandError::NotStarted(error) => not_started(error),
                     CommandError::Started(error) => unconfirmed_start(error),
                 });
             }

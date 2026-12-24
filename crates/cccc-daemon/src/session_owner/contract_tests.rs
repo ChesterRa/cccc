@@ -245,3 +245,26 @@ fn contract_1_answers_keep_their_encoding() {
         }
     }
 }
+
+#[test]
+fn an_owner_that_does_not_say_why_a_launch_failed_proves_nothing() {
+    use super::protocol::Failure;
+    use crate::ops::not_started::from_io;
+    use cccc_contracts::NotStarted;
+    let proven = |failure| from_io(&std::io::Error::other(failure));
+    let older = serde_json::json!({"code": "runtime_error", "message": "Could not find codex"});
+    let failure = reread::<Failure>(&older).expect("a failure from an earlier release");
+    assert_eq!(proven(failure), None);
+    let written = serde_json::to_value(
+        Failure::new("runtime_error", "Could not find codex")
+            .never_started(Some(NotStarted::Command)),
+    )
+    .expect("failure");
+    assert_eq!(written["not_started"], "command_not_found");
+    let failure = reread::<Failure>(&written).expect("this release's failure");
+    assert_eq!(proven(failure), Some(NotStarted::Command));
+    let mut newer = written;
+    newer["not_started"] = serde_json::json!("a_later_reason");
+    let failure = serde_json::from_value::<Failure>(newer).expect("a later release's failure");
+    assert_eq!(proven(failure), None);
+}

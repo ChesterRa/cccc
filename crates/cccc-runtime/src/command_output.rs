@@ -177,11 +177,25 @@ pub fn capture_command_blocking(
     timeout: Duration,
     limit: usize,
 ) -> io::Result<CapturedOutput> {
+    capture_command_blocking_with_start_evidence(command, input, timeout, limit)
+        .map_err(CommandError::into_io_error)
+}
+
+/// The synchronous capture with explicit process-start evidence.
+pub fn capture_command_blocking_with_start_evidence(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    timeout: Duration,
+    limit: usize,
+) -> Result<CapturedOutput, CommandError> {
     let mut run = || {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
-            .build()?
-            .block_on(capture_command(command, input, timeout, limit))
+            .build()
+            .map_err(crate::process_tree::supervision_refused)?
+            .block_on(capture_command_with_start_evidence(
+                command, input, timeout, limit,
+            ))
     };
     if tokio::runtime::Handle::try_current().is_ok() {
         std::thread::scope(|scope| match scope.spawn(run).join() {

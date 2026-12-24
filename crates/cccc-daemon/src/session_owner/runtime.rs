@@ -123,6 +123,14 @@ pub(super) fn failure_code(error: &std::io::Error) -> Option<&str> {
         .map(|error| error.code.as_str())
 }
 
+/// The owner's evidence that a launch it was given never started.
+pub(crate) fn not_started(error: &std::io::Error) -> Option<cccc_contracts::NotStarted> {
+    error
+        .get_ref()?
+        .downcast_ref::<super::protocol::Failure>()?
+        .not_started
+}
+
 pub(crate) fn group_terminal_error(group: &str, error: std::io::Error) -> RuntimeError {
     match failure_code(&error) {
         Some("group_terminal_closed") => {

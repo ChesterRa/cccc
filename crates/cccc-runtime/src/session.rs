@@ -17,15 +17,14 @@ use std::sync::{Arc, Mutex};
 
 pub(crate) fn native_pty_spawn_error(error: impl std::fmt::Display) -> CommandError {
     let error = std::io::Error::other(error.to_string());
-    // This is specific to the locked portable-pty 0.8.1 Unix native backend:
-    // it registers a pre_exec hook, forcing std's fork/exec path, and does no
-    // fallible work after spawn. Its Err is therefore before target exec. An
-    // Ok is not proof of exec, and a panic is not an Err. Recheck this when
-    // portable-pty or the spawning implementation changes.
-    #[cfg(unix)]
-    return CommandError::NotStarted(error);
-    #[cfg(windows)]
-    CommandError::Started(error)
+    // This is specific to the locked portable-pty 0.8.1 native backends, whose
+    // Err always comes before the target runs. On Unix it registers a pre_exec
+    // hook, forcing std's fork/exec path, and does no fallible work after
+    // spawn. On Windows it fails while preparing the call or when
+    // CreateProcessW creates nothing, and only wraps the handles afterwards.
+    // An Ok is not proof that the target ran, and a panic is not an Err.
+    // Recheck this when portable-pty or the spawning implementation changes.
+    CommandError::NotStarted(error)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

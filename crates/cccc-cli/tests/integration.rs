@@ -12,3 +12,8 @@ mod grok_setup;
 #[cfg(unix)]
 #[path = "suite/antigravity_setup.rs"]
 mod antigravity_setup;
+
+// Uses /bin/sh stand-ins for the members' CLIs.
+#[cfg(unix)]
+#[path = "suite/group_start.rs"]
+mod group_start;

@@ -755,7 +755,7 @@ fn running(home: &HomeLayout, request: &DaemonRequest, value: bool) -> OpResult 
     } else {
         Vec::new()
     };
-    let (runtimes, skipped_retired) = if value {
+    let started = if value {
         // Scheduler requests also use by=user, so their source marker must retain
         // confirmation pauses. User controls may retry an Active or Stopped Group.
         actor_runtime::start_group(
@@ -773,7 +773,10 @@ fn running(home: &HomeLayout, request: &DaemonRequest, value: bool) -> OpResult 
             .map_err(OpError::io)?;
         }
         actor_delivery::shutdown_group(&group.group_id);
-        (actor_runtime::stop_group(home, &group)?, Vec::new())
+        actor_runtime::GroupStart {
+            statuses: actor_runtime::stop_group(home, &group)?,
+            ..Default::default()
+        }
     };
     let updated = store(home)?
         .mutate(&group.group_id, |doc| {
@@ -787,13 +790,20 @@ fn running(home: &HomeLayout, request: &DaemonRequest, value: bool) -> OpResult 
         })
         .map_err(OpError::io)?;
     let kind = if value { "group.start" } else { "group.stop" };
-    append_group_event(home, &updated, kind, request, json!({}))?;
+    let mut data = json!({});
+    if !started.failed.is_empty() {
+        data["failed_actors"] = json!(started.failed);
+    }
+    append_group_event(home, &updated, kind, request, data)?;
     if value {
         actor_delivery::dispatch_group_unread(home, &updated);
     }
-    let mut result = json!({"group": group_runtime::group(home, updated), "running": value, "runtimes": runtimes});
-    if !skipped_retired.is_empty() {
-        result["skipped_retired_actor_ids"] = json!(skipped_retired);
+    let mut result = json!({"group": group_runtime::group(home, updated), "running": value, "runtimes": started.statuses});
+    if !started.skipped_retired.is_empty() {
+        result["skipped_retired_actor_ids"] = json!(started.skipped_retired);
+    }
+    if !started.failed.is_empty() {
+        result["failed_actors"] = json!(started.failed);
     }
     let replaced: Vec<Value> = replaced_before
         .iter()

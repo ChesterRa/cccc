@@ -59,6 +59,20 @@ pub fn prepare_for_start(
     )
 }
 
+/// Whether Node and dsh are there, whatever their versions or condition.
+pub(crate) fn installed(env: &BTreeMap<String, String>, command: &[String]) -> bool {
+    let on_path = |program: &str| {
+        let path = cccc_runtime::launch_env_value(env, "PATH");
+        cccc_runtime::resolve_executable_in_path(program, path).is_some()
+    };
+    on_path("node")
+        && if cccc_runtime::deepseek_managed_command(command) {
+            cccc_runtime::deepseek_executable(env).is_some()
+        } else {
+            command.first().is_some_and(|program| on_path(program))
+        }
+}
+
 fn prepare_for_start_with(
     home: &HomeLayout,
     env: &mut BTreeMap<String, String>,

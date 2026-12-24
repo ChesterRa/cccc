@@ -109,9 +109,13 @@ impl AnalystSession {
         } else {
             None
         };
-        let (process, stdin, stdout) =
-            process::spawn_piped_quiet(&launch_command, &binding.root, &env)
-                .map_err(crate::antigravity_acp_setup::explain_spawn_error)?;
+        let (process, stdin, stdout) = process::spawn_member(
+            &launch_command,
+            &binding.root,
+            &env,
+            ActorRuntime::Antigravity,
+            crate::antigravity_acp_setup::explain_spawn_error,
+        )?;
         let protocol = AcpClient::new_with_private_values(
             stdin,
             stdout,

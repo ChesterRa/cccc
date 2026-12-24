@@ -196,12 +196,12 @@ Attach files to your message. They're downloaded and stored in CCCC's blob stora
 
 ### Bot not responding
 
-1. Check if the bridge is running:
+1. Check if the bridge is running. If a configured bridge fails to start, check `last_error` for the latest error:
    ```bash
    cccc im status
    ```
 
-2. Check logs for errors:
+2. Check the errors recorded while it ran (this needs [developer mode](./index.md#cli-commands)):
    ```bash
    cccc im logs -f
    ```

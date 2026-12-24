@@ -47,8 +47,13 @@ fn prepared_launch_actor(
         actor.command = cccc_runtime::default_command(actor.runtime);
     }
     actor.env = launch_env(home, group, &actor);
-    crate::deepseek_setup::prepare_for_start(home, &mut actor.env, &actor.command)
-        .map_err(setup_required)?;
+    crate::deepseek_setup::prepare_for_start(home, &mut actor.env, &actor.command).map_err(
+        |message| {
+            let missing = !crate::deepseek_setup::installed(&actor.env, &actor.command);
+            setup_required(message)
+                .never_started(missing.then_some(cccc_contracts::NotStarted::Command))
+        },
+    )?;
     Ok((actor, private))
 }
 

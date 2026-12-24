@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 mod child;
-use cccc_runtime::OwnedProcessTree;
+use crate::ops::not_started::first_process;
+use cccc_runtime::{CommandError, OwnedProcessTree};
 pub(super) use child::ChildOwner;
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -28,7 +29,9 @@ pub(super) fn spawn_app_server(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let (mut child, process_tree) = OwnedProcessTree::spawn(&mut process)?;
+    // The member's first process, whose program `launch_command` has found.
+    let (mut child, process_tree) = OwnedProcessTree::spawn_with_start_evidence(&mut process)
+        .map_err(|error| first_process(error, true, |error| error))?;
     let stdout = child
         .stdout
         .take()
@@ -79,6 +82,22 @@ pub(super) fn spawn_piped(
     spawn_piped_with_logging(command, cwd, env, label, true)
 }
 
+/// `spawn_piped_quiet` for the first process of a member's launch.
+pub(super) fn spawn_member(
+    command: &[String],
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+    runtime: cccc_contracts::ActorRuntime,
+    explain: impl FnOnce(io::Error) -> io::Error,
+) -> io::Result<(ChildOwner, ChildStdin, ChildStdout)> {
+    spawn_piped_with_evidence(command, cwd, env, "antigravity-acp", false).map_err(|error| {
+        let found = command.first().is_some_and(|program| {
+            cccc_runtime::resolve_launch_executable(runtime, program, env, cwd).is_some()
+        });
+        first_process(error, found, explain)
+    })
+}
+
 pub(super) fn spawn_piped_quiet(
     command: &[String],
     cwd: &Path,
@@ -96,9 +115,24 @@ fn spawn_piped_with_logging(
     label: &'static str,
     log: bool,
 ) -> io::Result<(ChildOwner, ChildStdin, ChildStdout)> {
-    let (program, args) = command
-        .split_first()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty managed command"))?;
+    spawn_piped_with_evidence(command, cwd, env, label, log).map_err(CommandError::into_io_error)
+}
+
+fn spawn_piped_with_evidence(
+    command: &[String],
+    cwd: &Path,
+    env: &BTreeMap<String, String>,
+    label: &'static str,
+    log: bool,
+) -> Result<(ChildOwner, ChildStdin, ChildStdout), CommandError> {
+    // Not evidence about any program, so it is reported as unproven.
+    let unproven = CommandError::Started;
+    let (program, args) = command.split_first().ok_or_else(|| {
+        unproven(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "empty managed command",
+        ))
+    })?;
     let mut process = cccc_runtime::background_command(program);
     process
         .args(args)
@@ -107,17 +141,17 @@ fn spawn_piped_with_logging(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(if log { Stdio::piped() } else { Stdio::null() });
-    let (mut child, process_tree) = OwnedProcessTree::spawn(&mut process)?;
+    let (mut child, process_tree) = OwnedProcessTree::spawn_with_start_evidence(&mut process)?;
     let stdin = child
         .stdin
         .take()
-        .ok_or_else(|| io::Error::other("managed process stdin is unavailable"))?;
+        .ok_or_else(|| unproven(io::Error::other("managed process stdin is unavailable")))?;
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| io::Error::other("managed process stdout is unavailable"))?;
+        .ok_or_else(|| unproven(io::Error::other("managed process stdout is unavailable")))?;
     if let Some(stderr) = child.stderr.take() {
-        spawn_log_reader(stderr, label)?;
+        spawn_log_reader(stderr, label).map_err(unproven)?;
     }
     Ok((ChildOwner::new(child, process_tree), stdin, stdout))
 }

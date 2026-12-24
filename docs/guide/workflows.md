@@ -129,7 +129,7 @@ cccc im start
 
 # Start the task
 cccc tracked-send "Please refactor the authentication module and report progress every hour." \
-  --to @foreman \
+  --to "@foreman" \
   --title "Refactor authentication module" \
   --outcome "Refactor is complete, risks are reported, and validation evidence is provided"
 ```

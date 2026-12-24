@@ -126,9 +126,18 @@ impl AnalystSession {
             .arg("--version")
             .current_dir(&binding.root)
             .envs(&environment);
-        let output =
-            cccc_runtime::capture_command(&mut version, None, Duration::from_secs(10), 4096)
-                .await?;
+        let output = cccc_runtime::capture_command_with_start_evidence(
+            &mut version,
+            None,
+            Duration::from_secs(10),
+            4096,
+        )
+        .await
+        .map_err(|error| {
+            // The member runs this same program next.
+            let found = Path::new(&command[0]).is_file();
+            crate::ops::not_started::first_process(error, found, |error| error)
+        })?;
         if !output.status.success() || output.stdout_truncated || !supported_version(&output.stdout)
         {
             return Err(io::Error::new(
@@ -233,14 +242,19 @@ impl AnalystSession {
             let _ = std::fs::remove_dir_all(&owned);
             return Err(error);
         }
-        let (owner, stdin, stdout) =
-            match process::spawn_piped_quiet(&command, &binding.root, &environment) {
-                Ok(value) => value,
-                Err(error) => {
-                    let _ = std::fs::remove_dir_all(&owned);
-                    return Err(error);
-                }
-            };
+        let (owner, stdin, stdout) = match process::spawn_member(
+            &command,
+            &binding.root,
+            &environment,
+            ActorRuntime::Pi,
+            |e| e,
+        ) {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&owned);
+                return Err(error);
+            }
+        };
         let owner = Arc::new(owner);
         let protocol = PiRpcClient::new(stdin, stdout, generation.clone(), id.clone(), purpose);
         let protocol = match protocol {

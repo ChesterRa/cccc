@@ -1,4 +1,6 @@
 use super::{ActorRuntime, ManagedActorLaunch, required_value};
+use crate::ops::not_started;
+use cccc_contracts::NotStarted;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -189,7 +191,8 @@ pub(super) fn resolve_runtime_executable(
             cccc_runtime::launch_env_value(environment, "PATH"),
         )
         .ok_or_else(|| {
-            io::Error::new(
+            not_started::error(
+                NotStarted::Command,
                 io::ErrorKind::NotFound,
                 format!("runtime executable is not installed or not in PATH: {value}"),
             )
@@ -201,7 +204,8 @@ pub(super) fn resolve_runtime_executable(
         } else {
             path.display().to_string()
         };
-        return Err(io::Error::new(
+        return Err(not_started::error(
+            NotStarted::Command,
             io::ErrorKind::NotFound,
             format!("runtime executable does not exist: {display}"),
         ));

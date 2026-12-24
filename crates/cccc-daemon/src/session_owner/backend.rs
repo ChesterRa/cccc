@@ -2,7 +2,7 @@ use super::protocol::{
     ActorRef, ActorSnapshot, Failure, GroupTerminalAction, Mutation, PreparedLaunch,
     TerminalAction, TerminalRead,
 };
-use crate::ops::{actor_runtime, deepseek_runtime, local_headless};
+use crate::ops::{actor_runtime, deepseek_runtime, local_headless, not_started};
 use cccc_contracts::event::DeliveryEvidence;
 use cccc_core::HomeLayout;
 use serde_json::{Value, json};
@@ -540,7 +540,8 @@ impl Backend {
                                     blocked.0.clone(),
                                 )
                             } else {
-                                io_failure(error)
+                                let reason = not_started::from_io(&error);
+                                io_failure(error).never_started(reason)
                             }
                         })
                     }
@@ -574,7 +575,10 @@ impl Backend {
                                     );
                                 }
                             })
-                            .map_err(runtime_failure)
+                            .map_err(|error| {
+                                let reason = not_started::from_runtime(&error);
+                                runtime_failure(error).never_started(reason)
+                            })
                     }
                     PreparedLaunch::DeepSeek {
                         group,

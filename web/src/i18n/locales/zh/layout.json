@@ -359,6 +359,17 @@
   },
   "groupRun": {
     "retiredSkipped": "未启动：{{names}}。Cursor CLI 已退役，请在这些成员的设置里换一个运行时。",
+    "notStarted": "未启动：{{name}}，{{reason}}。",
+    "notStartedUnknown": "未启动：{{name}}。",
+    "notStartedHint": "单独启动这位，可以看到完整原因。",
+    "notStartedHintEach": "逐位单独启动，可以看到完整原因。",
+    "notStartedReason": {
+      "command_not_found": "没找到它的命令",
+      "process_not_started": "启动命令没能运行起来",
+      "cccc_setup_failed": "登记 CCCC 工具时被它的命令行拒绝，可能还没登录",
+      "profile_missing": "它用的配置（Profile）不见了",
+      "project_missing": "它的项目目录不见了"
+    },
     "control": "运行控制 · {{group}} · {{state}}",
     "start": "启动工作组",
     "resume": "恢复运行",

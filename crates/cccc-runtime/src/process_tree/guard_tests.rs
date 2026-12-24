@@ -924,7 +924,10 @@ fn failed_pre_spawn_intent_write_refuses_to_run_the_command() {
     let result = crate::OwnedProcessTree::spawn_registered(Command::new("touch").arg(&marker), 0);
     std::fs::set_permissions(&guarded, std::fs::Permissions::from_mode(0o700))
         .expect("restore directory");
-    assert!(matches!(result, Err(crate::CommandError::NotStarted(_))));
+    // Nothing ran, but the program itself is not to blame.
+    let error = result.expect_err("the launch must be refused before it starts");
+    assert!(matches!(error, crate::CommandError::NotStarted(_)));
+    assert!(!error.program_not_started(), "{error:?}");
     assert!(
         !marker.exists(),
         "command ran despite failed pre-spawn evidence"
@@ -1155,7 +1158,8 @@ fn ordinary_spawn_failure_clears_its_confirmed_unstarted_intent() {
         &mut Command::new(temp.path().join("missing-executable")),
         0,
     );
-    assert!(matches!(result, Err(crate::CommandError::NotStarted(_))));
+    let error = result.expect_err("a missing program never starts");
+    assert!(error.program_not_started(), "{error:?}");
     assert!(
         read_ledger_records(&ledger)
             .expect("read evidence")

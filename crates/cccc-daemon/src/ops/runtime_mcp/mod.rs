@@ -1,7 +1,7 @@
 mod process;
 mod state;
 
-use cccc_contracts::ActorRuntime;
+use cccc_contracts::{ActorRuntime, NotStarted};
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -11,6 +11,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::dispatch::OpError;
+use crate::ops::not_started;
 use state::{Report, State};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -121,17 +122,23 @@ fn ensure_antigravity(
     cccc_core::runtime_mcp::ensure_antigravity(cwd, env, || {
         run_checked(
             runtime,
-            "add CCCC MCP entry",
+            Step::Add,
             &command,
             cwd,
             env,
             SETUP_TIMEOUT,
             executable,
         )
-        .map_err(|error| io::Error::other(error.message))
+        .map_err(|error| match error.not_started {
+            Some(reason) => not_started::error(reason, io::ErrorKind::Other, error.message),
+            None => io::Error::other(error.message),
+        })
     })
     .map(|_| ())
-    .map_err(|error| OpError::new("runtime_mcp_setup_failed", error.to_string()))
+    .map_err(|error| {
+        let reason = not_started::from_io(&error);
+        OpError::new("runtime_mcp_setup_failed", error.to_string()).never_started(reason)
+    })
 }
 
 pub(super) fn is_direct_cli_for(program: &str, expected: &str, windows: bool) -> bool {
@@ -352,7 +359,7 @@ fn ensure_persistent(
         command[0] = setup_program(&command[0], launch_program).to_owned();
         run_checked(
             runtime,
-            "remove stale CCCC MCP entry",
+            Step::RemoveStale,
             &command,
             cwd,
             env,
@@ -373,7 +380,7 @@ fn ensure_persistent(
     command[0] = setup_program(&command[0], launch_program).to_owned();
     run_checked(
         runtime,
-        "add CCCC MCP entry",
+        Step::Add,
         &command,
         cwd,
         env,
@@ -468,7 +475,8 @@ fn inspect_devin_cli(
                 "{} CLI was not found while checking CCCC MCP setup",
                 cccc_core::runtime_mcp::name(runtime)
             ),
-        )),
+        )
+        .never_started(not_started::from_io(&error))),
         Err(error) => Err(OpError::new(
             "runtime_mcp_check_failed",
             format!(
@@ -479,9 +487,24 @@ fn inspect_devin_cli(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Add,
+    RemoveStale,
+}
+
+impl Step {
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Add => "add CCCC MCP entry",
+            Self::RemoveStale => "remove stale CCCC MCP entry",
+        }
+    }
+}
+
 fn run_checked(
     runtime: ActorRuntime,
-    step: &str,
+    step: Step,
     command: &[String],
     cwd: &Path,
     env: &BTreeMap<String, String>,
@@ -492,10 +515,12 @@ fn run_checked(
         OpError::new(
             "runtime_mcp_setup_failed",
             format!(
-                "failed to {step} for {}: {error}",
+                "failed to {} for {}: {error}",
+                step.text(),
                 cccc_core::runtime_mcp::name(runtime)
             ),
         )
+        .never_started(not_started::from_io(&error))
     })?;
     if output.code == 0 {
         return Ok(());
@@ -508,7 +533,8 @@ fn run_checked(
     Err(OpError::new(
         "runtime_mcp_setup_failed",
         format!(
-            "failed to {step} for {} (exit {}): {}",
+            "failed to {} for {} (exit {}): {}",
+            step.text(),
             cccc_core::runtime_mcp::name(runtime),
             output.code,
             if detail.is_empty() {
@@ -517,12 +543,54 @@ fn run_checked(
                 detail
             }
         ),
-    ))
+    )
+    // The member's process comes after this step. A signal, a timeout or a
+    // half-done removal proves nothing about what the CLI left behind.
+    .never_started((step == Step::Add && output.exited).then_some(NotStarted::Setup)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_an_add_the_cli_itself_refused_proves_that_no_member_started() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let refused = |step: Step, program: &str, script: &str| {
+            run_checked(
+                ActorRuntime::Kiro,
+                step,
+                &[program.into(), "-c".into(), script.into()],
+                temp.path(),
+                &BTreeMap::new(),
+                Duration::from_millis(500),
+                &temp.path().join("cccc"),
+            )
+            .expect_err("a failed step")
+        };
+        let signed_out = refused(Step::Add, "/bin/sh", "echo 'secret detail' >&2; exit 3");
+        assert_eq!(signed_out.not_started, Some(NotStarted::Setup));
+        assert!(signed_out.message.contains("secret detail"));
+        // Without its CLI, no step has changed anything either.
+        for step in [Step::Add, Step::RemoveStale] {
+            assert_eq!(
+                refused(step, "/nonexistent/cli", "").not_started,
+                Some(NotStarted::Command)
+            );
+        }
+        for (step, script) in [
+            (Step::RemoveStale, "exit 3"),
+            (Step::Add, "kill -9 $$"),
+            (Step::Add, "sleep 5"),
+        ] {
+            assert_eq!(
+                refused(step, "/bin/sh", script).not_started,
+                None,
+                "{script}"
+            );
+        }
+    }
 
     #[cfg(unix)]
     #[test]

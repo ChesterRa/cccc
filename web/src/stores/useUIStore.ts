@@ -234,6 +234,11 @@ const SIDEBAR_WIDTH_KEY = "cccc-sidebar-width";
 const PENDING_PROMPTS_KEY = "cccc-pending-prompts";
 const CHAT_SESSIONS_KEY = "cccc-chat-sessions";
 
+/** A longer error stays longer, so its last sentence, often the fix, can still be read. */
+export function errorReadingMs(message: string): number {
+  return Math.min(60_000, Math.max(8_000, message.length * 100));
+}
+
 export function clampSidebarWidth(value: number): number {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return SIDEBAR_DEFAULT_WIDTH;
@@ -523,12 +528,10 @@ export const useUIStore = create<UIState>((set, get) => ({
     // An error that names a command to run stays until dismissed: eight seconds is not
     // enough to read it, switch to a terminal and come back for the command.
     if (commandInError(msg)) return;
-    // A longer error stays longer, so its last sentence, often the fix, can still be read.
-    const visibleMs = Math.min(60_000, Math.max(8_000, msg.length * 100));
     errorTimeoutId = window.setTimeout(() => {
       set({ errorMsg: "", errorOrigin: null });
       errorTimeoutId = null;
-    }, visibleMs);
+    }, errorReadingMs(msg));
   },
 
   dismissError: () => {

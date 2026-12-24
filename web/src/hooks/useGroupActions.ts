@@ -6,7 +6,7 @@ import type { GroupControl } from "../utils/groupControls";
 import i18n from "../i18n";
 import { getCachedGroupActors } from "../stores/groupStoreCore";
 import { formatDaemonError } from "../utils/daemonErrorText";
-import { noticeGroupStart } from "./runtimeSessionReplacedNotice";
+import { describeFailedActors, noticeGroupStart } from "./runtimeSessionReplacedNotice";
 
 type Action = GroupControl | "delete";
 
@@ -54,15 +54,17 @@ export function useGroupActions() {
         ) {
           response = await api.startGroup(gid);
         }
-        if (!response.ok) showError(`${title}: ${formatDaemonError(response.error)}`);
-        else if (control === "launch" || control === "activate") {
-          const current = useGroupStore.getState();
-          const actors =
-            current.selectedGroupId === gid ? current.actors : getCachedGroupActors(gid);
-          noticeGroupStart(
-            (actorId) => actors.find((actor) => actor.id === actorId)?.title || actorId,
-            response.result,
-          );
+        const current = useGroupStore.getState();
+        const actors = current.selectedGroupId === gid ? current.actors : getCachedGroupActors(gid);
+        const nameOf = (actorId: string) =>
+          actors.find((actor) => actor.id === actorId)?.title || actorId;
+        if (!response.ok) {
+          const nobody =
+            response.error.code === "actors_not_started" &&
+            describeFailedActors(nameOf, response.error.details);
+          showError(`${title}: ${nobody || formatDaemonError(response.error)}`);
+        } else if (control === "launch" || control === "activate") {
+          noticeGroupStart(nameOf, response.result, current.selectedGroupId === gid ? "" : title);
         }
       }
     } catch {

@@ -1566,6 +1566,8 @@ export async function startGroup(groupId: string) {
     group: GroupDoc;
     /** Enabled members skipped because their configured runtime has retired. */
     skipped_retired_actor_ids?: string[];
+    /** Members left out because their own process certainly never came up. */
+    failed_actors?: Array<{ actor_id: string; reason: string }>;
     /** Each member whose start began a new conversation instead of its saved one. */
     runtime_sessions_replaced?: Array<{
       actor_id: string;

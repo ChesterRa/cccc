@@ -411,6 +411,37 @@ def test_workflows_use_node24_actions_and_schedule_action_updates() -> None:
     } == {"dtolnay/rust-toolchain"}
 
 
+def test_release_checks_exact_main_jobs_before_either_upload() -> None:
+    from scripts.check_release_runs import REQUIRED
+
+    release = _release_workflow()["jobs"]
+    check = release["main-checks"]
+    assert check["if"] == release["publish"]["if"]
+    assert check["needs"] == "verify"
+    assert check["permissions"] == {"actions": "read", "contents": "read"}
+    assert check["steps"][0]["with"]["persist-credentials"] == "false"
+    step = check["steps"][-1]
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert step["run"] == "python3 -IBu scripts/check_release_runs.py"
+    assert "continue-on-error" not in check and "continue-on-error" not in step
+
+    publish = release["publish"]
+    assert publish["permissions"] == {"contents": "write", "actions": "read"}
+    retry = publish["steps"][1]
+    assert retry["if"] == "github.run_attempt != '1'"
+    assert retry["run"] == step["run"] + " --no-wait"
+    assert retry["env"] == step["env"]
+    assert "continue-on-error" not in retry
+
+    nightly = _nightly_workflow()["jobs"]
+    expected = set(nightly) - {"notify-failure", "update-command", "windows-installer"}
+    for os in nightly["windows-installer"]["strategy"]["matrix"]["os"]:
+        expected.add(f"windows-installer ({os})")
+    for row in nightly["update-command"]["strategy"]["matrix"]["include"]:
+        expected.add(f"update-command ({', '.join(row.values())})")
+    assert REQUIRED == {"ci.yml": set(_workflow()["jobs"]), "nightly.yml": expected}
+
+
 def test_release_builds_one_atomic_rust_only_set() -> None:
     workflow = _release_workflow()
     jobs = workflow["jobs"]
@@ -421,7 +452,7 @@ def test_release_builds_one_atomic_rust_only_set() -> None:
     publish_setup = next(
         step for step in jobs["publish"]["steps"] if step.get("uses", "").startswith("actions/setup-python")
     )
-    assert set(jobs) == {"web", "build-linux", "build-desktop", "prepare", "verify", "publish"}
+    assert set(jobs) == {"web", "build-linux", "build-desktop", "prepare", "verify", "main-checks", "publish"}
     assert workflow["concurrency"] == {
         "group": "release-${{ github.ref }}",
         "cancel-in-progress": "false",
@@ -433,7 +464,7 @@ def test_release_builds_one_atomic_rust_only_set() -> None:
     assert jobs["build-desktop"]["needs"] == "web"
     assert set(jobs["prepare"]["needs"]) == {"build-linux", "build-desktop"}
     assert jobs["verify"]["needs"] == "prepare"
-    assert jobs["publish"]["needs"] == "verify"
+    assert jobs["publish"]["needs"] == ["verify", "main-checks"]
     assert any(
         step.get("uses", "").startswith("actions/checkout") for step in jobs["prepare"]["steps"]
     )
@@ -491,7 +522,7 @@ def test_product_tag_publishes_one_verified_pypi_and_github_release() -> None:
     assert release["on"]["push"]["tags"] == ["v*"]
     assert set(release["on"]) == {"push", "workflow_dispatch"}
     assert release["jobs"]["publish"]["if"] == "startsWith(github.ref, 'refs/tags/v')"
-    assert release["jobs"]["publish"]["needs"] == "verify"
+    assert release["jobs"]["publish"]["needs"] == ["verify", "main-checks"]
     release_runs = "\n".join(_runs(job) for job in release["jobs"].values())
     assert "manylinux_2_28_x86_64" in release_runs
     assert "delvewheel==1.13.0" in release_runs
@@ -508,6 +539,7 @@ def test_product_tag_publishes_one_verified_pypi_and_github_release() -> None:
         "build-desktop",
         "prepare",
         "verify",
+        "main-checks",
         "publish",
     }
     assert {
@@ -518,6 +550,7 @@ def test_product_tag_publishes_one_verified_pypi_and_github_release() -> None:
         "build-desktop": "45",
         "prepare": "10",
         "verify": "10",
+        "main-checks": "45",
         "publish": "10",
     }
     assert release["jobs"]["build-linux"]["needs"] == "web"

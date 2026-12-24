@@ -146,5 +146,6 @@ fn runtime_profile(
                 "profile_not_found",
                 format!("profile not found: {profile_id}"),
             )
+            .never_started(cccc_contracts::NotStarted::Profile)
         })
 }

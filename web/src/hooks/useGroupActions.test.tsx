@@ -239,6 +239,27 @@ describe("Group run actions", () => {
     }
   });
 
+  it("names who could not start when nobody in the Group did", async () => {
+    await i18nReady;
+    await i18n.changeLanguage("zh");
+    try {
+      vi.mocked(api.startGroup).mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "actors_not_started",
+          message: "worker did not start: its command was not found.",
+          details: { failed_actors: [{ actor_id: "worker", reason: "command_not_found" }] },
+        },
+      });
+      await act(async () => result.handleGroupControl("g2", "launch"));
+      expect(showError).toHaveBeenCalledExactlyOnceWith(
+        "Background: 未启动：worker，没找到它的命令。单独启动这位，可以看到完整原因。",
+      );
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
+
   it("closes the dialog that asked for a deletion only after the deletion is confirmed", async () => {
     const confirm = vi.fn(() => false);
     const afterConfirm = vi.fn();

@@ -258,15 +258,38 @@ jobs:
         shell: pwsh
         run: ./scripts/tests/verify_release_windows.ps1 -ArtifactDir artifacts -Target "${{ matrix.target }}"
 
-  publish:
+  main-checks:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Require CI and Nightly for the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IBu scripts/check_release_runs.py
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, main-checks]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
+      # A retry of publish alone can reuse a previously successful main-checks job.
+      - name: Recheck current results before retrying publication
+        if: github.run_attempt != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -IBu scripts/check_release_runs.py --no-wait
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
