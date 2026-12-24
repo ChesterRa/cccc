@@ -197,6 +197,7 @@ impl Fixture {
             live_binding: crate::LiveBinding::from_env(),
             runtime_id: "test".into(),
             runtime_proof_key: "test".into(),
+            runtime_client_key: "client_test".into(),
             web_mode: crate::WebMode::Normal,
             exhibit_allow_terminal: false,
             push: Default::default(),

@@ -6,11 +6,14 @@ use std::time::Duration;
 use std::process::Stdio;
 
 use anyhow::{Context, Result, bail};
+use cccc_core::HomeLayout;
 
 use crate::args::{ReleaseChannelArg, UpdateArgs};
 
 #[path = "update_check.rs"]
 mod check;
+#[path = "update_running.rs"]
+mod running;
 
 #[cfg(test)]
 pub(crate) use check::Installation;
@@ -39,7 +42,7 @@ const WINDOWS_INSTALL_COMMAND: &str = concat!(
     "Invoke-RestMethod -Uri $env:CCCC_INSTALLER_URL | Invoke-Expression",
 );
 
-pub async fn run(args: UpdateArgs) -> Result<()> {
+pub async fn run(home: &HomeLayout, args: UpdateArgs) -> Result<()> {
     let executable = std::env::current_exe().context("could not resolve the CCCC executable")?;
     let channel = effective_channel(args.channel);
 
@@ -62,6 +65,9 @@ pub async fn run(args: UpdateArgs) -> Result<()> {
             crate::PRODUCT_VERSION,
             channel_name(channel)
         );
+        return Ok(());
+    }
+    if running::update(home, &install_dir, &version, &args).await? {
         return Ok(());
     }
     run_installer(&install_dir, &executable, Some(&version))

@@ -4,6 +4,11 @@ use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// What a command on this computer signs with the running Web's `runtime_client_key` to show that
+/// it can read this home's private files. The key is not the proof key, with which the Web signs
+/// any challenge it is asked to.
+pub const LOCAL_CLIENT: &str = "cccc-local-client-v1";
+
 pub fn sign(proof_key: &str, challenge: &str) -> Option<String> {
     if proof_key.is_empty() || challenge.is_empty() {
         return None;

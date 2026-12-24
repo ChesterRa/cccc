@@ -497,6 +497,10 @@ cccc im logs                       # View IM bridge logs
 cccc im logs -f                    # Follow IM bridge logs
 ```
 
+Except `cccc im logs`, these commands go through the Web of the running CCCC, so
+start `cccc` first and run them as the same user with the same `CCCC_HOME`. If
+the instance has an administrator access token, they use it.
+
 `cccc im logs` needs developer mode: in Web **Settings > Developer**, turn on
 **Enable developer mode** and choose **Save Developer Settings**.
 
@@ -620,6 +624,7 @@ Upgrade a website-installer-owned CCCC executable.
 
 ```bash
 cccc update                        # Upgrade from stable GitHub Releases
+cccc update --stop-agents          # Stop running agents for the update
 cccc update --check                # Query latest release, ownership, and platform requirements
 cccc update --check --offline      # Inspect local details without a network request
 cccc update --channel stable       # Force the stable GitHub Release channel
@@ -667,18 +672,30 @@ Notes:
   `python -m pip install -U "cccc-pair>=0.4.36"`; the wheel contains the same
   native executable and no Python runtime or fallback. Run `cccc daemon stop`
   and close foreground CCCC processes before asking pip to replace it.
-- A standalone update restarts the daemon when it was running, while the old
-  combined Web process remains stopped; the next bare `cccc` starts the updated
-  Web process. Restarting the daemon this way also stops its agents. If CCCC
+- While CCCC runs with its Web, as `cccc` starts it, that CCCC carries out the
+  update, as it does for **Update** in the Web. It tries to keep running agents
+  and Group terminals, restarts and brings the Web back, and the command
+  waits for the result. If it finds beforehand that it cannot keep them, or if the
+  running CCCC is another installation, the update does not start and the
+  command fails with the reason. `--stop-agents` stops them for the update. Both
+  the command and the running CCCC must be newer than 0.4.87. An earlier command
+  stops the agents, so update that one from the Web to keep them.
+- That CCCC downloads the update with its own environment. A mirror or proxy that
+  is set only in the shell of `cccc update` does not apply to it.
+- If only the daemon runs, the installer replaces the files and restarts the
+  daemon, which stops its agents. The command therefore refuses while it finds
+  an agent or a Group terminal running, unless you add `--stop-agents`. One that
+  starts after this check can still be stopped. If CCCC
   cannot confirm that every agent stopped, the update is not installed, the
   previous version is kept and CCCC stays stopped; finish stopping CCCC with
-  `cccc daemon stop`, following what it reports, then run the update again. To update while agents keep running, run `cccc daemon stop --keep-agents`,
+  `cccc daemon stop`, following what it reports, then run the update again.
+  To keep agents here, run `cccc daemon stop --keep-agents`,
   then `cccc update`, then `cccc daemon start`. In a systemd service this
   [can end the agents](/guide/operations#systemd-keep-agents). When the daemon is not running,
   the update goes ahead only if no agent is left running, or if CCCC kept them
   this way and the new version can reach each of them; otherwise it says why.
-- On Windows, standalone self-update continues in a separate PowerShell process
-  after the original executable exits so the binary can be replaced safely.
+- On Windows, an update without a running Web continues in a separate PowerShell
+  process after the original executable exits so the binary can be replaced safely.
   If it says `Started CCCC updater`, wait for `Installed CCCC` before you start
   CCCC. Agents cannot be kept across the first
   update from 0.4.84 or earlier.

@@ -33,8 +33,8 @@ impl UpdateHost for PausedHost {
         })
     }
 
-    fn release_in_place(&self) -> bool {
-        !self.local_only
+    fn install_dir(&self) -> Option<std::path::PathBuf> {
+        (!self.local_only).then(|| "/opt/cccc".into())
     }
 
     fn local_restart(&self) -> bool {
@@ -87,6 +87,7 @@ fn state_with(
         live_binding: crate::LiveBinding::from_env(),
         runtime_id: "web_test".into(),
         runtime_proof_key: "proof_test".into(),
+        runtime_client_key: "client_test".into(),
         web_mode: crate::WebMode::Normal,
         exhibit_allow_terminal: false,
         push: Default::default(),

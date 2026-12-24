@@ -5,6 +5,7 @@ fn args(offline: bool) -> UpdateArgs {
         channel: Some(ReleaseChannelArg::Stable),
         check: true,
         offline,
+        stop_agents: false,
         self_check: false,
         installer_check: false,
         resume: None,

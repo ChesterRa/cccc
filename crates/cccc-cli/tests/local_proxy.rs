@@ -24,6 +24,17 @@ struct Fixture {
     task: tokio::task::JoinHandle<()>,
 }
 
+impl Fixture {
+    fn register_web(&self, home: &HomeLayout) {
+        cccc_core::fs::write_secret_json(
+            &home.daemon_dir().join("web_runtime.json"),
+            &json!({"pid":std::process::id(),"host":"0.0.0.0","port":self.port,
+                "runtime_id":"proxy-test","runtime_proof_key":"proxy-test-key"}),
+        )
+        .expect("record test Web");
+    }
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         self.task.abort();
@@ -74,6 +85,22 @@ async fn fixture(redirect: Option<String>) -> Fixture {
                             && value.trim() == format!("Bearer {TOKEN}")
                     })
                 });
+                if let Some(challenge) = head
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|path| path.strip_prefix("/api/v1/ready?challenge="))
+                {
+                    assert!(!fixture_admin);
+                    let proof = cccc_core::web_runtime_proof::sign("proxy-test-key", challenge)
+                        .expect("proof");
+                    let body = json!({"ok":true,"result":{"web":"ready","runtime_id":"proxy-test","proof":proof}}).to_string();
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(response.as_bytes()).await.expect("ready");
+                    return;
+                }
                 recorded.lock().expect("observations").push(Observed {
                     request_line: head.lines().next().unwrap_or_default().to_owned(),
                     fixture_admin,
@@ -144,6 +171,7 @@ async fn daemon_and_cli_loopback_web_requests_do_not_use_system_proxy() {
     let temp = tempfile::tempdir().expect("temporary home");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
     home.initialize().expect("initialize");
+    web.register_web(&home);
     let mut global = settings::load(&home).expect("settings");
     global
         .remote_access
@@ -246,6 +274,7 @@ async fn daemon_and_cli_loopback_web_requests_do_not_use_system_proxy() {
         .remote_access
         .insert("web_port".into(), json!(redirecting.port));
     settings::save(&home, &global).expect("save redirected fixture settings");
+    redirecting.register_web(&home);
     let response = client
         .call(&DaemonRequest {
             v: 1,

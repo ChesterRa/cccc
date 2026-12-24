@@ -2203,6 +2203,11 @@ described below, and serve public access over HTTPS. The daemon's IPC endpoint (
 loopback TCP) is a trusted local interface without application authentication: do not expose it,
 and do not share `CCCC_HOME` with users you do not trust.
 
+While an instance has no access tokens, `cccc im`, `cccc space auth` and `cccc update` (except `cccc im logs`)
+identify themselves to the running Web with a key in `CCCC_HOME/daemon/web_runtime.json`, which
+changes at every start. On Windows that file inherits permissions from its directory. Keep
+`CCCC_HOME` private to trusted users.
+
 Direct browser access through `localhost`, `127.0.0.1`, or `::1` is passwordless and does not
 create an Access Token. CCCC grants that request an in-memory local administrator principal only
 when the connection comes from this computer, its `Host` is a loopback address, and it carries no

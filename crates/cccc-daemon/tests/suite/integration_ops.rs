@@ -912,12 +912,9 @@ fn scope_lifecycle_uses_canonical_receipts_state_and_events() {
     assert_eq!(store.load(group_id).expect("unchanged group"), before);
 }
 
-/// Holds a loopback port as the Web address and closes the one request it receives
-/// unanswered, so the daemon sees an unavailable Web without reaching a real one.
-fn closing_web(home: &HomeLayout) -> (std::net::TcpListener, std::thread::JoinHandle<()>) {
+fn unrelated_web_listener(home: &HomeLayout) -> std::net::TcpListener {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("Web stand-in");
     listener.set_nonblocking(true).expect("nonblocking");
-    let held = listener.try_clone().expect("held listener");
     let mut global = cccc_core::settings::load(home).expect("settings");
     global.remote_access =
         json!({"web_host":"127.0.0.1","web_port":listener.local_addr().expect("address").port()})
@@ -925,22 +922,7 @@ fn closing_web(home: &HomeLayout) -> (std::net::TcpListener, std::thread::JoinHa
             .cloned()
             .expect("remote access");
     cccc_core::settings::save(home, &global).expect("settings");
-    let closer = std::thread::spawn(move || {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            match listener.accept() {
-                Ok((stream, _)) => return drop(stream),
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::WouldBlock
-                        && std::time::Instant::now() < deadline =>
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                Err(error) => panic!("expected the delegated start request: {error}"),
-            }
-        }
-    });
-    (held, closer)
+    listener
 }
 
 #[test]
@@ -978,12 +960,13 @@ fn prompt_im_space_and_voice_operations_share_rust_state() {
         "im_set",
         json!({"group_id":group_id,"platform":"telegram","token_env":"TELEGRAM_TOKEN"}),
     );
-    // Without a configured port the start request would go to the default 8848, where a live
-    // Web may be listening; send it to a port this test holds and closes unanswered.
-    let (web, closer) = closing_web(&home);
+    // A different application can be listening on the saved port.
+    let other = unrelated_web_listener(&home);
     let start = raw_call(&home, "im_start", json!({"group_id":group_id}));
-    closer.join().expect("closing Web");
-    drop(web);
+    assert_eq!(
+        other.accept().expect_err("no connection").kind(),
+        std::io::ErrorKind::WouldBlock
+    );
     assert!(!start.ok);
     assert_eq!(
         start.error.as_ref().map(|error| error.code.as_str()),
@@ -991,6 +974,7 @@ fn prompt_im_space_and_voice_operations_share_rust_state() {
     );
     let status = call(&home, "im_status", json!({"group_id":group_id}));
     assert_eq!(status.result["configured"], true);
+    assert_eq!(status.result["enabled"], false);
     assert_eq!(status.result["running"], false);
     assert_eq!(status.result["adapter_available"], false);
 

@@ -83,6 +83,164 @@ async fn cli_override_is_replaced_by_saved_binding_when_apply_is_requested() {
     child.wait().await.expect("wait for CLI");
 }
 
+/// A new instance has no access tokens. Its own commands may still change what they manage, and
+/// nothing else may use what lets them.
+#[tokio::test]
+async fn chat_commands_need_no_token_and_open_nothing_else() {
+    use cccc_core::web_runtime_proof::{LOCAL_CLIENT, sign};
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let new_home = |name: &str| {
+        let home = HomeLayout::from_path(temp.path().join(name)).expect("home");
+        home.initialize().expect("initialize");
+        home
+    };
+    let (home, other) = (new_home("home"), new_home("other"));
+    let store = cccc_core::GroupStore::new(home.clone()).expect("store");
+    let group = store.create("Chat", "").expect("group").group_id;
+    let cccc = |home: &HomeLayout, args: &[&str]| {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_cccc"));
+        command
+            .args(args)
+            .env("CCCC_HOME", home.root())
+            .env_remove("CCCC_WEB_PORT")
+            .env_remove("CCCC_WEB_HOST")
+            .env_remove("CCCC_WEB_MODE")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        command
+    };
+    let platform = || {
+        let state = cccc_core::im_state::load(&store, &group).expect("bridge state");
+        state["config"]["platform"].as_str().map(str::to_owned)
+    };
+    let set = |home: &HomeLayout, options: &[&str], platform: &str| {
+        let mut args = options.to_vec();
+        args.extend([
+            "im",
+            "set",
+            platform,
+            "--token-env",
+            "UNSET",
+            "--group",
+            &group,
+        ]);
+        cccc(home, &args).status()
+    };
+    let record = home.daemon_dir().join("web_runtime.json");
+    let key = |name: &str| {
+        let runtime: Value = cccc_core::fs::read_json(&record).expect("Web runtime");
+        runtime[name].as_str().expect("runtime key").to_owned()
+    };
+    let credential = || sign(&key("runtime_client_key"), LOCAL_CLIENT).expect("credential");
+    let status = |answer: &str| answer.split(' ').nth(1).map(str::to_owned);
+    let body = json!({"group_id":group}).to_string();
+
+    let mut web = cccc(&home, &["--port", "0"]).spawn().expect("CCCC");
+    let port = wait_for_web_port(&home, &mut web).await;
+    let address = port.to_string();
+
+    // The commands work, from the terminal and through the daemon.
+    assert!(set(&home, &[], "telegram").await.expect("own").success());
+    assert_eq!(platform().as_deref(), Some("telegram"));
+    let stop = cccc_contracts::DaemonRequest {
+        v: 1,
+        op: "im_stop".into(),
+        args: json!({"group_id":group})
+            .as_object()
+            .cloned()
+            .expect("args"),
+    };
+    let stopped = cccc_client::DaemonClient::new(home.clone())
+        .call(&stop)
+        .await
+        .expect("daemon answer");
+    assert!(stopped.ok, "{stopped:?}");
+    let signed_in = cccc(&home, &["space", "auth", "status"]).status().await;
+    assert!(signed_in.expect("space auth status").success());
+
+    // A command of another home cannot change it.
+    let foreign = set(&other, &["--port", &address], "discord").await;
+    assert!(!foreign.expect("foreign command").success());
+
+    // The Web signs any challenge with its proof key, so that signature must open nothing.
+    let first = credential();
+    let ready = sign(&key("runtime_proof_key"), LOCAL_CLIENT).expect("signature");
+    let raw_key = key("runtime_client_key");
+    let group_path = format!("/api/v1/groups/{group}");
+    let proxied = format!("{first}\r\nX-Forwarded-For: 203.0.113.9");
+    let cookie = format!("\r\nCookie: cccc_access_{port}={first}");
+    for (what, method, path, bearer) in [
+        ("no credential", "POST", "/api/im/unset", ""),
+        ("the key itself", "POST", "/api/im/unset", &raw_key),
+        ("a readiness signature", "POST", "/api/im/unset", &ready),
+        ("a proxied request", "POST", "/api/im/unset", &proxied),
+        ("a cookie", "POST", "/api/im/unset", &cookie),
+        (
+            "access tokens",
+            "DELETE",
+            "/api/v1/access-tokens/any",
+            &first,
+        ),
+        (
+            "remote access",
+            "POST",
+            "/api/v1/remote_access/apply",
+            &first,
+        ),
+        ("a Group", "DELETE", &group_path, &first),
+        ("a longer path", "POST", "/api/im/set/other", &first),
+    ] {
+        let answer = request(port, method, path, &body, bearer).await;
+        assert_eq!(status(&answer).as_deref(), Some("401"), "{what}: {answer}");
+    }
+    assert_eq!(platform().as_deref(), Some("telegram"));
+    let accepted = request(port, "POST", "/api/im/unset", &body, &first).await;
+    assert_eq!(status(&accepted).as_deref(), Some("200"), "{accepted}");
+    assert!(!accepted.to_ascii_lowercase().contains("set-cookie"));
+
+    // With any access token, even one for a single Group, it opens nothing.
+    let tokens = AccessTokenStore::new(home.clone()).expect("token store");
+    let member = tokens
+        .create("member", vec![group.clone()], false, None)
+        .expect("Group token");
+    let refused = request(port, "POST", "/api/im/unset", &body, &first).await;
+    assert_eq!(status(&refused).as_deref(), Some("401"), "{refused}");
+    assert!(!set(&home, &[], "discord").await.expect("own").success());
+    let removed = tokens.delete(&member.token_id()).expect("remove token");
+    assert!(removed.is_some());
+
+    // It ends with the Web it belongs to, and a read-only Web takes none.
+    for mode in ["exhibit", "normal"] {
+        web.kill().await.expect("stop CCCC");
+        std::fs::remove_file(&record).expect("remove the old record");
+        web = cccc(&home, &["--port", "0"])
+            .env("CCCC_WEB_MODE", mode)
+            .spawn()
+            .expect("CCCC");
+        let port = wait_for_web_port(&home, &mut web).await;
+        let own = if mode == "normal" { "200" } else { "401" };
+        for (bearer, expected) in [(first.clone(), "401"), (credential(), own)] {
+            let answer = request(port, "POST", "/api/im/unset", &body, &bearer).await;
+            assert_eq!(
+                status(&answer).as_deref(),
+                Some(expected),
+                "{mode}: {answer}"
+            );
+        }
+    }
+
+    // An administrator's command works as before.
+    tokens
+        .create("admin", Vec::new(), true, None)
+        .expect("admin token");
+    assert!(set(&home, &[], "discord").await.expect("own").success());
+    assert_eq!(platform().as_deref(), Some("discord"));
+    web.kill().await.expect("stop CCCC");
+}
+
 async fn free_port() -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

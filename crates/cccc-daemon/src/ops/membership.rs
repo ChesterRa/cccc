@@ -14,6 +14,7 @@ use crate::dispatch::{OpError, OpResult, bool_arg, object, string_arg};
 #[path = "membership/web_runtime.rs"]
 mod web_runtime;
 pub(crate) use web_runtime::validated_live_web_binding;
+pub use web_runtime::web_bearer;
 #[path = "membership/restore.rs"]
 mod restore;
 pub(crate) use restore::ReachRestore;

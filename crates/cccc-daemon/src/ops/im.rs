@@ -3,9 +3,8 @@ use super::operation::{
     Policy::{Read, Write},
 };
 use cccc_contracts::{DaemonRequest, utc_now};
-use cccc_core::access_tokens::AccessTokenStore;
 use cccc_core::im_state;
-use cccc_core::{GroupStore, HomeLayout, settings};
+use cccc_core::{GroupStore, HomeLayout};
 use serde_json::{Map, Value, json};
 use std::fmt;
 use std::io;
@@ -74,7 +73,7 @@ fn set(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 .is_some_and(|cause| cause.is::<WebOwnsConfig>()) =>
         {
             config.insert("group_id".into(), json!(group_id));
-            let mut result = delegate_im_action(home, "set", &Value::Object(config))?;
+            let mut result = delegate_im_action(home, "set", &Value::Object(config), None)?;
             result.insert("group_id".into(), json!(group_id));
             Ok(result)
         }
@@ -103,7 +102,7 @@ fn unset(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         Ok(false)
     })?;
     if delegated {
-        return delegate_worker_action(home, &group_id, "unset");
+        return delegate_im_action(home, "unset", &json!({"group_id":group_id}), None);
     }
     object(json!({"group_id":group_id,"configured":false}))
 }
@@ -114,36 +113,55 @@ fn running(home: &HomeLayout, request: &DaemonRequest, running: bool) -> OpResul
     if running && !current.get("config").is_some_and(Value::is_object) {
         return Err(OpError::new("invalid_state", "IM bridge is not configured"));
     }
-    let web_owned = web_owns_config(current.get("config"));
-    if running {
-        return delegate_start(home, &group_id).inspect_err(|error| {
-            let _ = update(home, &group_id, |state| {
-                if web_owned || web_owns_config(state.get("config")) {
-                    return Ok(());
-                }
-                state.insert("enabled".into(), Value::Bool(true));
-                state.insert("running".into(), Value::Bool(false));
-                state.insert("pid".into(), Value::Null);
-                state.insert("adapter_available".into(), Value::Bool(false));
-                state.insert("last_error".into(), json!(error.message));
-                state.insert("updated_at".into(), json!(utc_now()));
-                Ok(())
-            });
-        });
+    delegate_im_action(
+        home,
+        if running { "start" } else { "stop" },
+        &json!({"group_id":group_id}),
+        Some((&group_id, &current)),
+    )
+}
+
+/// An unanswered identity check alone does not mean Web stopped. Hold its
+/// instance lock through the write, before any worker request has been sent.
+fn record_offline(
+    home: &HomeLayout,
+    group_id: &str,
+    previous: &Value,
+    stopping: bool,
+) -> Result<Option<&'static str>, OpError> {
+    if !previous["config"].is_object() {
+        return Ok(None);
     }
-    delegate_worker_action(home, &group_id, "stop").inspect_err(|error| {
-        let _ = update(home, &group_id, |state| {
-            if web_owned || web_owns_config(state.get("config")) {
-                return Ok(());
-            }
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(home.daemon_dir().join("cccc-web.lock"))
+        .map_err(OpError::io)?;
+    if fs2::FileExt::try_lock_exclusive(&lock).is_err() {
+        return Ok(None);
+    }
+    update(home, group_id, |state| {
+        if state.get("config") != previous.get("config") {
+            return Ok(None);
+        }
+        state.insert("running".into(), Value::Bool(false));
+        state.insert("pid".into(), Value::Null);
+        state.insert("adapter_available".into(), Value::Bool(false));
+        state.insert("updated_at".into(), json!(utc_now()));
+        // Only Web can change Mattermost's automatic startup setting.
+        if stopping && !web_owns_config(state.get("config")) {
             state.insert("enabled".into(), Value::Bool(false));
-            state.insert("running".into(), Value::Bool(false));
-            state.insert("pid".into(), Value::Null);
-            state.insert("adapter_available".into(), Value::Bool(false));
-            state.insert("last_error".into(), json!(error.message));
-            state.insert("updated_at".into(), json!(utc_now()));
-            Ok(())
-        });
+            state.insert("last_error".into(), Value::Null);
+            Ok(Some(
+                "CCCC Web is not running. The bridge will not start automatically next time.",
+            ))
+        } else {
+            Ok(Some(
+                "CCCC Web is not running. Automatic startup is unchanged.",
+            ))
+        }
     })
 }
 
@@ -151,36 +169,26 @@ fn web_owns_config(config: Option<&Value>) -> bool {
     config.and_then(|value| value["platform"].as_str()) == Some("mattermost")
 }
 
-fn delegate_start(home: &HomeLayout, group_id: &str) -> OpResult {
-    delegate_worker_action(home, group_id, "start")
-}
-
-fn delegate_worker_action(home: &HomeLayout, group_id: &str, action: &str) -> OpResult {
-    delegate_im_action(home, action, &json!({"group_id":group_id}))
-}
-
-fn delegate_im_action(home: &HomeLayout, action: &str, body: &Value) -> OpResult {
-    let global = settings::load(home).map_err(OpError::io)?;
-    let host = global
-        .remote_access
-        .get("web_host")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("127.0.0.1");
-    let host = if matches!(host, "0.0.0.0" | "::") {
-        "127.0.0.1"
-    } else {
-        host
+fn delegate_im_action(
+    home: &HomeLayout,
+    action: &str,
+    body: &Value,
+    bridge: Option<(&str, &Value)>,
+) -> OpResult {
+    let Ok(binding) = crate::ops::validated_live_web_binding(home) else {
+        let message = match bridge {
+            Some((group_id, current)) => record_offline(home, group_id, current, action == "stop")?,
+            None => None,
+        };
+        return Err(OpError::new(
+            "adapter_unavailable",
+            message.unwrap_or(
+                "Could not verify CCCC Web. Check that it is running with this CCCC_HOME.",
+            ),
+        ));
     };
-    let port = global
-        .remote_access
-        .get("web_port")
-        .and_then(Value::as_u64)
-        .and_then(|value| u16::try_from(value).ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(8848);
-    let endpoint = format!("http://{}:{port}/api/im/{action}", url_host(host));
+    let origin = binding.origin();
+    let endpoint = format!("{origin}/api/im/{action}");
     let mut builder = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none());
@@ -191,30 +199,23 @@ fn delegate_im_action(home: &HomeLayout, action: &str, body: &Value) -> OpResult
     }
     let client = builder.build().map_err(OpError::invalid)?;
     let mut request = client.post(endpoint).json(body);
-    if let Some(token) = AccessTokenStore::new(home.clone())
-        .map_err(OpError::io)?
-        .list()
-        .map_err(OpError::io)?
-        .into_iter()
-        .find(|token| token.is_admin)
-    {
-        request = request.bearer_auth(token.token);
+    if let Some(bearer) = crate::ops::web_bearer(home, &origin).map_err(OpError::io)? {
+        request = request.bearer_auth(bearer);
     }
-    let response = request.send().map_err(|error| {
-        OpError::new(
-            "adapter_unavailable",
-            format!(
-                "Rust IM network worker {action} requires the Web service; run `cccc` ({error})"
-            ),
-        )
-    })?;
+    let response = match request.send() {
+        Ok(response) => response,
+        Err(error) if error.is_connect() => {
+            return Err(OpError::new(
+                "adapter_unavailable",
+                format!(
+                    "Could not connect to CCCC Web for IM {action}; check that CCCC is running"
+                ),
+            ));
+        }
+        Err(_) => return Err(unconfirmed(action)),
+    };
     let status = response.status();
-    let body = response.json::<Value>().map_err(|error| {
-        OpError::new(
-            "adapter_unavailable",
-            format!("Rust Web returned an invalid IM response: {error}"),
-        )
-    })?;
+    let body = response.json::<Value>().map_err(|_| unconfirmed(action))?;
     if !status.is_success() || body.get("ok").and_then(Value::as_bool) != Some(true) {
         let message = body
             .pointer("/error/message")
@@ -233,15 +234,16 @@ fn delegate_im_action(home: &HomeLayout, action: &str, body: &Value) -> OpResult
     body.get("result")
         .and_then(Value::as_object)
         .cloned()
-        .ok_or_else(|| OpError::new("adapter_unavailable", "Rust Web returned no IM result"))
+        .ok_or_else(|| unconfirmed(action))
 }
 
-fn url_host(host: &str) -> String {
-    if host.contains(':') && !host.starts_with('[') {
-        format!("[{host}]")
-    } else {
-        host.to_owned()
-    }
+fn unconfirmed(action: &str) -> OpError {
+    OpError::new(
+        "adapter_unavailable",
+        format!(
+            "Could not confirm whether CCCC Web completed IM {action}. Check the bridge before trying again."
+        ),
+    )
 }
 
 fn status_payload(group_id: &str, value: &Value) -> Value {
@@ -446,10 +448,7 @@ fn legacy_target_from_key(key: &str) -> (String, Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        bind, delegate_start, map_state_error, revoke, running, set, status_payload, unset,
-        url_host,
-    };
+    use super::{bind, load, map_state_error, revoke, running, set, status_payload, unset};
     use cccc_contracts::DaemonRequest;
     use cccc_core::{GroupStore, HomeLayout, im_state, settings};
     use serde_json::{Value, json};
@@ -475,7 +474,7 @@ mod tests {
                 let length = header
                     .lines()
                     .find_map(|line| line.strip_prefix("content-length:"))
-                    .expect("fixture content length")
+                    .unwrap_or("0")
                     .trim()
                     .parse::<usize>()
                     .expect("valid content length");
@@ -509,13 +508,6 @@ mod tests {
                 "POST /api/im/stop HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}"
             );
         }
-    }
-
-    #[test]
-    fn web_url_brackets_ipv6_hosts() {
-        assert_eq!(url_host("::1"), "[::1]");
-        assert_eq!(url_host("[::1]"), "[::1]");
-        assert_eq!(url_host("127.0.0.1"), "127.0.0.1");
     }
 
     #[test]
@@ -816,125 +808,56 @@ mod tests {
     }
 
     #[test]
-    fn daemon_im_start_delegates_to_the_web_owned_worker() {
-        let temp = tempfile::tempdir().expect("temp");
-        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-        home.initialize().expect("initialize");
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
-        let port = listener.local_addr().expect("address").port();
-        let mut global = settings::load(&home).expect("settings");
-        global.remote_access = json!({"web_host":"127.0.0.1","web_port":port})
-            .as_object()
-            .cloned()
-            .expect("remote access");
-        settings::save(&home, &global).expect("save settings");
-
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("accept");
-            let request = read_http_request(&mut stream);
-            assert!(request.starts_with("POST /api/im/start HTTP/1.1"));
-            assert!(request.contains("\"group_id\":\"g_test\""));
-            let body = r#"{"ok":true,"result":{"group_id":"g_test","running":true,"adapter_available":true}}"#;
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            )
-            .expect("write response");
-        });
-
-        let result = delegate_start(&home, "g_test").expect("delegated start");
-        assert_eq!(result["running"], true);
-        assert_eq!(result["adapter_available"], true);
-        server.join().expect("server");
-    }
-
-    #[test]
-    fn daemon_im_stop_delegates_to_the_web_owned_worker() {
-        let temp = tempfile::tempdir().expect("temp");
-        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-        home.initialize().expect("initialize");
-        let store = GroupStore::new(home.clone()).expect("store");
-        let group = store.create("IM stop", "").expect("group");
-        im_state::update(&store, &group.group_id, |value| {
-            *value = json!({
-                "config":{"platform":"weixin"},
-                "enabled":true,
-                "running":true,
-                "adapter_available":true
+    fn bridge_actions_delegate_to_the_verified_web_worker() {
+        for action in ["start", "stop"] {
+            let (_temp, home, group_id, request) = bridge_request("telegram", action);
+            let start = action == "start";
+            let server = mock_management_web(&home, move |_| {
+                Some(json!({"ok":true,"result":{"running":start}}))
             });
-            Ok(())
-        })
-        .expect("state");
-
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
-        listener.set_nonblocking(true).expect("nonblocking");
-        let port = listener.local_addr().expect("address").port();
-        let mut global = settings::load(&home).expect("settings");
-        global.remote_access = json!({"web_host":"127.0.0.1","web_port":port})
-            .as_object()
-            .cloned()
-            .expect("remote access");
-        settings::save(&home, &global).expect("save settings");
-
-        let server = std::thread::spawn(move || {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-            while std::time::Instant::now() < deadline {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let request = read_http_request(&mut stream);
-                        let body = r#"{"ok":true,"result":{"group_id":"g_test","running":false,"adapter_available":false}}"#;
-                        write!(
-                            stream,
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            body.len(),
-                            body
-                        )
-                        .expect("write response");
-                        return request;
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(10));
-                    }
-                    Err(error) => panic!("accept: {error}"),
-                }
-            }
-            String::new()
-        });
-
-        let request = DaemonRequest {
-            v: 1,
-            op: "im_stop".into(),
-            args: json!({"group_id":group.group_id})
-                .as_object()
-                .cloned()
-                .expect("args"),
-        };
-        let result = running(&home, &request, false).expect("delegated stop");
-        assert_eq!(result["running"], false);
-        let observed = server.join().expect("server");
-        assert!(observed.starts_with("POST /api/im/stop HTTP/1.1"));
-        assert!(observed.contains(&format!("\"group_id\":\"{}\"", group.group_id)));
+            let result = running(&home, &request, start).expect("delegated");
+            assert_eq!(result["running"], start);
+            let sent = server.join().expect("server");
+            assert!(sent.starts_with(&format!("POST /api/im/{action} HTTP/1.1")));
+            assert!(sent.contains(&format!("\"group_id\":\"{group_id}\"")));
+        }
     }
 
     fn mock_management_web(
         home: &HomeLayout,
-        respond: impl FnOnce(&str) -> Value + Send + 'static,
+        respond: impl FnOnce(&str) -> Option<Value> + Send + 'static,
     ) -> std::thread::JoinHandle<String> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
         listener.set_nonblocking(true).expect("nonblocking");
-        let mut global = settings::load(home).expect("settings");
-        global.remote_access = json!({"web_host":"127.0.0.1","web_port":listener.local_addr().expect("address").port()})
-            .as_object().cloned().expect("remote access");
-        settings::save(home, &global).expect("settings");
+        let port = listener.local_addr().expect("address").port();
+        cccc_core::fs::write_secret_json(
+            &home.daemon_dir().join("web_runtime.json"),
+            &json!({"pid":std::process::id(),"host":"127.0.0.1","port":port,
+                "runtime_id":"im-test","runtime_proof_key":"im-test-key"}),
+        )
+        .expect("record test Web");
         std::thread::spawn(move || {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
             loop {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         let request = read_http_request(&mut stream);
-                        let body = respond(&request).to_string();
+                        if let Some(challenge) = request
+                            .split_whitespace()
+                            .nth(1)
+                            .and_then(|path| path.strip_prefix("/api/v1/ready?challenge="))
+                        {
+                            let proof =
+                                cccc_core::web_runtime_proof::sign("im-test-key", challenge)
+                                    .expect("proof");
+                            let body = json!({"ok":true,"result":{"web":"ready","runtime_id":"im-test","proof":proof}}).to_string();
+                            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).expect("ready");
+                            continue;
+                        }
+                        let Some(reply) = respond(&request) else {
+                            return request;
+                        };
+                        let body = reply.to_string();
                         write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).expect("response");
                         return request;
                     }
@@ -950,42 +873,22 @@ mod tests {
         })
     }
 
-    /// Holds a port of its own and closes each connection unanswered, so a request fails as
-    /// if no Web service ran, without releasing the port to another test's mock server. The
-    /// caller keeps the returned listener until its requests are done.
-    fn closing_management_web(
-        home: &HomeLayout,
-        connections: usize,
-    ) -> (std::net::TcpListener, std::thread::JoinHandle<()>) {
+    // The saved address can now belong to another application.
+    fn unrelated_listener(home: &HomeLayout) -> std::net::TcpListener {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
         listener.set_nonblocking(true).expect("nonblocking");
-        let held = listener.try_clone().expect("held listener");
         let mut global = settings::load(home).expect("settings");
         global.remote_access = json!({"web_host":"127.0.0.1","web_port":listener.local_addr().expect("address").port()})
             .as_object().cloned().expect("remote access");
         settings::save(home, &global).expect("settings");
-        let closer = std::thread::spawn(move || {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            let mut closed = 0;
-            while closed < connections {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        drop(stream);
-                        closed += 1;
-                    }
-                    Err(error)
-                        if error.kind() == std::io::ErrorKind::WouldBlock
-                            && std::time::Instant::now() < deadline =>
-                    {
-                        std::thread::sleep(std::time::Duration::from_millis(10));
-                    }
-                    Err(error) => panic!(
-                        "expected {connections} management requests, closed {closed}: {error}"
-                    ),
-                }
-            }
-        });
-        (held, closer)
+        listener
+    }
+
+    fn assert_no_request(listener: &std::net::TcpListener) {
+        assert_eq!(
+            listener.accept().expect_err("no connection").kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
@@ -1036,7 +939,9 @@ mod tests {
                         assert_eq!(payload["app_token_env"], "APP_TOKEN");
                     }
                 }
-                json!({"ok":true,"result":{"group_id":expected_id,"configured":target != "unset","platform":target}})
+                Some(
+                    json!({"ok":true,"result":{"group_id":expected_id,"configured":target != "unset","platform":target}}),
+                )
             });
             let mut args = json!({"group_id":group_id,"by":"user","platform":target,"bot_token_env":"NEW_TOKEN","app_token_env":"APP_TOKEN","mattermost_url":"https://new.example.test/chat/","files":{"enabled":false,"max_mb":3}});
             if leave_blank {
@@ -1063,7 +968,61 @@ mod tests {
     }
 
     #[test]
-    fn mattermost_delegation_errors_preserve_web_state_and_legacy_errors_keep_old_behavior() {
+    fn rejected_bridge_actions_do_not_change_the_saved_state() {
+        for platform in ["telegram", "mattermost"] {
+            for action in ["start", "stop", "set", "unset"] {
+                if platform == "telegram" && matches!(action, "set" | "unset") {
+                    continue;
+                }
+                let (_temp, home, group_id, request) = bridge_request(platform, action);
+                let before = load(&home, &group_id).expect("before");
+                let server = mock_management_web(&home, |_| {
+                    Some(json!({"ok":false,"error":{"code":"fixture","message":"Web rejected"}}))
+                });
+                let error = match action {
+                    "set" => set(&home, &request),
+                    "unset" => unset(&home, &request),
+                    _ => running(&home, &request, action == "start"),
+                }
+                .expect_err("rejected");
+                assert_eq!(error.code, "adapter_unavailable");
+                assert_eq!(error.message, "Web rejected");
+                let sent = server.join().expect("server");
+                assert!(sent.starts_with(&format!("POST /api/im/{action} ")));
+                assert_eq!(load(&home, &group_id).expect("after"), before);
+            }
+        }
+    }
+
+    fn bridge_request(
+        platform: &str,
+        action: &str,
+    ) -> (tempfile::TempDir, HomeLayout, String, DaemonRequest) {
+        let temp = tempfile::tempdir().expect("temp");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group_id = store.create("IM failure", "").expect("group").group_id;
+        let active = action != "start";
+        let config = json!({"platform":platform,"bot_token_env":"TOKEN","mattermost_url":"https://mm.example.test"});
+        im_state::update(&store,&group_id, |value| {
+            *value = json!({"config":config,"enabled":active,"running":active,"adapter_available":active,
+                "pid":active.then_some(42),"last_error":"prior"});
+            Ok(())
+        }).expect("initial bridge");
+        let mut args = config.as_object().expect("config").clone();
+        args.insert("group_id".into(), json!(group_id));
+        args.insert("bot_token_env".into(), json!("NEW_TOKEN"));
+        let request = DaemonRequest {
+            v: 1,
+            op: format!("im_{action}"),
+            args,
+        };
+        (temp, home, group_id, request)
+    }
+
+    #[test]
+    fn worker_errors_do_not_overwrite_a_web_commit() {
         for (from, to) in [
             ("mattermost", "mattermost"),
             ("mattermost", "telegram"),
@@ -1071,64 +1030,116 @@ mod tests {
             ("telegram", "telegram"),
         ] {
             for action in ["start", "stop"] {
-                let temp = tempfile::tempdir().expect("temp");
-                let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
-                home.initialize().expect("home");
-                let store = GroupStore::new(home.clone()).expect("store");
-                let group_id = store.create("IM failure", "").expect("group").group_id;
-                let initial = json!({"config":{"platform":from,"bot_token_env":"TOKEN","mattermost_url":"https://mm.example.test"},"enabled":false,"running":true,"adapter_available":true,"pid":42,"last_error":"new owner"});
-                im_state::update(&store, &group_id, |value| {
-                    *value = initial.clone();
-                    Ok(())
-                })
-                .expect("state");
-                let mut replacement = initial;
-                replacement["config"]["platform"] = json!(to);
-                let expected = replacement.clone();
+                let (_temp, home, group_id, request) = bridge_request(from, action);
                 let server_home = home.clone();
                 let server_group = group_id.clone();
+                let (tx, rx) = std::sync::mpsc::channel();
                 let server = mock_management_web(&home, move |_| {
                     let store = GroupStore::new(server_home).expect("store");
-                    im_state::update(&store, &server_group, |value| {
-                        *value = replacement;
+                    im_state::update(&store, &server_group, |state| {
+                        state["config"]["platform"] = json!(to);
+                        state["config"]["bot_token_env"] = json!("OTHER");
+                        state["enabled"] = json!(action == "start");
+                        state["running"] = json!(false);
+                        state["pid"] = Value::Null;
+                        state["last_error"] = if action == "start" {
+                            json!("adapter failed")
+                        } else {
+                            Value::Null
+                        };
                         Ok(())
                     })
-                    .expect("replacement");
-                    json!({"ok":false,"error":{"code":"fixture","message":"Web rejected"}})
+                    .expect("Web commit");
+                    tx.send(im_state::load(&store, &server_group).expect("committed"))
+                        .expect("send snapshot");
+                    // Startup failed in Web. Stop succeeded, but its reply never arrived.
+                    (action == "start")
+                        .then(|| json!({"ok":false,"error":{"message":"Web rejected"}}))
                 });
-                let request = DaemonRequest {
-                    v: 1,
-                    op: format!("im_{action}"),
-                    args: json!({"group_id":group_id})
-                        .as_object()
-                        .cloned()
-                        .expect("args"),
-                };
-                let error = running(&home, &request, action == "start").expect_err("rejected");
+                let error = running(&home, &request, action == "start").expect_err("no success");
                 assert_eq!(error.code, "adapter_unavailable");
-                assert_eq!(error.message, "Web rejected");
-                server.join().expect("server");
-                let actual = im_state::load(&store, &group_id).expect("after");
-                if from == "mattermost" || to == "mattermost" {
-                    // Normalize the expected value through the same entry point to include native defaults.
-                    im_state::update(&store, &group_id, |value| {
-                        *value = expected;
-                        Ok(())
-                    })
-                    .expect("expected");
-                    assert_eq!(
-                        actual,
-                        im_state::load(&store, &group_id).expect("normalized expected")
-                    );
-                } else {
-                    assert_eq!(actual["enabled"], action == "start");
-                    assert_eq!(actual["running"], false);
-                    assert_eq!(actual["adapter_available"], false);
-                    assert_eq!(actual["pid"], Value::Null);
-                    assert_eq!(actual["last_error"], "Web rejected");
+                if action == "stop" {
+                    assert!(error.message.contains("Could not confirm"));
                 }
+                server.join().expect("server");
+                assert_eq!(
+                    load(&home, &group_id).expect("after"),
+                    rx.recv().expect("snapshot")
+                );
             }
         }
+    }
+
+    #[test]
+    fn offline_actions_reconcile_runtime_only_when_the_web_is_stopped() {
+        for (platform, action, enabled, web_running) in [
+            ("telegram", "start", false, false),
+            ("telegram", "start", true, false),
+            ("telegram", "stop", true, false),
+            ("telegram", "start", false, true),
+            ("telegram", "stop", true, true),
+            ("mattermost", "start", false, false),
+            ("mattermost", "stop", true, false),
+        ] {
+            let (_temp, home, group_id, request) = bridge_request(platform, action);
+            let unrelated = unrelated_listener(&home);
+            let store = GroupStore::new(home.clone()).expect("store");
+            im_state::update(&store, &group_id, |state| {
+                state["enabled"] = json!(enabled);
+                state["running"] = json!(true);
+                state["adapter_available"] = json!(true);
+                state["pid"] = json!(42);
+                Ok(())
+            })
+            .expect("stale state");
+            let lock =
+                std::fs::File::create(home.daemon_dir().join("cccc-web.lock")).expect("lock");
+            if web_running {
+                fs2::FileExt::try_lock_exclusive(&lock).expect("Web owns its lock");
+            }
+            let before = load(&home, &group_id).expect("before");
+            let error = running(&home, &request, action == "start").expect_err("no verified Web");
+            assert_eq!(error.code, "adapter_unavailable");
+            assert_no_request(&unrelated);
+            let after = load(&home, &group_id).expect("after");
+            if web_running {
+                assert!(error.message.contains("verify"));
+                assert_eq!(after, before);
+                continue;
+            }
+            assert_eq!(after["config"], before["config"]);
+            assert_eq!(after["running"], false);
+            assert_eq!(after["adapter_available"], false);
+            assert!(after["pid"].is_null());
+            if action == "stop" && platform == "telegram" {
+                assert!(error.message.contains("will not start automatically"));
+                assert_eq!(after["enabled"], false);
+                assert!(after["last_error"].is_null());
+            } else {
+                assert!(error.message.contains("unchanged"));
+                assert_eq!(after["enabled"], enabled);
+                assert_eq!(after["last_error"], "prior");
+            }
+        }
+    }
+
+    #[test]
+    fn offline_stop_leaves_a_replacement_bridge_alone() {
+        let (_temp, home, group_id, _) = bridge_request("telegram", "stop");
+        let before = load(&home, &group_id).expect("before");
+        let store = GroupStore::new(home.clone()).expect("store");
+        im_state::update(&store, &group_id, |state| {
+            state["config"]["bot_token_env"] = json!("REPLACEMENT");
+            Ok(())
+        })
+        .expect("replace bridge");
+        let replacement = load(&home, &group_id).expect("replacement");
+        assert!(
+            super::record_offline(&home, &group_id, &before, true)
+                .expect("check")
+                .is_none()
+        );
+        assert_eq!(load(&home, &group_id).expect("after"), replacement);
     }
 
     #[test]
@@ -1139,9 +1150,7 @@ mod tests {
             home.initialize().expect("home");
             let store = GroupStore::new(home.clone()).expect("store");
             let group_id = store.create("IM no Web", "").expect("group").group_id;
-            // Mattermost asks the Web service twice; Telegram saves locally.
-            let (held_port, web) =
-                closing_management_web(&home, if platform == "mattermost" { 2 } else { 0 });
+            let unrelated = unrelated_listener(&home);
             im_state::update(&store, &group_id, |value| { *value = json!({"config":{"platform":platform,"bot_token_env":"OLD","mattermost_url":"https://old.example.test"},"running":true}); Ok(()) }).expect("state");
             let before = im_state::load(&store, &group_id).expect("before");
             let request = DaemonRequest { v:1, op:"im_set".into(), args:json!({"group_id":group_id,"platform":platform,"bot_token_env":"NEW","mattermost_url":"https://new.example.test"}).as_object().cloned().expect("args") };
@@ -1172,8 +1181,7 @@ mod tests {
                 );
                 assert!(im_state::load(&store, &group_id).expect("cleared")["config"].is_null());
             }
-            web.join().expect("closing Web");
-            drop(held_port);
+            assert_no_request(&unrelated);
         }
     }
 
@@ -1193,7 +1201,7 @@ mod tests {
         })
         .expect("configure Telegram");
         let before = store.load(&group_id).expect("group before save");
-        let (_port, web) = closing_management_web(&home, 1);
+        let unrelated = unrelated_listener(&home);
         let request = DaemonRequest {
             v: 1,
             op: "im_set".into(),
@@ -1202,7 +1210,7 @@ mod tests {
         };
         let error = set(&home, &request).expect_err("Mattermost requires the Web writer");
         assert_eq!(error.code, "adapter_unavailable");
-        web.join().expect("closing Web");
+        assert_no_request(&unrelated);
         assert_eq!(store.load(&group_id).expect("group after save"), before);
     }
 }

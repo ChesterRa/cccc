@@ -120,7 +120,9 @@ from the Web.
 #### Keeping agents when the service stops {#systemd-keep-agents}
 
 To update CCCC in a service, choose **Keep agents and Group terminals running**
-[in the Web](#upgrade). A successful update keeps the service running. With
+[in the Web](#upgrade), or run `cccc update` as the account and with the
+`CCCC_HOME` of the service. Use the command only when both it and the running service are newer
+than 0.4.87 and use the same installation. An earlier one stops the agents. A successful update keeps the service running. With
 `Restart=on-failure`, if the new version does not start, CCCC can try to
 [restore a previous version](#starting-after-an-interrupted-release-update) that
 it was tested with. Check that your agents are back afterwards.
@@ -133,7 +135,7 @@ With `KillMode=process` they can keep running after CCCC exits. systemd
 [advises against this setting](https://manpages.ubuntu.com/manpages/noble/man5/systemd.kill.5.html)
 because processes can outlive the service. For example, the agents can keep
 running if CCCC does not respond to a normal stop. With `Restart=always`, systemd can
-also start the old version again before `cccc update` runs.
+also start the old version again before an installer runs.
 
 ### Health Baseline
 
@@ -275,12 +277,13 @@ applies to every return to 0.4.84 or earlier.
 - For a planned stop, use `--keep-agents` to keep agents. A plain `cccc daemon stop`
   stops them, and on Linux and macOS so does closing the terminal that runs
   `cccc daemon run`.
-- If systemd runs CCCC, do not use the next step: [update from the
-  Web](#systemd-keep-agents) instead.
-- To update without stopping agents, run `cccc daemon stop --keep-agents`, then
-  `cccc update`, then `cccc daemon start`. `cccc update` on its own restarts a running
-  daemon, which stops its agents.
-- On Windows, `cccc update` can return before the files are replaced. If it says
+- To update without stopping agents, run `cccc update` while CCCC runs with its Web, as
+  `cccc` starts it, or update from the Web. Both also work [in a systemd
+  service](#systemd-keep-agents). If CCCC finds beforehand that it cannot keep them, the
+  update does not start. `cccc update --stop-agents` stops them for the update.
+- If only the daemon runs, run `cccc daemon stop --keep-agents`, then `cccc update`, then
+  `cccc daemon start`. Do not do this in a systemd service.
+- On Windows without a running Web, `cccc update` can return before the files are replaced. If it says
   `Started CCCC updater`, wait for `Installed CCCC` before you start CCCC with your
   usual command. If this is already the latest version, start CCCC right away.
   The first update from 0.4.84 or earlier stops the agents, so let active work

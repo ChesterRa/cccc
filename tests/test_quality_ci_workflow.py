@@ -356,9 +356,14 @@ def test_nightly_workflow_owns_slow_native_verification() -> None:
         "rust-dist",
         "browser-surface",
         "windows-installer",
+        "update-command",
         "notify-failure",
     }
-    # Only the Windows checks are Python scripts.
+    command = jobs["update-command"]
+    systems = {row["os"].partition("-")[0] for row in command["strategy"]["matrix"]["include"]}
+    assert systems == {"ubuntu", "macos", "windows"}
+    assert "attended_update.py command" in _runs(command)
+    # The other jobs use the Python that their runner brings along.
     assert {
         name
         for name, job in jobs.items()

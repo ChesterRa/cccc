@@ -44,6 +44,7 @@ async fn status(State(state): State<AppState>) -> ApiResult {
     Ok(Json(json!({"ok":true,"result":{
         "status":checker.status(),
         "in_place":hook.as_ref().is_some_and(|hook| hook.release_in_place()),
+        "install_dir":hook.as_ref().and_then(|hook| hook.install_dir()),
         "local_restart":hook.as_ref().is_some_and(|hook| hook.local_restart())
     }})))
 }

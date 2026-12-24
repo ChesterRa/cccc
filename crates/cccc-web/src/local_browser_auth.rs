@@ -44,6 +44,40 @@ fn allowed_for_peer(request: &Request, peer_is_loopback: bool) -> bool {
     })
 }
 
+/// A `cccc` command of the user this Web runs for: it shows that it read the key in this home's
+/// private runtime record, which changes with every start of the Web. It may make only the changes
+/// that those commands make through the Web, never touch access tokens, sessions or remote access.
+/// Requests with forwarding headers do not qualify.
+pub(crate) fn local_command(request: &Request, bearer: &str, client_key: &str) -> bool {
+    use cccc_core::web_runtime_proof::{LOCAL_CLIENT, verify};
+    peer_is_loopback(request)
+        && !came_through_proxy(request.headers())
+        && request.method() == Method::POST
+        && command_change(request.uri().path())
+        && verify(client_key, LOCAL_CLIENT, bearer)
+}
+
+/// The changes that `cccc im`, `cccc space auth` and `cccc update` make. What they read is open to this
+/// computer without a credential.
+fn command_change(path: &str) -> bool {
+    let space_sign_in = path
+        .strip_prefix("/api/v1/space/providers/")
+        .and_then(|rest| rest.strip_suffix("/auth"))
+        .is_some_and(|provider| !provider.is_empty() && !provider.contains('/'));
+    space_sign_in
+        || matches!(
+            path,
+            "/api/im/set"
+                | "/api/im/unset"
+                | "/api/im/start"
+                | "/api/im/stop"
+                | "/api/im/bind"
+                | "/api/im/pending/reject"
+                | "/api/im/revoke"
+                | "/api/v1/update/start"
+        )
+}
+
 /// A write from a program on this computer that is not a browser: it sends neither Origin nor
 /// Referer. It is refused like any unproven caller; this only picks the words of the refusal.
 pub(crate) fn loopback_script_write(request: &Request) -> bool {
@@ -153,6 +187,45 @@ mod tests {
             None,
             Some("127.0.0.1")
         )));
+    }
+
+    #[test]
+    fn a_command_must_come_from_this_computer() {
+        use cccc_core::web_runtime_proof::{LOCAL_CLIENT, sign};
+        let credential = sign("key", LOCAL_CLIENT).expect("credential");
+        for (peer, method, path, expected) in [
+            ([127, 0, 0, 1], Method::POST, "/api/im/start", true),
+            ([127, 0, 0, 1], Method::POST, "/api/im/bind", true),
+            ([127, 0, 0, 1], Method::POST, "/api/im/pending/reject", true),
+            ([127, 0, 0, 1], Method::POST, "/api/im/revoke", true),
+            (
+                [127, 0, 0, 1],
+                Method::POST,
+                "/api/v1/space/providers/notebooklm/auth",
+                true,
+            ),
+            (
+                [127, 0, 0, 1],
+                Method::POST,
+                "/api/v1/space/providers/notebooklm/credential",
+                false,
+            ),
+            ([127, 0, 0, 1], Method::PUT, "/api/im/start", false),
+            ([192, 0, 2, 7], Method::POST, "/api/im/start", false),
+        ] {
+            let mut request = Request::builder()
+                .method(&method)
+                .uri(path)
+                .header(header::HOST, "127.0.0.1:8848")
+                .body(Body::empty())
+                .expect("request");
+            request
+                .extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from((peer, 50000))));
+            let accepted = local_command(&request, &credential, "key");
+            assert_eq!(accepted, expected, "{peer:?} {method} {path}");
+            assert!(!local_command(&request, &credential, "another key"));
+        }
     }
 
     #[test]

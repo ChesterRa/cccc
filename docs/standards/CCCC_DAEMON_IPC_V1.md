@@ -341,6 +341,13 @@ Local-trust model (CCCC v0.4.x behavior):
 Security note:
 - In a local-trust deployment, any process that can connect to the daemon can spoof `by`. Do not treat `by` as a security boundary.
 - Remote/multi-tenant authentication is out of scope for v1.
+- `daemon/web_runtime.json` holds a client key, new at every Web start and distinct from the key
+  that proves the Web's identity. While the instance has no access tokens, `cccc im`, `cccc space auth` and `cccc update`, and
+  the daemon when it passes a bridge change on, present an HMAC-SHA256 of the fixed string
+  `cccc-local-client-v1` under that key as a Bearer credential. The Web MUST accept it only for
+  the changes those callers make, only from a direct loopback connection without forwarding
+  headers, and never in read-only mode or from a cookie. The file has mode 0600 on Unix. On
+  Windows it inherits permissions from its directory.
 
 ### 7.2 Event Objects
 
@@ -10385,6 +10392,25 @@ saved credentials. `POST /api/im/set` uses the same rules. An authenticated
 Web caller without instance administrator access can keep an existing host
 environment reference in its current field at the same platform and
 destination. Only an instance administrator can establish a new reference.
+
+#### `im_start` and `im_stop`
+
+Both take `group_id`. A successful request returns the bridge status.
+Starting an unconfigured bridge fails with `invalid_state`.
+
+For these operations and Web-owned `im_set` and `im_unset` requests, the
+daemon verifies the running Web service for this `CCCC_HOME` before sending
+the request. It never falls back to a saved or default address. If Web
+rejects the request or the outcome is unknown, the daemon returns an error
+and leaves the state written by Web intact. Check `im_status` before
+retrying. A failed stop can leave a bridge running.
+
+Without a verified Web service the call returns `adapter_unavailable`.
+Only when the daemon can hold the Web instance lock and the configuration
+is unchanged do `im_start` and `im_stop` clear stale running, PID and adapter
+availability fields. An offline `im_start` preserves the automatic startup
+setting. An offline `im_stop` disables automatic startup and says so in the
+error, except for Mattermost, whose setting only Web can change.
 
 #### `im_bind_chat`
 

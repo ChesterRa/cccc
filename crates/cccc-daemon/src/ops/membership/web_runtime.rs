@@ -12,6 +12,8 @@ struct RecordedWebRuntime {
     binding: LiveWebBinding,
     runtime_id: String,
     proof_key: String,
+    /// A Web of an earlier release has none.
+    client_key: Option<String>,
 }
 
 pub(super) fn live_web_port(home: &HomeLayout) -> Result<u16, OpError> {
@@ -38,13 +40,8 @@ pub(super) fn live_web_port(home: &HomeLayout) -> Result<u16, OpError> {
 
 pub(crate) fn validated_live_web_binding(home: &HomeLayout) -> Result<LiveWebBinding, OpError> {
     let runtime = recorded_web_runtime(home)?;
-    let verification_host = match runtime.binding.host.as_str() {
-        "0.0.0.0" => "127.0.0.1",
-        "::" => "::1",
-        host => host,
-    };
     if !identity_matches(
-        verification_host,
+        runtime.binding.reachable_host(),
         runtime.binding.port,
         &runtime.runtime_id,
         &runtime.proof_key,
@@ -52,6 +49,55 @@ pub(crate) fn validated_live_web_binding(home: &HomeLayout) -> Result<LiveWebBin
         return Err(identity_error());
     }
     Ok(runtime.binding)
+}
+
+impl LiveWebBinding {
+    /// The host a program on this computer reaches this Web at.
+    fn reachable_host(&self) -> &str {
+        match self.host.as_str() {
+            "0.0.0.0" => "127.0.0.1",
+            "::" => "::1",
+            host => host,
+        }
+    }
+
+    /// The origin of its page there.
+    pub(crate) fn origin(&self) -> String {
+        let host = self.reachable_host();
+        if host.contains(':') && !host.starts_with('[') {
+            format!("http://[{host}]:{}", self.port)
+        } else {
+            format!("http://{host}:{}", self.port)
+        }
+    }
+}
+
+/// The bearer a request of this home's own programs carries to its Web at `origin`: an
+/// administrator's access token, or, while the instance has no access tokens, a credential of the
+/// running Web. Only the loopback address where that Web just proved itself gets the credential,
+/// and it opens nothing but the routes that `cccc` commands use.
+pub fn web_bearer(home: &HomeLayout, origin: &str) -> std::io::Result<Option<String>> {
+    let tokens = cccc_core::access_tokens::AccessTokenStore::new(home.clone())?.list()?;
+    if let Some(administrator) = tokens.iter().find(|token| token.is_admin) {
+        return Ok(Some(administrator.token.clone()));
+    }
+    Ok(tokens
+        .is_empty()
+        .then(|| command_credential(home, origin))
+        .flatten())
+}
+
+fn command_credential(home: &HomeLayout, origin: &str) -> Option<String> {
+    use cccc_core::web_runtime_proof::{LOCAL_CLIENT, sign};
+    let url = reqwest::Url::parse(origin)
+        .ok()
+        .filter(cccc_core::local_network::is_loopback_url)?;
+    let (host, port) = (url.host_str()?, url.port_or_known_default()?);
+    let runtime = recorded_web_runtime(home).ok()?;
+    let key = runtime.client_key.as_deref()?;
+    identity_matches(host, port, &runtime.runtime_id, &runtime.proof_key)
+        .then(|| sign(key, LOCAL_CLIENT))
+        .flatten()
 }
 
 fn recorded_web_runtime(home: &HomeLayout) -> Result<RecordedWebRuntime, OpError> {
@@ -84,6 +130,7 @@ fn recorded_web_runtime(home: &HomeLayout) -> Result<RecordedWebRuntime, OpError
         binding: LiveWebBinding { host, port },
         runtime_id,
         proof_key,
+        client_key: runtime["runtime_client_key"].as_str().map(str::to_owned),
     })
 }
 

@@ -232,7 +232,7 @@ async fn run() -> Result<web_host::LaunchExit> {
             } else if let Some(transaction) = args.recover {
                 update_host::recover(&home, &transaction).await
             } else {
-                commands::update::run(args).await
+                commands::update::run(&home, args).await
             }
         }
     };

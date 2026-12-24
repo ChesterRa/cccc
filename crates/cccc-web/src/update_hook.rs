@@ -70,7 +70,14 @@ pub trait UpdateHost: Send + Sync {
 
     /// Whether this host can replace its own installation with a release: only
     /// one the CCCC installer put in place can.
-    fn release_in_place(&self) -> bool;
+    fn release_in_place(&self) -> bool {
+        self.install_dir().is_some()
+    }
+
+    /// The installation a release update of this host replaces, if the CCCC
+    /// installer owns it. A command that asks for an update compares it with
+    /// its own, because two installations can share one CCCC home.
+    fn install_dir(&self) -> Option<std::path::PathBuf>;
 
     /// Whether this host can restart using the program at its launch path.
     fn local_restart(&self) -> bool {

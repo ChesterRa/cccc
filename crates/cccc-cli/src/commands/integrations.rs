@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use cccc_client::{ClientError, DaemonClient};
 use cccc_core::HomeLayout;
-use cccc_core::access_tokens::AccessTokenStore;
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -183,12 +182,9 @@ async fn web_call(
     }
     let client = builder.build()?;
     let mut request = client.request(method.clone(), format!("{endpoint}{path}"));
-    if let Some(token) = AccessTokenStore::new(home.clone())?
-        .list()?
-        .into_iter()
-        .find(|token| token.is_admin)
-    {
-        request = request.bearer_auth(token.token);
+    let bearer = cccc_daemon::web_bearer(home, endpoint)?;
+    if let Some(bearer) = &bearer {
+        request = request.bearer_auth(bearer);
     }
     request = if uses_query(&method, path) {
         request.query(&value)
@@ -211,6 +207,11 @@ async fn web_call(
         .pointer("/error/message")
         .and_then(Value::as_str)
         .unwrap_or("CCCC Web rejected the operation");
+    if status == reqwest::StatusCode::UNAUTHORIZED && bearer.is_none() {
+        anyhow::bail!(
+            "CCCC Web at {endpoint} refused this command, because it could not show that it belongs to that CCCC. Use the CCCC_HOME, host and port of the running CCCC. If the instance has access tokens, one must be an administrator's. After an update, restart CCCC"
+        );
+    }
     anyhow::bail!("{message} ({status})")
 }
 
@@ -427,10 +428,15 @@ fn space_auth_request(action: &SpaceAuthAction) -> Result<(Method, String, Value
     } else {
         Method::POST
     };
+    let mut value = json!({"action":action_name,"by":by,"force_reauth":force_reauth});
+    // A query string has no form for an absent value.
+    if let Some(seconds) = timeout_seconds {
+        value["timeout_seconds"] = json!(seconds);
+    }
     Ok((
         method,
         format!("/api/v1/space/providers/{provider}/auth"),
-        json!({"action":action_name,"by":by,"timeout_seconds":timeout_seconds,"force_reauth":force_reauth}),
+        value,
     ))
 }
 

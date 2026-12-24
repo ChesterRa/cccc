@@ -1,6 +1,7 @@
 """Exercise maintenance with a private home and real programs on desktop runners."""
 
 import argparse
+import contextlib
 import functools
 import hashlib
 import http.client
@@ -25,6 +26,7 @@ WINDOWS = os.name == "nt"
 PROGRAM = "cccc.exe" if WINDOWS else "cccc"
 INSTALLER = "install.ps1" if WINDOWS else "install.sh"
 RELEASES = "https://github.com/ChesterRa/cccc/releases"
+INDEX = "https://chesterra.github.io/cccc/releases.json"
 ARCHIVES = {
     "win32": "x86_64-pc-windows-msvc.zip",
     "darwin": "aarch64-apple-darwin.tar.gz",
@@ -319,13 +321,20 @@ def publish(directory, binary, version):
     return release / INSTALLER
 
 
+def number(version):
+    return [int(part) for part in version.partition("-")[0].split(".")]
+
+
+def latest_release():
+    page = subprocess.check_output(["curl", "-fsSLI", "--retry", "3", "-o", os.devnull, "-w", "%{url_effective}",
+                                    RELEASES + "/latest"], text=True, timeout=60)
+    return page.rpartition("/tag/v")[2]
+
+
 def restorable(check):
     """The published versions this program restores without being asked."""
     listed = check["restores"]
-    page = subprocess.check_output(["curl", "-fsSLI", "--retry", "3", "-o", os.devnull, "-w", "%{url_effective}",
-                                    RELEASES + "/latest"], text=True, timeout=60)
-    latest = page.rpartition("/tag/v")[2]
-    number = lambda version: [int(part) for part in version.partition("-")[0].split(".")]
+    latest = latest_release()
     # The latest release is always tried, so raising the version cannot forget it.
     require(listed and listed == sorted(set(listed), key=number) and number(listed[-1]) < number(check["version"])
             and (latest == listed[-1] or number(latest) >= number(check["version"])),
@@ -470,15 +479,13 @@ def recovery(binary, root):
             server.shutdown()
 
 
-def build_pair(binary, root):
-    # Only on the disposable runner, after the original release build's tests.
-    # Rebuild our crates with a different version, reusing third-party artifacts.
-    require(WINDOWS and os.environ.get("GITHUB_ACTIONS") == "true", "requires a Windows Actions checkout")
-    previous = subprocess.check_output([binary, "--version"], text=True).strip().split()[1]
-    major, minor, patch = previous.partition("-")[0].split(".")
-    version = f"{major}.{minor}.{int(patch) + 1}"
-    releases = root / "releases"
-    publish(releases, binary, previous)
+def program_version(binary):
+    return subprocess.check_output([binary, "--version"], text=True).split()[1]
+
+
+@contextlib.contextmanager
+def source_version(current, version):
+    """Give our crates another version, so that a rebuild reuses third-party artifacts."""
     saved = {}
     try:
         for manifest in (ROOT / "Cargo.toml", ROOT / "Cargo.lock", *ROOT.glob("crates/*/Cargo.toml")):
@@ -487,26 +494,126 @@ def build_pair(binary, root):
                 parts = original.split(b"[[package]]")
                 for index, part in enumerate(parts):
                     if part.lstrip().startswith(b'name = "cccc'):
-                        parts[index] = part.replace(f'version = "{previous}"'.encode(), f'version = "{version}"'.encode(), 1)
+                        parts[index] = part.replace(f'version = "{current}"'.encode(), f'version = "{version}"'.encode(), 1)
                 changed = b"[[package]]".join(parts)
             else:
                 prefix = "" if manifest.parent == ROOT else "="
-                changed = original.replace(f'version = "{prefix}{previous}"'.encode(), f'version = "{prefix}{version}"'.encode())
+                changed = original.replace(f'version = "{prefix}{current}"'.encode(), f'version = "{prefix}{version}"'.encode())
             if changed != original:
                 saved[manifest] = original
                 manifest.write_bytes(changed)
-        subprocess.run(["cargo", "build", "--release", "--locked", "-p", "cccc", "--bin", "cccc"], cwd=ROOT, check=True)
-        require(subprocess.check_output([binary, "--version"], text=True).strip() == f"cccc {version}", "wrong fixture build")
-        publish(releases, binary, version)
+        yield
     finally:
         for manifest, original in saved.items():
             manifest.write_bytes(original)
+
+
+def command(binary, root):
+    """`cccc update` of a running CCCC to the published release, through the real index and installer.
+
+    The binary must be older than that release. On Actions this source is built as such a version."""
+    index = subprocess.check_output(["curl", "-fsSL", "--retry", "3", INDEX], text=True, timeout=60)
+    latest = json.loads(index)["channels"]["stable"]
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        manifest = (ROOT / "Cargo.toml").read_text(encoding="utf8")
+        current = manifest.partition('\nversion = "')[2].partition('"')[0]
+        major, minor, patch = number(latest)
+        with source_version(current, f"{major}.{minor}.{patch - 1}"):
+            subprocess.run(["cargo", "build", "--locked", "-p", "cccc", "--bin", "cccc"], cwd=ROOT, check=True)
+    previous = program_version(binary)
+    require(number(previous) < number(latest), f"{previous} is not older than the release {latest}")
+    for case in ("keep", "stop", "daemon"):
+        command_case(root / case, binary, previous, case)
+
+
+def command_case(root, binary, previous, case):
+    root.mkdir()
+    env = environment(root)
+    folder = root / "installed 临时"
+    folder.mkdir()
+    program = folder / PROGRAM
+    shutil.copy2(binary, program)
+    (folder / ".cccc-standalone").write_text("standalone-v1\n", encoding="ascii")
+    env["CCCC_NO_MODIFY_PATH"] = "1"
+    host = Host(program, root, env)
+    started = False  # a daemon without the foreground program
+    try:
+        if case == "daemon":
+            started = True
+            subprocess.run([program, "daemon", "start"], check=True, timeout=60, **host.options)
+        else:
+            host.start()
+        before = host.request("ping")
+        require(before["version"] == previous, "wrong first version")
+        group = host.group()
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(45)
+            host.request("actor_add", group_id=group, by="user", actor_id="testagent", runtime="custom",
+                         command=[sys.executable, "-I", "-c", MEMBER, str(listener.getsockname()[1])])
+            host.request("group_start", group_id=group, by="user")
+            conn, _ = listener.accept()
+            conn.settimeout(15)
+            with conn:
+                probe(conn)
+                arguments = ["update"] + (["--stop-agents"] if case == "stop" else [])
+                result = subprocess.run([program, *arguments], capture_output=True, text=True, encoding="utf8",
+                                        timeout=600, check=False, **host.options)
+                print(f"$ cccc {' '.join(arguments)} -> {result.returncode}\n{result.stdout}{result.stderr}", flush=True)
+                after = host.request("ping")
+                if case == "daemon":
+                    require(result.returncode != 0 and "The update did not start" in result.stderr, "update was not refused")
+                    require(after == {**before, "ts": after["ts"]}, "daemon changed")
+                    probe(conn)
+                else:
+                    require(result.returncode == 0, "update failed")
+                    require(number(after["version"]) > number(previous), "daemon did not change version")
+                    require(program_version(program) == after["version"], "wrong installed program")
+                    require(host.process.poll() is None, "the original foreground program exited")
+                    require(host.web("status")["status"]["current"] == after["version"], "Web did not come back")
+                    if case == "keep":
+                        require("Kept running" in result.stdout, "agent not reported as kept")
+                        probe(conn)
+                    else:
+                        disconnected(conn)
+                        conn = listener.accept()[0]
+                        conn.settimeout(15)
+                        probe(conn)
+                if case == "daemon":
+                    subprocess.run([program, "daemon", "stop"], check=True, timeout=90, **host.options)
+                    started = False
+                else:
+                    host.stop()
+                disconnected(conn)
+                conn.close()
+        print(f"Verified the {case} case", flush=True)
+    finally:
+        if started:
+            subprocess.run([program, "daemon", "stop"], check=False, timeout=90, **host.options)
+        if host.process and host.process.poll() is None:
+            host.stop()
+
+
+def build_pair(binary, root):
+    # Only on the disposable runner, after the original release build's tests.
+    # Rebuild our crates with a different version, reusing third-party artifacts.
+    require(WINDOWS and os.environ.get("GITHUB_ACTIONS") == "true", "requires a Windows Actions checkout")
+    previous = program_version(binary)
+    major, minor, patch = previous.partition("-")[0].split(".")
+    version = f"{major}.{minor}.{int(patch) + 1}"
+    releases = root / "releases"
+    publish(releases, binary, previous)
+    with source_version(previous, version):
+        subprocess.run(["cargo", "build", "--release", "--locked", "-p", "cccc", "--bin", "cccc"], cwd=ROOT, check=True)
+        require(program_version(binary) == version, "wrong fixture build")
+        publish(releases, binary, version)
     versions(root, previous, version)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    cases = {"terminal": terminal, "windows-update": build_pair, "release-recovery": recovery}
+    cases = {"terminal": terminal, "windows-update": build_pair, "release-recovery": recovery, "command": command}
     parser.add_argument("test", choices=cases)
     parser.add_argument("binary", type=Path)
     arguments = parser.parse_args()

@@ -281,6 +281,7 @@ fn test_state(home: HomeLayout) -> AppState {
         live_binding: crate::LiveBinding::from_env(),
         runtime_id: "web_test".into(),
         runtime_proof_key: "proof_test".into(),
+        runtime_client_key: "client_test".into(),
         web_mode: crate::WebMode::Normal,
         exhibit_allow_terminal: false,
         push: Default::default(),

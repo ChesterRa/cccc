@@ -6,21 +6,30 @@ fn path(home: &HomeLayout) -> std::path::PathBuf {
     home.daemon_dir().join("web_runtime.json")
 }
 
+/// Who this Web process is, for as long as it runs.
+pub(super) struct RuntimeIdentity {
+    pub id: String,
+    /// Signs any challenge, to show other programs which Web answers.
+    pub proof_key: String,
+    /// Shared only with commands that can read this home's private runtime record.
+    pub client_key: String,
+}
+
 pub(super) fn write(
     home: &HomeLayout,
     host: &str,
     port: u16,
     mode: &str,
     supervisor_managed: bool,
-    runtime_id: &str,
-    runtime_proof_key: &str,
+    identity: &RuntimeIdentity,
 ) -> io::Result<()> {
     fs::write_secret_json(
         &path(home),
         &json!({
             "pid":std::process::id(),
-            "runtime_id":runtime_id,
-            "runtime_proof_key":runtime_proof_key,
+            "runtime_id":identity.id,
+            "runtime_proof_key":identity.proof_key,
+            "runtime_client_key":identity.client_key,
             "host":host,
             "port":port,
             "mode":mode,
@@ -40,7 +49,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn runtime_proof_key_is_written_in_an_owner_only_file() {
+    fn runtime_keys_are_written_in_an_owner_only_file() {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
         home.initialize().expect("initialize");
@@ -51,14 +60,18 @@ mod tests {
             9123,
             "normal",
             false,
-            "web-test",
-            "proof-secret",
+            &RuntimeIdentity {
+                id: "web-test".into(),
+                proof_key: "proof-secret".into(),
+                client_key: "client-secret".into(),
+            },
         )
         .expect("write runtime state");
 
         let runtime_path = path(&home);
         let runtime: Value = fs::read_json(&runtime_path).expect("runtime state");
         assert_eq!(runtime["runtime_proof_key"], "proof-secret");
+        assert_eq!(runtime["runtime_client_key"], "client-secret");
         assert_eq!(
             std::fs::metadata(runtime_path)
                 .expect("metadata")

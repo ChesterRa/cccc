@@ -26,6 +26,16 @@ enum TokenSource {
 }
 
 impl Principal {
+    /// The user of this computer, without an access token.
+    fn local() -> Self {
+        Self {
+            user_id: "local".into(),
+            allowed_groups: Vec::new(),
+            is_admin: true,
+            raw_token: String::new(),
+        }
+    }
+
     fn from_token(token: AccessToken) -> Self {
         Self {
             user_id: token.user_id,
@@ -109,12 +119,17 @@ pub async fn authorize(
         && crate::local_browser_auth::allowed(&request)
     {
         token_source = TokenSource::Local;
-        principal = Some(Principal {
-            user_id: "local".into(),
-            allowed_groups: Vec::new(),
-            is_admin: true,
-            raw_token: String::new(),
-        });
+        principal = Some(Principal::local());
+    }
+    // Only while the instance has no access tokens: with any, a command uses an administrator's.
+    // It comes in the Authorization header alone, so no browser ever sends it by itself.
+    if principal.is_none()
+        && tokens.is_empty()
+        && matches!(token_source, TokenSource::Bearer)
+        && !state.web_mode.is_read_only()
+        && crate::local_browser_auth::local_command(&request, &raw, &state.runtime_client_key)
+    {
+        principal = Some(Principal::local());
     }
     if tokens.is_empty() && principal.is_none() {
         if is_public(request.method(), request.uri().path()) {

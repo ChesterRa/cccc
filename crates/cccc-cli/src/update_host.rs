@@ -908,8 +908,8 @@ impl cccc_web::UpdateHost for Coordinator {
         })
     }
 
-    fn release_in_place(&self) -> bool {
-        self.inner.context.install_dir.is_some()
+    fn install_dir(&self) -> Option<PathBuf> {
+        self.inner.context.install_dir.clone()
     }
 
     fn local_restart(&self) -> bool {

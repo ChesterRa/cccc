@@ -199,8 +199,40 @@ jobs:
         shell: pwsh
         run: python -IBu scripts/tests/attended_update.py windows-update target/release/cccc.exe
 
+  update-command:
+    needs: web-bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: python3, binary: target/debug/cccc }
+          - { os: macos-15, python: python3, binary: target/debug/cccc }
+          - { os: windows-2025, python: python, binary: target/debug/cccc.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with: { persist-credentials: false }
+
+      - name: Download Web bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: nightly-web
+          path: web/dist
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@1.91.0
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      # Builds this source as an older version, then updates it to the published release.
+      - name: Update a running CCCC from the command line with and without preserving agents
+        run: ${{ matrix.python }} -IBu scripts/tests/attended_update.py command ${{ matrix.binary }}
+
   notify-failure:
-    needs: [web-bundle, rust-dist, browser-surface, windows-installer]
+    needs: [web-bundle, rust-dist, browser-surface, windows-installer, update-command]
     if: ${{ failure() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

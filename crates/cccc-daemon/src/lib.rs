@@ -48,6 +48,8 @@ pub fn live_web_binding(home: &cccc_core::HomeLayout) -> Option<(String, u16)> {
         .map(|binding| (binding.host, binding.port))
 }
 
+pub use crate::ops::web_bearer;
+
 /// Opt-in, compatibility-pinned Codex Realtime Voice building blocks.
 ///
 /// This API is intentionally experimental. It owns no ledger schema or roster

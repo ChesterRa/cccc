@@ -69,6 +69,9 @@ pub struct UpdateArgs {
     /// Show local installation details without requesting release metadata.
     #[arg(long, requires = "check")]
     pub offline: bool,
+    /// Stop running agents and Group terminals for the update. Without it, CCCC tries to keep them.
+    #[arg(long, conflicts_with = "check")]
+    pub stop_agents: bool,
     /// Internal: print this program's update constants as JSON and exit.
     #[arg(long, hide = true, conflicts_with_all = ["check", "channel", "resume", "recover"])]
     pub self_check: bool,
@@ -128,11 +131,26 @@ pub struct Cli {
     pub command: Option<CommandKind>,
 }
 
-#[cfg(not(windows))]
-const UPDATE_HELP: &str = "Checking for updates leaves agents running. Installing an update while the daemon is running stops its agents. To keep agents running, run these commands in order:\n  cccc daemon stop --keep-agents\n  cccc update\n  cccc daemon start";
-/// The Windows installer keeps working after `cccc update` returns.
-#[cfg(windows)]
-const UPDATE_HELP: &str = "Checking for updates leaves agents running. Installing an update while the daemon is running stops its agents. To keep agents running, run these commands in order. If the update says `Started CCCC updater`, wait for `Installed CCCC` before the last one:\n  cccc daemon stop --keep-agents\n  cccc update\n  cccc daemon start";
+fn update_help() -> String {
+    let mut help = concat!(
+        "Checking for updates leaves agents running. While CCCC runs with its Web, as `cccc` ",
+        "starts it, an update tries to keep running agents and Group terminals and brings the ",
+        "Web back. If it finds beforehand that it cannot keep them, the update does not start. ",
+        "Use --stop-agents to stop them for the update.\n\n",
+        "If only the daemon runs, the update restarts it, so it refuses while it finds an agent ",
+        "or a Group terminal running. One that starts after this check can still be stopped. To ",
+        "keep agents there, run these commands in order:\n",
+        "  cccc daemon stop --keep-agents\n  cccc update\n  cccc daemon start",
+    )
+    .to_owned();
+    // There the installer keeps working after `cccc update` returns.
+    if cfg!(windows) {
+        help.push_str(
+            "\nIf the update says `Started CCCC updater`, wait for `Installed CCCC` before the last one.",
+        );
+    }
+    help
+}
 
 #[derive(Debug, Subcommand)]
 pub enum CommandKind {
@@ -220,7 +238,7 @@ pub enum CommandKind {
     Setup(SetupArgs),
     /// Update CCCC through the installer that owns this executable.
     #[command(
-        after_help = UPDATE_HELP
+        after_help = update_help()
     )]
     Update(UpdateArgs),
     /// Print the CCCC version.
@@ -436,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn update_help_says_when_agents_stop_and_how_to_keep_them() {
+    fn update_help_says_when_agents_are_kept_and_how_to_stop_them() {
         let error = Cli::try_parse_from(["cccc", "update", "--help"]).expect_err("help exits");
         assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
         let help = error.to_string();
@@ -444,12 +462,9 @@ mod tests {
         for sentence in [
             "Update CCCC through the installer that owns this executable",
             "Checking for updates leaves agents running.",
-            "Installing an update while the daemon is running stops its agents.",
-            if cfg!(windows) {
-                "If the update says `Started CCCC updater`, wait for `Installed CCCC` before the last one:"
-            } else {
-                "To keep agents running, run these commands in order:"
-            },
+            "If it finds beforehand that it cannot keep them, the update does not start.",
+            "Use --stop-agents to stop them for the update.",
+            "To keep agents there, run these commands in order:",
         ] {
             assert!(prose.contains(sentence), "missing {sentence:?} in:\n{help}");
         }
@@ -557,6 +572,7 @@ mod tests {
                 check: true,
                 channel: None,
                 offline: false,
+                stop_agents: false,
                 self_check: false,
                 installer_check: false,
                 resume: None,
