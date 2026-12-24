@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.89]
+
+### Added
+
+- OMP 19.8.14 or newer is an agent runtime, in its terminal or over ACP. Your own OMP
+  sessions can join a Group after `cccc sessions enable --runtime omp` and a restart of
+  any open OMP sessions.
+
+### Changed
+
+- A Group can now start even when CCCC confirms that an individual agent failed before
+  its process started. On a partial start, the result and the `group.start` event list
+  the affected agents and reasons in `failed_actors`. If any of these failures occur
+  and CCCC records no successful starts and finds no agent already running, the call
+  fails with `actors_not_started`.
+- Without `--group` or `CCCC_GROUP_ID`, CLI commands in a Group's terminal use
+  the Group chosen in that terminal, at first its own, instead of the shared default.
+  `cccc active` and `cccc status` show the default Group for commands such as
+  `cccc send`.
+
+### Fixed
+
+- The chat bridge guides point to `last_error` in `cccc im status` when a configured
+  bridge fails to start, and examples quote `"@foreman"` and `"@all"` for PowerShell.
+- Guide steps name **This instance** where the setting is, and ask for an Admin Access
+  Token before opening CCCC to other devices.
+- The guide says that Codex loads up to 32 KiB of project instructions by default, and
+  how to load more.
+
 ## [0.4.88]
 
 ### Added
