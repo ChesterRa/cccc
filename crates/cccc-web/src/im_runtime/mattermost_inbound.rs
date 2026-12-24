@@ -217,11 +217,12 @@ impl MattermostInbound {
                         InboundMetadata {
                             message_id: post_id.to_owned(),
                             thread_id: thread_id.to_owned(),
-                            attachments,
+                            attachments: attachments.into(),
+                            quote: String::new(),
                         },
                     )
                     .await
-                    .map_err(submission_error)?;
+                    .map_err(|error| submission_error(error.message))?;
                     self.reactions.bind(&key, post_id, event_id);
                     Ok(())
                 }
@@ -237,7 +238,7 @@ impl MattermostInbound {
                         } else {
                             self.reactions.fail_post(&key, post_id).await;
                             if error == RECIPIENT_REJECTED {
-                                "CCCC rejected this request. Check that the /send recipient exists and its name is unique, then correct it and try again."
+                                super::state::RECIPIENT_NOTICE
                             } else {
                                 "Could not deliver the message or attachments to CCCC. Check the connector error before trying again."
                             }
@@ -403,7 +404,9 @@ async fn stage_file(
             });
         std::future::ready(Some(result))
     });
-    let upload = stage_stream(home, group_id, stream).await?;
+    let upload = stage_stream(home, group_id, stream)
+        .await
+        .map_err(|error| error.to_string())?;
     if size.is_some_and(|size| size != upload.bytes() as u64) {
         return Err("Mattermost attachment size does not match file metadata".into());
     }

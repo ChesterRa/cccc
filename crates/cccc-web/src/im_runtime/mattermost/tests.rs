@@ -2347,12 +2347,23 @@ async fn legacy_start_allocation_keeps_native_snapshot_and_read_failure_behavior
     let before = cccc_core::im_state::load(&store, &group).expect("before");
     let document = store.load(&group).expect("group");
     let snapshot = json!({"platform":"slack","bot_token":"old-token"});
-    let (generation, previous) = registry
+    // A person's start goes ahead; restoring by itself must match what is saved and enabled.
+    let restored = registry
         .begin_configured_start(
             &home,
             &group,
             snapshot.as_object().expect("config"),
             true,
+            (None, None),
+        )
+        .await;
+    assert!(matches!(restored, Err(error) if error.contains("superseded")));
+    let (generation, previous) = registry
+        .begin_configured_start(
+            &home,
+            &group,
+            snapshot.as_object().expect("config"),
+            false,
             (None, None),
         )
         .await

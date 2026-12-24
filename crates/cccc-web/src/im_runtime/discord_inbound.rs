@@ -1,4 +1,6 @@
-use super::inbound_attachments::{AttachmentSpec, download_response, ensure_size};
+use super::inbound_attachments::{
+    AttachmentSpec, DownloadError, ReceivedFiles, download_response, ensure_size,
+};
 use cccc_core::HomeLayout;
 use serde_json::Value;
 use serenity::all::Attachment;
@@ -8,19 +10,10 @@ pub(super) async fn materialize_attachments(
     group_id: &str,
     http: &reqwest::Client,
     attachments: &[Attachment],
-) -> Vec<Value> {
-    let mut result = Vec::with_capacity(attachments.len());
+) -> ReceivedFiles {
+    let mut result = ReceivedFiles::default();
     for attachment in attachments {
-        match materialize_attachment(home, group_id, http, attachment).await {
-            Ok(value) => result.push(value),
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    attachment_id = %attachment.id,
-                    "failed to download Discord attachment"
-                );
-            }
-        }
+        result.record(materialize_attachment(home, group_id, http, attachment).await);
     }
     result
 }
@@ -30,7 +23,7 @@ async fn materialize_attachment(
     group_id: &str,
     http: &reqwest::Client,
     attachment: &Attachment,
-) -> Result<Value, String> {
+) -> Result<Value, DownloadError> {
     ensure_size(Some(attachment.size.into()))?;
     let mime_type = attachment
         .content_type
@@ -54,11 +47,7 @@ async fn materialize_attachment(
         mime_type,
     )
     .with_source_id(attachment.id.to_string());
-    let response = http
-        .get(&attachment.url)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
+    let response = http.get(&attachment.url).send().await?;
     download_response(home, group_id, response, Some(attachment.size.into()), spec).await
 }
 
@@ -137,6 +126,6 @@ mod tests {
             materialize_attachment(&home, &group.group_id, &reqwest::Client::new(), &attachment)
                 .await
                 .expect_err("oversize");
-        assert!(error.contains("exceeds 10 MiB"));
+        assert!(matches!(error, DownloadError::TooLarge(10, _)));
     }
 }

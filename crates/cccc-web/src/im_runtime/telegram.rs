@@ -3,7 +3,7 @@ use super::telegram_inbound::{has_attachments, materialize_attachments};
 use super::telegram_outbound::{SendOutcome, TelegramOutbound};
 use super::worker::Stopper;
 use super::{
-    InboundDecision, InboundMetadata, bridge_log_line, bridge_status_update, completes_processing,
+    InboundMetadata, bridge_log_line, bridge_status_update, completes_processing,
     dispatch_inbound_with, inbound_decision_for_thread, is_outbound_or_stream, processing_reply_to,
     resolve_config_credential, spawn_outbound_matching, target_key,
 };
@@ -75,58 +75,63 @@ pub(super) async fn start(
             if text.is_empty() && !has_attachments(&message) {
                 return respond(());
             }
-            match inbound_decision_for_thread(
-                &home, &group_id, PLATFORM, &chat_id, &thread_id, text,
-            )
-            .await
-            {
-                InboundDecision::Forward => {}
-                InboundDecision::Reply(body) => {
-                    let request = bot.send_message(message.chat.id, body);
-                    let result = match topic_id {
-                        Some(topic_id) => request.message_thread_id(topic_id).await,
-                        None => request.await,
-                    };
-                    if let Err(error) = result {
-                        tracing::warn!(%error, "failed to send Telegram command reply");
-                    }
-                    return respond(());
-                }
-            }
-            let sender = message
-                .from
-                .as_ref()
-                .map(|user| user.id.0.to_string())
-                .unwrap_or_else(|| "user".into());
-            let attachments = materialize_attachments(&home, &group_id, &bot, &message).await;
-            if text.is_empty() && attachments.is_empty() {
-                return respond(());
-            }
-            let processing_key = target_key(&chat_id, &thread_id);
-            reactions
-                .start(&processing_key, message.chat.id, message.id)
+            let decision =
+                inbound_decision_for_thread(&home, &group_id, PLATFORM, &chat_id, &thread_id, text)
+                    .await;
+
+            let forwarding = matches!(decision, super::InboundDecision::Forward);
+            let mut incoming = decision
+                .receive(
+                    text,
+                    materialize_attachments(&home, &group_id, &bot, &message),
+                )
                 .await;
-            match dispatch_inbound_with(
-                &client,
-                &group_id,
-                PLATFORM,
-                &chat_id,
-                &sender,
-                text,
-                InboundMetadata {
-                    message_id: format!("{}:{}", message.chat.id.0, message.id.0),
-                    thread_id,
-                    attachments,
-                },
-            )
-            .await
-            {
-                Ok(source_event_id) => {
-                    reactions.bind_message(&processing_key, message.id, source_event_id);
+            if let Some(attachments) = incoming.forward {
+                let sender = message
+                    .from
+                    .as_ref()
+                    .map(|user| user.id.0.to_string())
+                    .unwrap_or_else(|| "user".into());
+                let processing_key = target_key(&chat_id, &thread_id);
+                reactions
+                    .start(&processing_key, message.chat.id, message.id)
+                    .await;
+                match dispatch_inbound_with(
+                    &client,
+                    &group_id,
+                    PLATFORM,
+                    &chat_id,
+                    &sender,
+                    text,
+                    InboundMetadata {
+                        message_id: format!("{}:{}", message.chat.id.0, message.id.0),
+                        thread_id,
+                        attachments,
+                        quote: quoted_text(&message),
+                    },
+                )
+                .await
+                {
+                    Ok(source_event_id) => {
+                        reactions.bind_message(&processing_key, message.id, source_event_id);
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "failed to dispatch Telegram IM message");
+                        reactions.abort_message(&processing_key, message.id).await;
+                        incoming.reply = error.notice(text);
+                    }
                 }
-                Err(error) => {
-                    tracing::warn!(%error, "failed to dispatch Telegram IM message");
-                    reactions.abort_message(&processing_key, message.id).await;
+            }
+            if let Some(body) = incoming.reply {
+                let request = bot.send_message(message.chat.id, body);
+                let request = match topic_id {
+                    Some(topic_id) => request.message_thread_id(topic_id),
+                    None => request,
+                };
+                if forwarding {
+                    super::inbound_attachments::notify(PLATFORM, request.into_future()).await;
+                } else if let Err(error) = request.await {
+                    tracing::warn!(%error, "failed to send Telegram reply");
                 }
             }
             respond(())
@@ -300,6 +305,21 @@ pub(super) fn record_send_result(
     }
 }
 
+/// The part of the earlier message a reply picks out, or else all of its text. Only for a message
+/// in the same chat that may be copied: Telegram can also quote one from elsewhere.
+fn quoted_text(message: &Message) -> String {
+    let text = message
+        .reply_to_message()
+        .filter(|earlier| !earlier.has_protected_content())
+        .and_then(|earlier| {
+            let picked = message.quote().map(|quote| quote.text.as_str());
+            picked
+                .or_else(|| earlier.text())
+                .or_else(|| earlier.caption())
+        });
+    text.unwrap_or_default().to_owned()
+}
+
 /// The forum topic a message belongs to. Telegram also numbers the reply chains of an ordinary
 /// supergroup, but those are not topics: the chat's authorization covers them, and a message
 /// can't be sent to one by its number.
@@ -371,7 +391,7 @@ fn mention_targets_bot(entity: &MessageEntityRef<'_>, bot_username: &str) -> boo
 
 #[cfg(test)]
 mod tests {
-    use super::{accepts_inbound_message, normalize_telegram_text, topic_id};
+    use super::{accepts_inbound_message, normalize_telegram_text, quoted_text, topic_id};
     use serde_json::{Value, json};
     use teloxide::types::Message;
 
@@ -419,6 +439,34 @@ mod tests {
             value["caption_entities"] = entities;
         }
         serde_json::from_value(value).expect("Telegram photo fixture")
+    }
+
+    #[test]
+    fn a_reply_brings_the_picked_part_or_all_of_the_earlier_message() {
+        // https://core.telegram.org/bots/api#message
+        let chat = json!({"id": -1001, "type": "supergroup", "title": "Group"});
+        let mut value = json!({
+            "message_id": 9, "date": 0, "text": "@cccc_bot do this one", "chat": chat,
+            "reply_to_message": {"message_id": 8, "date": 0, "text": "Plan A\nPlan B", "chat": chat},
+        });
+        let reply = |value: &Value| {
+            quoted_text(&serde_json::from_value(value.clone()).expect("Telegram reply"))
+        };
+        assert_eq!(reply(&value), "Plan A\nPlan B");
+        value["quote"] = json!({"text": "Plan B", "position": 7, "is_manual": true});
+        assert_eq!(reply(&value), "Plan B");
+        value["quote"]["text"] = json!("");
+        assert_eq!(reply(&value), "");
+        value["quote"]["text"] = json!("Plan B");
+        value["reply_to_message"]["has_protected_content"] = json!(true);
+        assert_eq!(reply(&value), "");
+        value["reply_to_message"]["has_protected_content"] = json!(false);
+        assert_eq!(reply(&value), "Plan B");
+        value
+            .as_object_mut()
+            .expect("reply")
+            .remove("reply_to_message");
+        assert_eq!(reply(&value), "");
     }
 
     #[test]

@@ -168,42 +168,57 @@ impl CallbackHandler for Handler {
             .attachments
             .materialize(&self.home, &self.group_id, &message)
             .await;
-        if text.is_empty() && attachments.is_empty() {
-            return (AckMessage::STATUS_OK, "attachment download failed".into());
-        }
-        let sender = message
-            .sender_staff_id
-            .or(message.sender_id)
-            .unwrap_or_else(|| "user".into());
-        // Register processing feedback before dispatching the message. The daemon can produce an
-        // outbound reply before `dispatch_inbound_with` returns; starting the reaction afterwards
-        // lets the completion event win the race and leaves a stale Thinking reaction behind.
-        self.reactions.start(&chat_id, &chat_id, &message_id).await;
-        match dispatch_inbound_with(
-            &self.daemon,
-            &self.group_id,
-            PLATFORM,
-            &chat_id,
-            &sender,
-            &text,
-            InboundMetadata {
-                message_id: message_id.clone(),
-                thread_id: String::new(),
-                attachments,
-            },
-        )
-        .await
-        {
-            Ok(source_event_id) => {
-                self.reactions
-                    .bind_message(&chat_id, &message_id, source_event_id);
-                (AckMessage::STATUS_OK, "OK".into())
+        let mut notice = attachments.notice(super::state::explicit_recipient(&text));
+        let ack = if text.is_empty() && attachments.files.is_empty() {
+            (AckMessage::STATUS_OK, "attachment download failed".into())
+        } else {
+            let sender = message
+                .sender_staff_id
+                .or(message.sender_id)
+                .unwrap_or_else(|| "user".into());
+            // Register processing feedback before dispatching the message. The daemon can produce an
+            // outbound reply before `dispatch_inbound_with` returns; starting the reaction afterwards
+            // lets the completion event win the race and leaves a stale Thinking reaction behind.
+            self.reactions.start(&chat_id, &chat_id, &message_id).await;
+            match dispatch_inbound_with(
+                &self.daemon,
+                &self.group_id,
+                PLATFORM,
+                &chat_id,
+                &sender,
+                &text,
+                InboundMetadata {
+                    message_id: message_id.clone(),
+                    thread_id: String::new(),
+                    attachments,
+                    quote: String::new(),
+                },
+            )
+            .await
+            {
+                Ok(source_event_id) => {
+                    self.reactions
+                        .bind_message(&chat_id, &message_id, source_event_id);
+                    (AckMessage::STATUS_OK, "OK".into())
+                }
+                Err(error) => {
+                    self.reactions.fail_message(&chat_id, &message_id).await;
+                    notice = error.notice(&text);
+                    if notice.is_none() {
+                        return (AckMessage::STATUS_SYSTEM_EXCEPTION, error.message);
+                    }
+                    (AckMessage::STATUS_OK, "request rejected".into())
+                }
             }
-            Err(error) => {
-                self.reactions.fail_message(&chat_id, &message_id).await;
-                (AckMessage::STATUS_SYSTEM_EXCEPTION, error)
-            }
+        };
+        if let Some(body) = notice {
+            super::inbound_attachments::notify(
+                "dingtalk",
+                self.send_command_reply(&chat_id, &body),
+            )
+            .await;
         }
+        ack
     }
 }
 

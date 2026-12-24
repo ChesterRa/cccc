@@ -340,7 +340,12 @@ def test_nightly_workflow_owns_slow_native_verification() -> None:
     workflow = _nightly_workflow()
     jobs = workflow["jobs"]
 
-    assert set(workflow["on"]) == {"schedule", "workflow_dispatch"}
+    assert set(workflow["on"]) == {"push", "schedule", "workflow_dispatch"}
+    # Documentation has its own checks; everything else on main is what a release waits for.
+    assert workflow["on"]["push"] == {
+        "branches": ["main"],
+        "paths-ignore": ["docs/**", "**/*.md"],
+    }
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow["concurrency"] == {
         "group": "nightly-${{ github.ref }}",

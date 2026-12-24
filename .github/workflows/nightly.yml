@@ -1,6 +1,10 @@
 name: Nightly
 
 on:
+  # A release waits for this run on the pushed commit, so the push itself starts it.
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:

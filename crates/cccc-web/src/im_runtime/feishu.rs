@@ -2,9 +2,9 @@ use super::feishu_inbound::materialize_resources;
 use super::feishu_outbound::FeishuOutbound;
 use super::processing_reactions::FeishuReactions;
 use super::{
-    InboundDecision, InboundMetadata, completes_processing, dispatch_inbound_with,
-    inbound_decision_for_thread, is_outbound_or_stream, processing_reply_to,
-    resolve_config_credential, spawn_outbound_matching, string, target_key,
+    InboundMetadata, completes_processing, dispatch_inbound_with, inbound_decision_for_thread,
+    is_outbound_or_stream, processing_reply_to, resolve_config_credential, spawn_outbound_matching,
+    string, target_key,
 };
 use cccc_client::DaemonClient;
 use cccc_core::HomeLayout;
@@ -16,10 +16,43 @@ use lark_channel::{
     MessageMention, MessageSender, MessageSenderType, OpenApiWebSocketEventConnector, Recipient,
 };
 use serde_json::{Map, Value};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
 const PLATFORM: &str = "feishu";
+
+// Lark awaits the handler before acknowledging an event. After three seconds
+// the platform can retry it. Keep the notice off that path and stop it with
+// this connection. https://github.com/larksuite/node-sdk/blob/main/README.md
+#[derive(Default)]
+struct FileEvents {
+    completed: VecDeque<String>,
+    notices: JoinSet<()>,
+}
+
+impl FileEvents {
+    fn completed(&self, key: &str) -> bool {
+        self.completed.iter().any(|id| id == key)
+    }
+
+    fn remember(&mut self, key: String) {
+        self.completed.push_back(key);
+        if self.completed.len() > 1_000 {
+            self.completed.pop_front();
+        }
+    }
+
+    fn send_notice(&mut self, send: impl Future<Output = ()> + Send + 'static) {
+        while self.notices.try_join_next().is_some() {}
+        if self.notices.len() < 32 {
+            self.notices.spawn(send);
+        } else {
+            tracing::warn!("too many pending Feishu attachment notices");
+        }
+    }
+}
 
 pub(super) async fn start(
     home: HomeLayout,
@@ -59,6 +92,8 @@ pub(super) async fn start(
         EventLoopOptions::new()
             .with_max_reconnects(1_000_000)
             .with_reconnect_delay(Duration::from_secs(2))
+            // Sleep or a network change can leave a dead connection open without a close frame.
+            .with_heartbeat_timeout(Some(Duration::from_secs(30)))
             .with_server_reconnect_config(true),
     );
     let inbound_home = home.clone();
@@ -68,8 +103,10 @@ pub(super) async fn start(
     let inbound_reactions = reactions.clone();
     let inbound_bot_open_id = bot_open_id;
     let connection = tokio::spawn(async move {
+        let files = Arc::new(Mutex::new(FileEvents::default()));
         let result = event_loop
             .run(move |event| {
+                let files = Arc::clone(&files);
                 let home = inbound_home.clone();
                 let daemon = daemon.clone();
                 let group_id = inbound_group.clone();
@@ -95,7 +132,7 @@ pub(super) async fn start(
                         return Ok(WebSocketEventAck::ok());
                     }
                     let thread_id = reply_thread_root(&message);
-                    match inbound_decision_for_thread(
+                    let decision = inbound_decision_for_thread(
                         &home,
                         &group_id,
                         PLATFORM,
@@ -103,64 +140,96 @@ pub(super) async fn start(
                         thread_id,
                         text,
                     )
-                    .await
+                    .await;
+
+                    let forwarding = matches!(decision, super::InboundDecision::Forward);
+                    let key = (forwarding
+                        && !message.resources.is_empty()
+                        && !message.message_id.is_empty())
+                    .then(|| format!("{}:{}", message.chat_id, message.message_id));
+                    if let Some(key) = key.as_deref()
+                        && files.lock().expect("file events").completed(key)
                     {
-                        InboundDecision::Forward => {}
-                        InboundDecision::Reply(body) => {
-                            let result = if thread_id.is_empty() {
+                        return Ok(WebSocketEventAck::ok());
+                    }
+                    let mut incoming = decision
+                        .receive(
+                            text,
+                            materialize_resources(
+                                &home,
+                                &group_id,
+                                &http,
+                                &openapi,
+                                &base_url,
+                                &message.resources,
+                            ),
+                        )
+                        .await;
+                    if let Some(attachments) = incoming.forward {
+                        let message_id = message.message_id.clone();
+                        let processing_key = target_key(&message.chat_id, thread_id);
+                        reactions.start(&processing_key, &message_id).await;
+                        match dispatch_inbound_with(
+                            &daemon,
+                            &group_id,
+                            PLATFORM,
+                            &message.chat_id,
+                            &message.sender.open_id,
+                            text,
+                            InboundMetadata {
+                                message_id: message_id.clone(),
+                                thread_id: thread_id.to_owned(),
+                                attachments,
+                                quote: String::new(),
+                            },
+                        )
+                        .await
+                        {
+                            Ok(source_event_id) => {
+                                reactions.bind_message(
+                                    &processing_key,
+                                    &message_id,
+                                    source_event_id,
+                                );
+                            }
+                            Err(error) => {
+                                tracing::warn!(%error, "failed to dispatch Feishu IM message");
+                                reactions.abort_message(&processing_key, &message_id).await;
+                                incoming.reply = error.notice(text);
+                                if incoming.reply.is_none() {
+                                    return Ok(WebSocketEventAck::ok());
+                                }
+                            }
+                        }
+                    }
+                    // The SDK calls us serially. Leave unconfirmed submissions eligible for retry.
+                    if let Some(key) = key {
+                        files.lock().expect("file events").remember(key);
+                    }
+                    if let Some(body) = incoming.reply {
+                        let thread = thread_id.to_owned();
+                        let chat = message.chat_id.clone();
+                        let send = async move {
+                            if thread.is_empty() {
                                 sender
-                                    .text_message(Recipient::Chat(message.chat_id.clone()), &body)
+                                    .text_message(Recipient::Chat(chat), &body)
                                     .send()
                                     .await
                             } else {
                                 sender
-                                    .text_reply(MessageId(thread_id.to_owned()), &body)
+                                    .text_reply(MessageId(thread), &body)
                                     .reply_in_thread(true)
                                     .send()
                                     .await
-                            };
-                            if let Err(error) = result {
-                                tracing::warn!(%error, "failed to send Feishu command reply");
                             }
-                            return Ok(WebSocketEventAck::ok());
-                        }
-                    }
-                    let attachments = materialize_resources(
-                        &home,
-                        &group_id,
-                        &http,
-                        &openapi,
-                        &base_url,
-                        &message.resources,
-                    )
-                    .await;
-                    if text.is_empty() && attachments.is_empty() {
-                        return Ok(WebSocketEventAck::ok());
-                    }
-                    let message_id = message.message_id.clone();
-                    let processing_key = target_key(&message.chat_id, thread_id);
-                    reactions.start(&processing_key, &message_id).await;
-                    match dispatch_inbound_with(
-                        &daemon,
-                        &group_id,
-                        PLATFORM,
-                        &message.chat_id,
-                        &message.sender.open_id,
-                        text,
-                        InboundMetadata {
-                            message_id: message_id.clone(),
-                            thread_id: thread_id.to_owned(),
-                            attachments,
-                        },
-                    )
-                    .await
-                    {
-                        Ok(source_event_id) => {
-                            reactions.bind_message(&processing_key, &message_id, source_event_id);
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, "failed to dispatch Feishu IM message");
-                            reactions.abort_message(&processing_key, &message_id).await;
+                        };
+                        if forwarding {
+                            files
+                                .lock()
+                                .expect("file events")
+                                .send_notice(super::inbound_attachments::notify(PLATFORM, send));
+                        } else if let Err(error) = send.await {
+                            tracing::warn!(%error, "failed to send Feishu command reply");
                         }
                     }
                     Ok(WebSocketEventAck::ok())
@@ -310,6 +379,30 @@ fn leading_mention_len(text: &str, mention: &MessageMention) -> Option<usize> {
 #[cfg(test)]
 mod domain_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn pending_file_notice_does_not_block_an_ack_or_survive_stop() {
+        let mut files = FileEvents::default();
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        files.remember("chat:om_1".into());
+        files.send_notice(async move {
+            std::future::pending::<()>().await;
+            drop(tx);
+        });
+        assert!(files.completed("chat:om_1"));
+        assert!(!files.completed("other:om_1"));
+        for n in 0..1000 {
+            files.remember(format!("chat:om_{n}_next"));
+        }
+        assert!(!files.completed("chat:om_1"));
+        drop(files);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), rx)
+                .await
+                .expect("notice cancelled")
+                .is_err()
+        );
+    }
 
     #[test]
     fn bot_identity_parser_accepts_feishu_standard_top_level_bot() {

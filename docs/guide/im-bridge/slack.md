@@ -244,7 +244,9 @@ Add the required scope:
 
 ### Connection drops
 
-Socket Mode connections may drop occasionally. CCCC auto-reconnects, but if issues persist:
+Socket Mode connections may drop occasionally. CCCC tries to reconnect automatically, including when
+the connection goes silent after sleep or a network change. Before you resend a request, check whether
+it arrived, especially if it could run twice. If issues persist:
 
 ```bash
 cccc im stop

@@ -72,7 +72,8 @@ export function AppFeedback({
           {commandError ? (
             <CommandErrorBody key={errorMsg} error={commandError} original={errorMsg} />
           ) : (
-            <span className="min-w-0 flex-1 break-words leading-6">
+            // A very long error scrolls inside itself, so its close button stays on screen.
+            <span className="max-h-[50dvh] min-w-0 flex-1 overflow-y-auto break-words leading-6">
               <FeedbackText text={errorMsg} />
             </span>
           )}

@@ -381,7 +381,7 @@ pub enum RecoveryAction {
 
 #[derive(Debug, Subcommand)]
 pub enum RuntimeAction {
-    /// List supported agent runtimes and their availability.
+    /// List supported agent runtimes and their availability in this terminal.
     List {
         /// Also include the custom runtime.
         #[arg(long)]
@@ -416,6 +416,24 @@ pub enum HermesAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_list_help_identifies_the_terminal_being_checked() {
+        for command in ["cccc runtime --help", "cccc runtime list --help"] {
+            let help = Cli::try_parse_from(command.split_whitespace()).expect_err("help exits");
+            assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+            let text = help
+                .to_string()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(
+                text.contains(
+                    "List supported agent runtimes and their availability in this terminal"
+                )
+            );
+        }
+    }
 
     #[test]
     fn update_help_says_when_agents_stop_and_how_to_keep_them() {

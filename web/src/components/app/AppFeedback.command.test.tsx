@@ -130,6 +130,21 @@ describe("an error that names a command to run", () => {
     expect(useUIStore.getState().errorMsg).toBe(ACP);
   });
 
+  it("keeps a longer error on screen for longer, up to a minute", () => {
+    vi.useFakeTimers();
+    const clearsAfter = (msg: string, ms: number) => {
+      useUIStore.getState().showError(msg);
+      vi.advanceTimersByTime(ms - 1);
+      expect(useUIStore.getState().errorMsg).toBe(msg);
+      vi.advanceTimersByTime(1);
+      expect(useUIStore.getState().errorMsg).toBe("");
+    };
+
+    clearsAfter("x".repeat(80), 8_000);
+    clearsAfter("x".repeat(290), 29_000);
+    clearsAfter("x".repeat(5_000), 60_000);
+  });
+
   it("keeps the confirmation that a notice action publishes", async () => {
     const { showNotice, dismissNotice } = useUIStore.getState();
     const confirmation = { message: "Undo complete" };

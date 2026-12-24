@@ -1,4 +1,6 @@
-use super::inbound_attachments::{AttachmentSpec, ensure_size, store_stream};
+use super::inbound_attachments::{
+    AttachmentSpec, DownloadError, ReceivedFiles, ensure_size, store_stream,
+};
 use cccc_core::HomeLayout;
 use serde_json::Value;
 use teloxide::net::Download;
@@ -22,13 +24,10 @@ pub(super) async fn materialize_attachments(
     group_id: &str,
     bot: &Bot,
     message: &Message,
-) -> Vec<Value> {
-    let mut result = Vec::new();
+) -> ReceivedFiles {
+    let mut result = ReceivedFiles::default();
     for attachment in remote_attachments(message) {
-        match materialize_attachment(home, group_id, bot, attachment).await {
-            Ok(value) => result.push(value),
-            Err(error) => tracing::warn!(%error, "failed to download Telegram attachment"),
-        }
+        result.record(materialize_attachment(home, group_id, bot, attachment).await);
     }
     result
 }
@@ -38,12 +37,12 @@ async fn materialize_attachment(
     group_id: &str,
     bot: &Bot,
     attachment: RemoteAttachment,
-) -> Result<Value, String> {
+) -> Result<Value, DownloadError> {
     ensure_size(advertised_size(&attachment.file))?;
     let file = bot
         .get_file(FileId(attachment.file.id.0.clone()))
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| DownloadError::Failed("Telegram file lookup"))?;
     let spec = AttachmentSpec::new(attachment.kind, attachment.title, attachment.mime_type)
         .with_source_id(attachment.file.unique_id.0);
     store_stream(home, group_id, bot.download_file_stream(&file.path), spec).await

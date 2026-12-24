@@ -106,9 +106,8 @@ remaining Agents. Return to **Messages** to read replies or continue the discuss
 **The page does not load:** check `cccc daemon status` and the terminal running
 CCCC. To use another Web port, run `CCCC_WEB_PORT=9000 cccc`.
 
-**An Agent does not start:** open its Runtime inspector and read the reported
-error. Check that the CLI is installed and signed in on the CCCC host
-(`cccc doctor` shows which Runtime CLIs it finds), then start the Agent again.
+**An Agent does not start:** read the error shown when you try to start it,
+then follow [Agent won't start?](../faq.md#agent-wont-start).
 
 **The project is not listed:** create a Group or run `cccc attach .` in its
 project directory. Paths refer to the CCCC host, not the device displaying the

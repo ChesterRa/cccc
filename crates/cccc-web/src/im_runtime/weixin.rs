@@ -115,25 +115,29 @@ impl MessageHandler for Handler {
             }
         }
         let attachments = materialize_media(&self.home, &self.group_id, context).await;
-        if text.is_empty() && attachments.is_empty() {
-            return Ok(());
-        }
-        if let Err(error) = dispatch_inbound_with(
-            &self.daemon,
-            &self.group_id,
-            PLATFORM,
-            &context.from,
-            &context.from,
-            text,
-            InboundMetadata {
-                message_id: context.message_id.clone(),
-                thread_id: String::new(),
-                attachments,
-            },
-        )
-        .await
+        let mut notice = attachments.notice(super::state::explicit_recipient(text));
+        if (!text.is_empty() || !attachments.files.is_empty())
+            && let Err(error) = dispatch_inbound_with(
+                &self.daemon,
+                &self.group_id,
+                PLATFORM,
+                &context.from,
+                &context.from,
+                text,
+                InboundMetadata {
+                    message_id: context.message_id.clone(),
+                    thread_id: String::new(),
+                    attachments,
+                    quote: String::new(),
+                },
+            )
+            .await
         {
             tracing::warn!(%error, "failed to dispatch Weixin IM message");
+            notice = error.notice(text);
+        }
+        if let Some(body) = notice {
+            super::inbound_attachments::notify("weixin", context.reply_text(&body)).await;
         }
         Ok(())
     }

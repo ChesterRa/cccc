@@ -307,7 +307,12 @@ pub(crate) fn managed_launch_config(
             .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
-                    format!("runtime executable is not installed or not in PATH: {program}"),
+                    format!(
+                        "Could not find {program} when starting this agent. If it isn't installed, \
+                         install it on the computer running CCCC. If the agent or its profile sets \
+                         PATH, include the command's folder there. Otherwise, check the daemon's \
+                         PATH. If you change it, restart CCCC when safe."
+                    ),
                 )
             })?,
         ),
@@ -1456,6 +1461,33 @@ fn working_directory(group: &GroupDoc, actor: &Actor) -> io::Result<std::path::P
 mod tests {
     use super::*;
     use cccc_core::{GroupStore, Scope};
+
+    #[test]
+    fn missing_managed_command_explains_which_path_to_check() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let group = GroupStore::new(home.clone())
+            .expect("store")
+            .create("test", "")
+            .expect("group");
+        let mut actor = Actor::new("member");
+        actor.runtime = ActorRuntime::Claude;
+        actor.command = vec!["missing-claude-cli".into()];
+        let Err(error) =
+            managed_launch_config(&home, &group, &actor, temp.path(), Some(BTreeMap::new()))
+        else {
+            panic!("a missing command should fail before launch");
+        };
+
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(
+            error.to_string(),
+            "Could not find missing-claude-cli when starting this agent. If it isn't installed, \
+             install it on the computer running CCCC. If the agent or its profile sets PATH, \
+             include the command's folder there. Otherwise, check the daemon's PATH. If you \
+             change it, restart CCCC when safe."
+        );
+    }
 
     #[test]
     fn invalid_scope_directory_is_rejected() {

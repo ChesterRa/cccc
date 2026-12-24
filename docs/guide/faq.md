@@ -263,10 +263,12 @@ See [Supported Runtimes](runtimes.md) for setup details and runtime modes.
 cccc actor add my-agent --runtime custom --command "my-custom-cli"
 ```
 
-### Agent won't start?
+### Agent won't start? {#agent-wont-start}
 
-1. Open the agent's Runtime inspector in the Web and read the reported error
-2. Ensure the CLI is installed on the CCCC host, in PATH and signed in (`cccc doctor` shows which runtime CLIs it finds)
+1. Read the error shown when you try to start the agent. If it started and then stopped, check its terminal for saved output.
+2. Check that the agent CLI is installed on the computer running CCCC and that you're signed in. The agent CLI list in `cccc doctor` (including `runtimes` in JSON) reflects the terminal where you ran it. If the command works there but CCCC can't find it:
+   - If the agent or its profile sets `PATH`, make sure it includes the command's folder.
+   - Otherwise, check how the CCCC daemon starts. Wait until it's safe to [interrupt running work](operations.md#what-a-daemon-restart-keeps). For a service, include that folder in the service's `PATH` and restart the service. See [Running under systemd](operations.md#running-under-systemd). For a manual launch, stop CCCC first, then start it from the terminal where the command works. Starting a new Web interface alone won't change a running daemon's `PATH`.
 3. Try: `cccc actor restart <actor_id>`
 
 ## Messaging
@@ -392,7 +394,7 @@ cccc web --port 9000
 
 ```bash
 cccc actor restart <actor_id>  # Each start sets up CCCC's MCP connection again
-cccc doctor                    # Check the installation and which runtime CLIs it finds
+cccc doctor                    # Check the installation and agent CLIs found in this terminal
 ```
 
 Restarting sets up MCP again for the built-in CLI runtimes. A `custom` command

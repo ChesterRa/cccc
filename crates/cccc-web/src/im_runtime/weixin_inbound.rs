@@ -1,4 +1,6 @@
-use super::inbound_attachments::{AttachmentSpec, ensure_size, store_file};
+use super::inbound_attachments::{
+    AttachmentSpec, DownloadError, ReceivedFiles, ensure_size, store_file,
+};
 use cccc_core::HomeLayout;
 use serde_json::Value;
 use weixin_agent::{MediaInfo, MediaType, MessageContext};
@@ -11,17 +13,12 @@ pub(super) async fn materialize_media(
     home: &HomeLayout,
     group_id: &str,
     context: &MessageContext,
-) -> Vec<Value> {
-    let Some(media) = context.media.as_ref() else {
-        return Vec::new();
-    };
-    match materialize_one(home, group_id, context, media).await {
-        Ok(attachment) => vec![attachment],
-        Err(error) => {
-            tracing::warn!(%error, "failed to download Weixin attachment");
-            Vec::new()
-        }
+) -> ReceivedFiles {
+    let mut result = ReceivedFiles::default();
+    if let Some(media) = context.media.as_ref() {
+        result.record(materialize_one(home, group_id, context, media).await);
     }
+    result
 }
 
 async fn materialize_one(
@@ -29,7 +26,7 @@ async fn materialize_one(
     group_id: &str,
     context: &MessageContext,
     media: &MediaInfo,
-) -> Result<Value, String> {
+) -> Result<Value, DownloadError> {
     ensure_size(media.file_size)?;
     let (kind, default_title, default_mime) = media_defaults(media.media_type);
     let title = media
@@ -45,7 +42,7 @@ async fn materialize_one(
     context
         .download_media(media, &download_path)
         .await
-        .map_err(|error| super::weixin_outbound::without_server_text(error).to_string())?;
+        .map_err(|_| DownloadError::Failed("Weixin media download"))?;
     store_file(
         home,
         group_id,

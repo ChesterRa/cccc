@@ -25,6 +25,8 @@ const STARTUP_RETRY_DELAYS: [Duration; 4] = [
     Duration::from_secs(4),
     Duration::from_secs(8),
 ];
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct SlackSocketContext {
     home: HomeLayout,
@@ -141,19 +143,21 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
     let mut initial_endpoint = Some(initial_endpoint);
     let mut seen = VecDeque::new();
     loop {
-        let endpoint = match initial_endpoint.take() {
-            Some(endpoint) => Ok(endpoint),
-            None => open_socket_url(&http, &app_token).await,
-        };
-        let endpoint = match endpoint {
-            Ok(endpoint) => endpoint,
-            Err(error) => {
-                tracing::warn!(%error, "failed to open Slack Socket Mode");
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                continue;
-            }
-        };
-        let (mut socket, _) = match tokio_tungstenite::connect_async(endpoint).await {
+        let connected = tokio::time::timeout(CONNECT_TIMEOUT, async {
+            let endpoint = match initial_endpoint.take() {
+                Some(endpoint) => endpoint,
+                None => open_socket_url(&http, &app_token)
+                    .await
+                    .map_err(|error| error.to_string())?,
+            };
+            tokio_tungstenite::connect_async(endpoint)
+                .await
+                .map(|(socket, _)| socket)
+                .map_err(|error| error.to_string())
+        })
+        .await
+        .unwrap_or_else(|_| Err("timed out".into()));
+        let mut socket = match connected {
             Ok(socket) => socket,
             Err(error) => {
                 tracing::warn!(%error, "failed to connect Slack Socket Mode");
@@ -161,8 +165,7 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
                 continue;
             }
         };
-        while let Some(frame) = socket.next().await {
-            let Ok(frame) = frame else { break };
+        while let Some(frame) = next_frame(&mut socket).await {
             let Message::Text(raw) = frame else { continue };
             let Ok(envelope) = serde_json::from_str::<Value>(&raw) else {
                 continue;
@@ -217,7 +220,7 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
             } else {
                 text
             };
-            match inbound_decision_for_thread(
+            let decision = inbound_decision_for_thread(
                 &home,
                 &group_id,
                 PLATFORM,
@@ -225,42 +228,63 @@ async fn socket_loop(context: SlackSocketContext, initial_endpoint: String) {
                 thread_id,
                 decision_text,
             )
-            .await
-            {
-                InboundDecision::Forward => {}
-                InboundDecision::Reply(body) => {
-                    let reply = command_reply(chat_id, thread_id, &body, &bot_user_id);
-                    if let Err(error) =
-                        slack_call(&http, &bot_token, "chat.postMessage", reply).await
-                    {
-                        tracing::warn!(%error, "failed to send Slack command reply");
-                    }
-                    continue;
-                }
-            }
-            let attachments =
-                super::slack_inbound::materialize_files(&home, &group_id, &http, &bot_token, event)
-                    .await;
-            if let Err(error) = dispatch_inbound_with(
-                &daemon,
-                &group_id,
-                PLATFORM,
-                chat_id,
-                sender,
-                text,
-                InboundMetadata {
-                    message_id: super::slack_inbound::message_id(event),
-                    thread_id: thread_id.to_owned(),
-                    attachments,
-                },
-            )
-            .await
+            .await;
+            let is_command_reply = matches!(decision, InboundDecision::Reply(_));
+            let mut incoming = decision
+                .receive(
+                    text,
+                    super::slack_inbound::materialize_files(
+                        &home, &group_id, &http, &bot_token, event, text,
+                    ),
+                )
+                .await;
+            if let Some(attachments) = incoming.forward
+                && let Err(error) = dispatch_inbound_with(
+                    &daemon,
+                    &group_id,
+                    PLATFORM,
+                    chat_id,
+                    sender,
+                    text,
+                    InboundMetadata {
+                        message_id: super::slack_inbound::message_id(event),
+                        thread_id: thread_id.to_owned(),
+                        attachments,
+                        quote: String::new(),
+                    },
+                )
+                .await
             {
                 tracing::warn!(%error, "failed to dispatch Slack IM message");
+                incoming.reply = error.notice(text);
+            }
+            if let Some(body) = incoming.reply {
+                let reply = command_reply(chat_id, thread_id, &body, &bot_user_id);
+                let post = slack_call(&http, &bot_token, "chat.postMessage", reply);
+                if is_command_reply {
+                    if let Err(error) = post.await {
+                        tracing::warn!(%error, "failed to send Slack command reply");
+                    }
+                } else {
+                    super::inbound_attachments::notify("slack", post).await;
+                }
             }
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
+}
+
+/// The next frame, or `None` once the connection is closed or dead. After a laptop sleeps or
+/// changes networks, the other end can be gone without a close, and silence is the only sign.
+/// Slack's own client also gives up after 30 seconds without a ping.
+async fn next_frame<S, E>(socket: &mut S) -> Option<Message>
+where
+    S: futures_util::Stream<Item = Result<Message, E>> + Unpin,
+{
+    tokio::time::timeout(SILENCE_TIMEOUT, socket.next())
+        .await
+        .ok()??
+        .ok()
 }
 
 fn command_reply(chat_id: &str, thread_id: &str, text: &str, bot_user_id: &str) -> Value {
@@ -377,6 +401,21 @@ mod tests {
 
     fn transport_error() -> SlackCallError {
         SlackCallError::Transport("connection reset".into())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pings_keep_a_connection_and_silence_ends_it() {
+        let pings = futures_util::stream::iter(0..3).then(|_| async {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            Ok::<_, std::io::Error>(Message::Ping(Vec::new().into()))
+        });
+        let mut socket = Box::pin(pings.chain(futures_util::stream::pending()));
+        for _ in 0..3 {
+            assert!(next_frame(&mut socket).await.is_some());
+        }
+        let silent = tokio::time::Instant::now();
+        assert!(next_frame(&mut socket).await.is_none());
+        assert_eq!(silent.elapsed(), SILENCE_TIMEOUT);
     }
 
     #[tokio::test]
@@ -517,6 +556,38 @@ mod tests {
         .expect("messages forwarded");
         connection.abort();
         requests
+    }
+
+    #[tokio::test]
+    async fn external_file_retry_targets_the_original_thread_and_bot() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let http = reqwest::Client::new();
+        let event = json!({"files":[{"mode":"external"}]});
+        let incoming = InboundDecision::Forward
+            .receive(
+                "/send @reader review",
+                super::super::slack_inbound::materialize_files(
+                    &home,
+                    "g_test",
+                    &http,
+                    "test",
+                    &event,
+                    "/send @reader review",
+                ),
+            )
+            .await;
+        let mut text = String::from("review");
+        incoming.forward.expect("request").append_markers(&mut text);
+        assert_eq!(
+            text,
+            "review\n[attachment not received: hosted outside Slack]"
+        );
+        let reply = command_reply("C1", "1.1", &incoming.reply.expect("notice"), "UBOT");
+        assert_eq!(
+            reply,
+            json!({"channel":"C1","thread_ts":"1.1","text":"CCCC can't download files hosted outside Slack. To send the file itself, upload it to Slack. When you resend, use <@UBOT> /send with the same name and a short note."})
+        );
     }
 
     #[tokio::test]

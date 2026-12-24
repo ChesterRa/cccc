@@ -73,6 +73,12 @@ On platforms that support group chats, @mentioning the bot, or sending a direct 
 A recognized CCCC slash command is itself an explicit bot address and may be sent without an @mention on group providers that deliver it. Ordinary group text and attachments still require an explicit @mention. The native worker applies this rule consistently, including for Feishu, to avoid a provider-specific command policy.
 :::
 
+When CCCC forwards your reply from Telegram, Discord or WeCom, it can store up to 100 characters of
+the quoted text with your message. This can include someone else's words even if they never sent them
+to CCCC. The agents receiving your reply see a short preview and can read the stored quote in the
+message history. On Weixin, the quote may already be part of the message body. On Feishu/Lark, Slack,
+Mattermost and DingTalk, paste the passage you mean.
+
 The legacy `/context`, `/launch`, and `/quit` commands are retired; use Web or
 the CCCC CLI for lifecycle control. The low-level
 `skip_pending_on_start=false` backlog-replay policy is also outside the product
@@ -112,6 +118,37 @@ stale worker or correct the credential assignment before approving access.
 
 Reserve `/send @all <message>` for true broadcasts, announcements, or urgent shared constraints. Use plain text, `/send @foreman <message>`, or a specific agent target for routine coordination.
 
+## When an attachment is missing
+
+On Telegram, Discord, Slack, Feishu, DingTalk, WeCom and Weixin, CCCC forwards
+your text and the files it receives. Agents see a line such as
+`[attachment 2 of 3 not received]` for each missing file. If only failed files
+remain, the agents receive nothing. The bot tries to send one notice in the
+original chat or thread per incoming message. An album may span several messages.
+
+In a direct chat, resend the missing file on its own to reach the foreman.
+In a group, mention the bot again when you resend. If you used `/send @name`,
+repeat it with the same recipient and a short note.
+
+The limit is 10 MiB per file except on WeCom, where the download limit is 50 MiB. Check the
+bot's file permissions in the platform guide, such as [Slack's `files:read`](./slack.md).
+
+CCCC does not download files hosted outside Slack. If your text already includes
+the same URL, CCCC passes it on as a link without a missing-file notice or marker.
+Otherwise, upload the file directly to Slack to send its contents.
+
+[Mattermost](./mattermost.md) holds back the entire post if a file fails.
+Resend the text and files together. Its limit is 10 MiB per file or the
+Group's `files.max_mb` setting, whichever is lower.
+
+## When a message is not sent
+
+The bot tries to reply in the same chat when CCCC rejects a message because the
+`/send` name does not match exactly one agent, or because the Group has no agent
+for it.
+When CCCC cannot tell whether a message arrived, only the Mattermost bot says so.
+Check the Group before you send it again, or the agent may do the work twice.
+
 ## CLI Commands
 
 ```bash
@@ -125,6 +162,11 @@ cccc im status       # Check bridge status
 cccc im logs         # View logs
 cccc im logs -f      # Follow logs
 ```
+
+When CCCC starts, it tries to restore enabled bridges. If a bridge reports a
+startup failure, for example because the computer's network is not up yet, CCCC
+retries up to seven times, with about half an hour of waiting in total. Stopping
+the bridge ends the retries. If it still shows an error, start it yourself.
 
 ::: tip WeCom Note
 WeCom currently uses the same start/stop/status CLI controls, but credentials are configured through the Web UI rather than `cccc im set`.

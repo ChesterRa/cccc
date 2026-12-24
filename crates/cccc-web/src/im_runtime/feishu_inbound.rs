@@ -1,8 +1,15 @@
-use super::inbound_attachments::{AttachmentSpec, download_response};
+use super::inbound_attachments::{AttachmentSpec, DownloadError, ReceivedFiles, download_response};
 use cccc_core::HomeLayout;
 use lark_channel::lark_openapi::{OpenApiClient, ReqwestOpenApiTransport};
 use lark_channel::{ResourceDescriptor, ResourceType};
 use serde_json::Value;
+
+// The message resource API cannot download stickers. Retrying will not help.
+fn file_resources(resources: &[ResourceDescriptor]) -> impl Iterator<Item = &ResourceDescriptor> {
+    resources
+        .iter()
+        .filter(|resource| !matches!(resource.resource_type, ResourceType::Sticker))
+}
 
 pub(super) async fn materialize_resources(
     home: &HomeLayout,
@@ -11,27 +18,21 @@ pub(super) async fn materialize_resources(
     openapi: &OpenApiClient<ReqwestOpenApiTransport>,
     base_url: &str,
     resources: &[ResourceDescriptor],
-) -> Vec<Value> {
-    if resources.is_empty() {
-        return Vec::new();
+) -> ReceivedFiles {
+    let mut result = ReceivedFiles::default();
+    let mut resources = file_resources(resources).peekable();
+    if resources.peek().is_none() {
+        return result;
     }
-    let token = match openapi.tenant_access_token().await {
-        Ok(token) => token,
-        Err(error) => {
-            tracing::warn!(%error, "failed to authorize Feishu attachment download");
-            return Vec::new();
-        }
-    };
-    let mut result = Vec::with_capacity(resources.len());
+    let token = openapi.tenant_access_token().await;
     for resource in resources {
-        match materialize_resource(home, group_id, http, base_url, &token, resource).await {
-            Ok(value) => result.push(value),
-            Err(error) => tracing::warn!(
-                %error,
-                message_id = %resource.message_id,
-                "failed to download Feishu attachment"
-            ),
-        }
+        let item = match &token {
+            Ok(token) => {
+                materialize_resource(home, group_id, http, base_url, token, resource).await
+            }
+            Err(_) => Err(DownloadError::Failed("Feishu authorization")),
+        };
+        result.record(item);
     }
     result
 }
@@ -43,14 +44,10 @@ async fn materialize_resource(
     base_url: &str,
     token: &str,
     resource: &ResourceDescriptor,
-) -> Result<Value, String> {
-    let (url, spec) = resource_request(base_url, resource)?;
-    let response = http
-        .get(url)
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
+) -> Result<Value, DownloadError> {
+    let (url, spec) = resource_request(base_url, resource)
+        .map_err(|_| DownloadError::Failed("Feishu resource metadata"))?;
+    let response = http.get(url).bearer_auth(token).send().await?;
     download_response(home, group_id, response, None, spec).await
 }
 
@@ -93,17 +90,7 @@ fn resource_request(
                 AttachmentSpec::new("file", title, mime_type).with_source_id(key),
             )
         }
-        ResourceType::Sticker => {
-            let key = required(resource.file_key.as_deref(), "file_key")?;
-            (
-                format!(
-                    "/open-apis/im/v1/messages/{}/resources/{key}",
-                    resource.message_id
-                ),
-                AttachmentSpec::new("image", "sticker.png", "image/png").with_source_id(key),
-            )
-        }
-        ResourceType::Folder | ResourceType::Unknown => {
+        ResourceType::Sticker | ResourceType::Folder | ResourceType::Unknown => {
             return Err(format!(
                 "unsupported Feishu resource type: {:?}",
                 resource.resource_type
@@ -130,6 +117,23 @@ fn required<'a>(value: Option<&'a str>, name: &str) -> Result<&'a str, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stickers_are_neither_downloaded_nor_counted_as_missing_files() {
+        let item = |resource_type| ResourceDescriptor {
+            message_id: "om_1".into(),
+            resource_type,
+            file_key: Some("key".into()),
+            image_key: None,
+            file_name: None,
+            duration_ms: None,
+        };
+        let resources = [item(ResourceType::Sticker), item(ResourceType::File)];
+        assert_eq!(file_resources(&resources[..1]).count(), 0);
+        let files: Vec<_> = file_resources(&resources).collect();
+        assert_eq!(files.len(), 1);
+        assert!(matches!(files[0].resource_type, ResourceType::File));
+    }
 
     #[test]
     fn builds_message_resource_download_request() {

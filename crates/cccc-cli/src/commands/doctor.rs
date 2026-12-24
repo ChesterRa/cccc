@@ -92,7 +92,7 @@ fn summary(report: &Value) -> String {
     };
     format!(
         "CCCC {} (build {})\n  Home       {}\n  Command    {command}\n  Daemon     {daemon}\n  \
-         Agents     {agents}\n  Web Model  {web_model}\n\nAdd --json for the full report.",
+         Agents     {agents} (this terminal)\n  Web Model  {web_model}\n\nAdd --json for the full report.",
         text(&report["version"]),
         short(build.as_deref()),
         text(&report["home"]),
@@ -247,6 +247,7 @@ mod tests {
             "runtimes":[
                 {"display_name":"Claude Code","path":"/usr/bin/claude"},
                 {"display_name":"Codex CLI","path":null},
+                {"display_name":"Kiro CLI","path":"/usr/bin/kiro-cli"},
             ],
             "projected_browser":{"browser_available":true,"system_browser_available":true},
         }));
@@ -254,7 +255,7 @@ mod tests {
         assert!(text.starts_with("CCCC 1.2.3 (build abcdef01)\n"));
         assert!(text.contains("Command    /usr/bin/cccc\n"));
         assert!(text.contains("Daemon     not reachable; normal before"));
-        assert!(text.contains("Agents     Claude Code\n"));
+        assert!(text.contains("\n  Agents     Claude Code, Kiro CLI (this terminal)\n"));
         assert!(text.contains("Web Model  browser available"));
         assert!(!text.contains("error"));
     }
@@ -277,7 +278,7 @@ mod tests {
 
         assert!(text.contains("`cccc` runs /opt/old/cccc, not this copy (/usr/bin/cccc)"));
         assert!(text.contains("running, pid 42, build 12345678; not this build"));
-        assert!(text.contains("no agent CLI found"));
+        assert!(text.contains("\n  Agents     no agent CLI found (this terminal)\n"));
         assert!(text.contains("Web Model  browser found, Xvfb missing"));
     }
 

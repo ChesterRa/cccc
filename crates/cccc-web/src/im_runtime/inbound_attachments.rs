@@ -7,7 +7,160 @@ use tokio::io::AsyncReadExt;
 
 pub(super) const MAX_ATTACHMENT_BYTES: u64 = 10 * 1024 * 1024;
 
-pub(super) fn ensure_size(size: Option<u64>) -> Result<(), String> {
+/// A download error can include private URLs. Only fixed descriptions and
+/// positions in the original message may be sent back to the chat.
+#[derive(Debug)]
+pub(super) enum DownloadError {
+    TooLarge(u64, &'static str),
+    Local(String),
+    Http(u16),
+    Failed(&'static str),
+    External,
+}
+
+impl From<String> for DownloadError {
+    fn from(error: String) -> Self {
+        Self::Local(error)
+    }
+}
+
+impl From<reqwest::Error> for DownloadError {
+    fn from(error: reqwest::Error) -> Self {
+        if let Some(status) = error.status() {
+            Self::Http(status.as_u16())
+        } else if error.is_timeout() {
+            Self::Failed("timeout")
+        } else {
+            Self::Failed("HTTP request")
+        }
+    }
+}
+
+impl Display for DownloadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge(limit, stage) => write!(f, "attachment exceeds {limit} MiB {stage}"),
+            Self::Local(error) => f.write_str(error),
+            Self::Failed(stage) => f.write_str(stage),
+            Self::Http(code) => write!(f, "HTTP {code}"),
+            Self::External => f.write_str("file hosted outside Slack"),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct ReceivedFiles {
+    pub files: Vec<Value>,
+    missing: Vec<(usize, DownloadError)>,
+    // Links already in the text still count towards file positions on Slack.
+    pub linked: usize,
+}
+
+impl From<Vec<Value>> for ReceivedFiles {
+    fn from(files: Vec<Value>) -> Self {
+        Self {
+            files,
+            ..Self::default()
+        }
+    }
+}
+
+impl ReceivedFiles {
+    fn total(&self) -> usize {
+        self.files.len() + self.missing.len() + self.linked
+    }
+
+    pub(super) fn record(&mut self, file: Result<Value, DownloadError>) {
+        match file {
+            Ok(file) => self.files.push(file),
+            Err(error) => {
+                let position = self.total() + 1;
+                // Preserve the original local diagnostic for Mattermost only.
+                let cause = match error {
+                    DownloadError::Local(_) => DownloadError::Failed("read or storage"),
+                    other => other,
+                };
+                tracing::warn!(position, %cause, "could not receive IM attachment");
+                self.missing.push((position, cause));
+            }
+        }
+    }
+
+    pub(super) fn append_markers(&self, text: &mut String) {
+        for (position, error) in &self.missing {
+            text.push_str("\n[attachment");
+            if self.total() > 1 {
+                text.push_str(&format!(" {position} of {}", self.total()));
+            }
+            text.push_str(" not received");
+            match error {
+                DownloadError::TooLarge(limit, _) => text.push_str(&format!(": over {limit} MiB")),
+                DownloadError::External => text.push_str(": hosted outside Slack"),
+                _ => {}
+            }
+            text.push(']');
+        }
+    }
+
+    pub(super) fn notice(&self, directed: bool) -> Option<String> {
+        let ((last, _), rest) = self.missing.split_last()?;
+        let subject = if self.total() == 1 {
+            "the attachment".to_owned()
+        } else if rest.is_empty() {
+            format!("attachment {last} of {}", self.total())
+        } else {
+            let positions = rest
+                .iter()
+                .map(|(index, _)| index.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("attachments {positions} and {last} of {}", self.total())
+        };
+        let mut body = format!("CCCC could not receive {subject}.");
+        // Every file in a message uses the same bridge limit.
+        if let Some(limit) = self.missing.iter().find_map(|(_, cause)| match cause {
+            DownloadError::TooLarge(n, _) => Some(n),
+            _ => None,
+        }) {
+            body.push_str(&format!(" The limit is {limit} MiB per file."));
+        }
+        if self.missing.iter().any(|(_, cause)| {
+            matches!(
+                cause,
+                DownloadError::Failed(_) | DownloadError::Http(_) | DownloadError::Local(_)
+            )
+        }) {
+            body.push_str(" Try sending it again, or check that the bot may read files.");
+        }
+        if self
+            .missing
+            .iter()
+            .any(|(_, cause)| matches!(cause, DownloadError::External))
+        {
+            if self.total() == 1 {
+                body.clear();
+            } else {
+                body.push(' ');
+            }
+            body.push_str("CCCC can't download files hosted outside Slack. To send the file itself, upload it to Slack.");
+        }
+        if directed {
+            body.push_str(" When you resend, use /send with the same name and a short note.");
+        }
+        Some(body)
+    }
+}
+
+/// Do not stall the next event or retry a message because the notice was lost.
+pub(super) async fn notify<T, E>(platform: &str, send: impl Future<Output = Result<T, E>>) {
+    match tokio::time::timeout(std::time::Duration::from_secs(5), send).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(_)) => tracing::warn!(platform, "failed to send attachment notice"),
+        Err(_) => tracing::warn!(platform, "attachment notice timed out"),
+    }
+}
+
+pub(super) fn ensure_size(size: Option<u64>) -> Result<(), DownloadError> {
     validate_size(size, "before download")
 }
 
@@ -54,11 +207,9 @@ pub(super) async fn download_response(
     response: reqwest::Response,
     advertised_size: Option<u64>,
     spec: AttachmentSpec,
-) -> Result<Value, String> {
+) -> Result<Value, DownloadError> {
     validate_size(advertised_size, "before download")?;
-    let response = response
-        .error_for_status()
-        .map_err(|error| error.to_string())?;
+    let response = response.error_for_status()?;
     validate_size(response.content_length(), "before read")?;
     store_stream(home, group_id, response.bytes_stream(), spec).await
 }
@@ -68,20 +219,23 @@ pub(super) async fn store_stream<S, B, E>(
     group_id: &str,
     stream: S,
     spec: AttachmentSpec,
-) -> Result<Value, String>
+) -> Result<Value, DownloadError>
 where
     S: Stream<Item = Result<B, E>> + Unpin,
     B: AsRef<[u8]>,
     E: Display,
 {
-    finish_upload(stage_stream(home, group_id, stream).await?, spec)
+    Ok(finish_upload(
+        stage_stream(home, group_id, stream).await?,
+        spec,
+    )?)
 }
 
 pub(super) async fn stage_stream<S, B, E>(
     home: &HomeLayout,
     group_id: &str,
     mut stream: S,
-) -> Result<BlobUpload, String>
+) -> Result<BlobUpload, DownloadError>
 where
     S: Stream<Item = Result<B, E>> + Unpin,
     B: AsRef<[u8]>,
@@ -109,7 +263,7 @@ pub(super) fn store_bytes(
     bytes: &[u8],
     spec: AttachmentSpec,
 ) -> Result<Value, String> {
-    validate_size(Some(bytes.len() as u64), "after download")?;
+    validate_size(Some(bytes.len() as u64), "after download").map_err(|error| error.to_string())?;
     let mut upload = BlobUpload::new(home, group_id).map_err(|error| error.to_string())?;
     upload
         .write_chunk(bytes)
@@ -123,7 +277,7 @@ pub(super) async fn store_file(
     path: &Path,
     advertised_size: Option<u64>,
     spec: AttachmentSpec,
-) -> Result<Value, String> {
+) -> Result<Value, DownloadError> {
     validate_size(advertised_size, "before download")?;
     let mut file = tokio::fs::File::open(path)
         .await
@@ -147,12 +301,15 @@ pub(super) async fn store_file(
             .write_chunk(&buffer[..read])
             .map_err(|error| error.to_string())?;
     }
-    finish_upload(upload, spec)
+    Ok(finish_upload(upload, spec)?)
 }
 
-fn validate_size(size: Option<u64>, stage: &str) -> Result<(), String> {
+fn validate_size(size: Option<u64>, stage: &'static str) -> Result<(), DownloadError> {
     if size.is_some_and(|size| size > MAX_ATTACHMENT_BYTES) {
-        Err(format!("attachment exceeds 10 MiB {stage}"))
+        Err(DownloadError::TooLarge(
+            MAX_ATTACHMENT_BYTES / (1024 * 1024),
+            stage,
+        ))
     } else {
         Ok(())
     }
@@ -178,6 +335,32 @@ pub(super) fn finish_upload(upload: BlobUpload, spec: AttachmentSpec) -> Result<
 mod tests {
     // Non-ASCII filenames verify parity between native byte and stream storage.
     use super::*;
+
+    #[test]
+    fn attachment_notices_use_the_bridge_limit_and_original_positions() {
+        let mut files = ReceivedFiles::default();
+        files.record(Ok(json!({"title":"a"})));
+        assert!(files.notice(false).is_none());
+        files.record(Err(DownloadError::TooLarge(50, "while downloading")));
+        files.record(Ok(json!({"title":"c"})));
+        assert_eq!(
+            files.notice(false).as_deref(),
+            Some("CCCC could not receive attachment 2 of 3. The limit is 50 MiB per file.")
+        );
+        let mut text = String::from("look");
+        files.append_markers(&mut text);
+        assert_eq!(text, "look\n[attachment 2 of 3 not received: over 50 MiB]");
+        files.record(Err(DownloadError::Http(403)));
+        files.record(Err(DownloadError::Local("private".into())));
+        assert_eq!(
+            files.notice(false).as_deref(),
+            Some(
+                "CCCC could not receive attachments 2, 4 and 5 of 5. The limit is 50 MiB per file. Try sending it again, or check that the bot may read files."
+            )
+        );
+        assert_eq!(files.missing[1].1.to_string(), "HTTP 403");
+        assert_eq!(files.missing[2].1.to_string(), "read or storage");
+    }
 
     #[tokio::test]
     async fn store_stream_preserves_existing_attachment_contract() {
@@ -241,7 +424,7 @@ mod tests {
             .await
             .expect_err("existing error contract");
             assert_eq!(
-                error,
+                error.to_string(),
                 if oversize {
                     "attachment exceeds 10 MiB while downloading"
                 } else {

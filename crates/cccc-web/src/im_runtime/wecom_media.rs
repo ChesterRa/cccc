@@ -1,3 +1,4 @@
+use super::inbound_attachments::DownloadError;
 use super::wecom_client::{
     UPLOAD_MEDIA_CHUNK, UPLOAD_MEDIA_FINISH, UPLOAD_MEDIA_INIT, WecomClient,
 };
@@ -107,7 +108,7 @@ impl WecomClient {
 pub(super) async fn download_file(
     url: &str,
     aes_key: Option<&str>,
-) -> Result<DownloadedMedia, String> {
+) -> Result<DownloadedMedia, DownloadError> {
     download_file_with_limit(url, aes_key, MAX_DOWNLOAD_BYTES).await
 }
 
@@ -115,24 +116,28 @@ async fn download_file_with_limit(
     url: &str,
     aes_key: Option<&str>,
     max_bytes: usize,
-) -> Result<DownloadedMedia, String> {
-    let parsed = reqwest::Url::parse(url).map_err(|error| error.to_string())?;
+) -> Result<DownloadedMedia, DownloadError> {
+    let parsed =
+        reqwest::Url::parse(url).map_err(|_| DownloadError::Failed("invalid WeCom media URL"))?;
     if parsed.scheme() != "https" && !cfg!(test) {
-        return Err("WeCom media download URL must use HTTPS".into());
+        return Err(DownloadError::Failed(
+            "WeCom media download URL must use HTTPS",
+        ));
     }
     let mut response = reqwest::Client::new()
         .get(parsed.clone())
         .timeout(MEDIA_TIMEOUT)
         .send()
-        .await
-        .map_err(|error| format!("WeCom media download failed: {error}"))?
-        .error_for_status()
-        .map_err(|error| format!("WeCom media download failed: {error}"))?;
+        .await?
+        .error_for_status()?;
     if response
         .content_length()
         .is_some_and(|length| length > max_bytes as u64)
     {
-        return Err("WeCom media download exceeds 50 MiB".into());
+        return Err(DownloadError::TooLarge(
+            (MAX_DOWNLOAD_BYTES / (1024 * 1024)) as u64,
+            "while downloading",
+        ));
     }
     let header_filename = response
         .headers()
@@ -140,18 +145,19 @@ async fn download_file_with_limit(
         .and_then(|value| value.to_str().ok())
         .and_then(content_disposition_filename);
     let mut raw = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| format!("WeCom media download failed: {error}"))?
-    {
+    while let Some(chunk) = response.chunk().await? {
         if chunk.len() > max_bytes.saturating_sub(raw.len()) {
-            return Err("WeCom media download exceeds 50 MiB".into());
+            return Err(DownloadError::TooLarge(
+                (MAX_DOWNLOAD_BYTES / (1024 * 1024)) as u64,
+                "while downloading",
+            ));
         }
         raw.extend_from_slice(&chunk);
     }
     let bytes = match aes_key.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(key) => decrypt_media(&raw, key)?,
+        Some(key) => {
+            decrypt_media(&raw, key).map_err(|_| DownloadError::Failed("WeCom media decryption"))?
+        }
         None => raw,
     };
     let filename = header_filename
@@ -349,7 +355,7 @@ mod tests {
         .expect("the limit applies before the response ends")
         .err()
         .expect("oversized stream must fail");
-        assert_eq!(error, "WeCom media download exceeds 50 MiB");
+        assert!(matches!(error, DownloadError::TooLarge(50, _)));
         let _ = release.send(());
         server.await.expect("server");
     }

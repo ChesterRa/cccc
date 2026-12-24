@@ -4,14 +4,14 @@ use super::discord_outbound::{DiscordOutbound, http_builder};
 use super::discord_reactions::DiscordReactions;
 use super::worker::Stopper;
 use super::{
-    InboundDecision, InboundMetadata, completes_processing, dispatch_inbound_with,
-    inbound_decision, is_outbound_or_stream, processing_reply_to, resolve_config_credential,
-    spawn_outbound_matching, target_key,
+    InboundMetadata, completes_processing, dispatch_inbound_with, inbound_decision,
+    is_outbound_or_stream, processing_reply_to, resolve_config_credential, spawn_outbound_matching,
+    target_key,
 };
 use cccc_client::DaemonClient;
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value};
-use serenity::all::{GatewayIntents, Message, Ready, RoleId, UserId};
+use serenity::all::{GatewayIntents, Message, MessageType, Ready, RoleId, UserId};
 use serenity::async_trait;
 use serenity::client::ClientBuilder;
 use serenity::gateway::GatewayError;
@@ -222,54 +222,58 @@ impl EventHandler for Handler {
         if text.is_empty() && message.attachments.is_empty() {
             return;
         }
-        match inbound_decision(&self.home, &self.group_id, PLATFORM, &chat_id, text).await {
-            InboundDecision::Forward => {}
-            InboundDecision::Reply(body) => {
-                if let Err(error) = message.channel_id.say(&context.http, body).await {
-                    tracing::warn!(%error, "failed to send Discord command reply");
+        let decision = inbound_decision(&self.home, &self.group_id, PLATFORM, &chat_id, text).await;
+
+        let forwarding = matches!(decision, super::InboundDecision::Forward);
+        let mut incoming = decision
+            .receive(
+                text,
+                materialize_attachments(
+                    &self.home,
+                    &self.group_id,
+                    &self.download_http,
+                    &message.attachments,
+                ),
+            )
+            .await;
+        if let Some(attachments) = incoming.forward {
+            let processing_key = target_key(&chat_id, "");
+            self.reactions.start(&processing_key, &message).await;
+            match dispatch_inbound_with(
+                &self.daemon,
+                &self.group_id,
+                PLATFORM,
+                &chat_id,
+                &message.author.id.get().to_string(),
+                text,
+                InboundMetadata {
+                    message_id: message.id.to_string(),
+                    thread_id: String::new(),
+                    attachments,
+                    quote: quoted_text(&message),
+                },
+            )
+            .await
+            {
+                Ok(source_event_id) => {
+                    self.reactions
+                        .bind_message(&processing_key, message.id, source_event_id);
                 }
-                return;
+                Err(error) => {
+                    tracing::warn!(%error, "failed to dispatch Discord IM message");
+                    self.reactions
+                        .fail_message(&processing_key, message.id)
+                        .await;
+                    incoming.reply = error.notice(text);
+                }
             }
         }
-        let processing_key = target_key(&chat_id, "");
-        self.reactions.start(&processing_key, &message).await;
-        let attachments = materialize_attachments(
-            &self.home,
-            &self.group_id,
-            &self.download_http,
-            &message.attachments,
-        )
-        .await;
-        if text.is_empty() && attachments.is_empty() {
-            self.reactions
-                .fail_message(&processing_key, message.id)
-                .await;
-            return;
-        }
-        match dispatch_inbound_with(
-            &self.daemon,
-            &self.group_id,
-            PLATFORM,
-            &chat_id,
-            &message.author.id.get().to_string(),
-            text,
-            InboundMetadata {
-                message_id: message.id.to_string(),
-                thread_id: String::new(),
-                attachments,
-            },
-        )
-        .await
-        {
-            Ok(source_event_id) => {
-                self.reactions
-                    .bind_message(&processing_key, message.id, source_event_id);
-            }
-            Err(error) => {
-                tracing::warn!(%error, "failed to dispatch Discord IM message");
-                self.reactions
-                    .fail_message(&processing_key, message.id)
-                    .await;
+        if let Some(body) = incoming.reply {
+            let send = message.channel_id.say(&context.http, body);
+            if forwarding {
+                super::inbound_attachments::notify(PLATFORM, send).await;
+            } else if let Err(error) = send.await {
+                tracing::warn!(%error, "failed to send Discord reply");
             }
         }
     }
@@ -285,6 +289,19 @@ impl EventHandler for Handler {
         }
         tracing::info!(user = %ready.user.name, "Discord IM gateway connected");
     }
+}
+
+/// The text of the message a reply answers, when it is in the same channel. A thread's first
+/// message and a forwarded one also refer to another message.
+fn quoted_text(message: &Message) -> String {
+    message
+        .referenced_message
+        .as_ref()
+        .filter(|earlier| {
+            message.kind == MessageType::InlineReply && earlier.channel_id == message.channel_id
+        })
+        .map(|earlier| earlier.content.clone())
+        .unwrap_or_default()
 }
 
 fn strip_leading_bot_mentions(raw: &str, bot_user_id: UserId) -> &str {
@@ -330,6 +347,27 @@ fn accepts_channel_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reply_brings_the_earlier_message_of_the_same_channel() {
+        // https://docs.discord.com/developers/resources/message
+        let quoted = |kind: u8, channel: &str| {
+            let message = |channel: &str, content: &str, kind: u8| {
+                serde_json::json!({
+                    "id":"2","channel_id":channel,"author":{"id":"3","username":"u","avatar":null},
+                    "content":content,"timestamp":"2026-01-01T00:00:00Z","edited_timestamp":null,
+                    "tts":false,"mention_everyone":false,"mentions":[],"mention_roles":[],
+                    "attachments":[],"embeds":[],"pinned":false,"type":kind
+                })
+            };
+            let mut reply = message("1", "do this one", kind);
+            reply["referenced_message"] = message(channel, "Plan B", 0);
+            quoted_text(&serde_json::from_value(reply).expect("Discord message"))
+        };
+        assert_eq!(quoted(19, "1"), "Plan B");
+        assert_eq!(quoted(19, "9"), "");
+        assert_eq!(quoted(21, "1"), "");
+    }
 
     #[test]
     fn strips_repeated_discord_bot_mentions_before_command_parsing() {

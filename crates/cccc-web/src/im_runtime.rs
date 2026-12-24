@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::task::JoinHandle;
 
 mod bridge_log;
@@ -63,6 +64,18 @@ use worker::{Stopper, WorkerHandles, no_op_stopper};
 
 const SELF_COMMIT_PLATFORMS: &[&str] = &["mattermost"];
 
+/// CCCC often starts with the computer, before its network is up. The waits end after about half
+/// an hour, so a bridge whose credentials are wrong does not keep trying.
+const RESTORE_RETRY_DELAYS: [Duration; 7] = [
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+    Duration::from_secs(120),
+    Duration::from_secs(300),
+    Duration::from_secs(600),
+    Duration::from_secs(600),
+];
+
 pub(crate) type ImRequestVersion = (Option<u64>, Option<u64>);
 
 // Shared result writers must check the current platform under the config lock, not a stale startup snapshot.
@@ -112,31 +125,18 @@ impl ImWorkerRegistry {
             let home = home.clone();
             let client = client.clone();
             let task = runtime.spawn(async move {
-                let Some((config, version)) = restore_config(&home, &group_id, &registry) else {
-                    registry
-                        .restoring
-                        .lock()
-                        .expect("IM restore registry poisoned")
-                        .remove(&group_id);
-                    return;
-                };
-                let result = registry
-                    .start_with_mode(home.clone(), client, &group_id, &config, true, version)
-                    .await;
-                // These adapters commit start state under their configuration/generation guard.
-                let platform = string(&config, "platform");
-                if !adapter_commits_start_state(Some(&platform))
-                    && let Err(error) = persist_restore_result(home, &group_id, &result)
-                {
-                    tracing::warn!(%error, %group_id, "failed to persist restored IM worker state");
-                }
+                let mut failed = registry.restore(&home, &client, &group_id, None).await;
                 registry
                     .restoring
                     .lock()
                     .expect("IM restore registry poisoned")
                     .remove(&group_id);
-                if let Err(error) = result {
-                    tracing::warn!(%error, %group_id, "failed to restore enabled IM worker");
+                for delay in RESTORE_RETRY_DELAYS {
+                    if failed.is_none() {
+                        return;
+                    }
+                    tokio::time::sleep(delay).await;
+                    failed = registry.restore(&home, &client, &group_id, failed).await;
                 }
             });
             self.restore_tasks
@@ -144,6 +144,137 @@ impl ImWorkerRegistry {
                 .expect("IM restore task registry poisoned")
                 .push(task);
         }
+    }
+
+    /// Start an enabled bridge once. Returns the failed attempt when another one may help; pass
+    /// it back to retry. A stop, a manual start or a new configuration since then ends the retries.
+    async fn restore(
+        &self,
+        home: &HomeLayout,
+        client: &DaemonClient,
+        group_id: &str,
+        failed: Option<u64>,
+    ) -> Option<u64> {
+        let (config, version) = restore_config(home, group_id, self)?;
+        if failed.is_some() && version.1 != failed {
+            return None;
+        }
+        let (generation, previous) = self
+            .begin_configured_start(home, group_id, &config, true, version)
+            .await
+            .inspect_err(
+                |error| tracing::warn!(%error, %group_id, "failed to restore enabled IM worker"),
+            )
+            .ok()?;
+        let result = self
+            .start_generation(
+                home.clone(),
+                client.clone(),
+                group_id,
+                &config,
+                generation,
+                previous,
+            )
+            .await;
+        if let Err(error) = &result {
+            tracing::warn!(%error, %group_id, "failed to restore enabled IM worker");
+        }
+        self.finish_restore(home, group_id, generation, &config, result)
+            .await
+    }
+
+    async fn finish_restore(
+        &self,
+        home: &HomeLayout,
+        group_id: &str,
+        generation: u64,
+        config: &Map<String, Value>,
+        result: Result<(), String>,
+    ) -> Option<u64> {
+        // These adapters commit start state under their configuration/generation guard.
+        if !adapter_commits_start_state(config.get("platform").and_then(Value::as_str)) {
+            match self.persist_restore_result(home, group_id, generation, config, &result) {
+                Ok(true) => {}
+                // The daemon's `im_set` and `im_unset` change the saved state without this registry.
+                Ok(false) => {
+                    self.discard(group_id, generation).await;
+                    return None;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, %group_id, "failed to persist restored IM worker state");
+                }
+            }
+        }
+        result.is_err().then_some(generation)
+    }
+
+    /// Shut down the worker of one start, unless a newer start or stop already replaced it.
+    async fn discard(&self, group_id: &str, generation: u64) {
+        let lifecycle_lock = self.lifecycle_lock(group_id);
+        let worker = {
+            let _guard = lifecycle_lock.lock().await;
+            if !self.is_generation_current(group_id, generation) {
+                return;
+            }
+            self.generations
+                .lock()
+                .expect("IM generation registry poisoned")
+                .remove(group_id);
+            self.workers
+                .lock()
+                .expect("IM worker registry poisoned")
+                .remove(group_id)
+        };
+        if let Some(worker) = worker {
+            worker.shutdown().await;
+        }
+    }
+
+    /// Returns whether the bridge is still the one this attempt was started for. If not, its
+    /// state belongs to whoever changed it and is left alone.
+    fn persist_restore_result(
+        &self,
+        home: &HomeLayout,
+        group_id: &str,
+        generation: u64,
+        config: &Map<String, Value>,
+        result: &Result<(), String>,
+    ) -> std::io::Result<bool> {
+        // Preserve the restore path's Store initialization failure handling; only guard the new adapter's state ownership.
+        let Ok(store) = GroupStore::new(home.clone()) else {
+            return Ok(true);
+        };
+        cccc_core::im_state::update(&store, group_id, |value| {
+            if !self.is_generation_current(group_id, generation)
+                || value["enabled"] != true
+                || value["config"].as_object() != Some(config)
+            {
+                return Ok(false);
+            }
+            if !value.is_object() {
+                *value = json!({});
+            }
+            let state = value.as_object_mut().expect("IM state initialized");
+            state.insert("running".into(), Value::Bool(result.is_ok()));
+            state.insert("adapter_available".into(), Value::Bool(result.is_ok()));
+            state.insert(
+                "pid".into(),
+                if result.is_ok() {
+                    json!(std::process::id())
+                } else {
+                    Value::Null
+                },
+            );
+            state.insert(
+                "last_error".into(),
+                result
+                    .as_ref()
+                    .err()
+                    .map_or(Value::Null, |error| json!(error)),
+            );
+            state.insert("updated_at".into(), json!(cccc_contracts::utc_now()));
+            Ok(true)
+        })
     }
 
     pub(crate) async fn start_weixin_login(
@@ -232,6 +363,19 @@ impl ImWorkerRegistry {
         let (generation, previous) = self
             .begin_configured_start(&home, group_id, config, restoring, version)
             .await?;
+        self.start_generation(home, client, group_id, config, generation, previous)
+            .await
+    }
+
+    async fn start_generation(
+        &self,
+        home: HomeLayout,
+        client: DaemonClient,
+        group_id: &str,
+        config: &Map<String, Value>,
+        generation: u64,
+        previous: Option<WorkerHandles>,
+    ) -> Result<(), String> {
         if let Some(previous) = previous {
             previous.shutdown().await;
         }
@@ -437,8 +581,9 @@ impl ImWorkerRegistry {
     ) -> Result<(u64, Option<WorkerHandles>), String> {
         let lifecycle_lock = self.lifecycle_lock(group_id);
         let _guard = lifecycle_lock.lock().await;
-        let guarded_source =
-            adapter_commits_start_state(config.get("platform").and_then(Value::as_str));
+        // A restore was not asked for by anyone, so it never replaces what a person did meanwhile.
+        let guarded_source = restoring
+            || adapter_commits_start_state(config.get("platform").and_then(Value::as_str));
         let checked = GroupStore::new(home.clone()).and_then(|store| {
             cccc_core::im_state::read_with(&store, group_id, |current| {
                 let guarded = guarded_source
@@ -624,45 +769,6 @@ impl ImWorkerRegistry {
         }
         workers.contains_key(group_id)
     }
-}
-
-fn persist_restore_result(
-    home: HomeLayout,
-    group_id: &str,
-    result: &Result<(), String>,
-) -> std::io::Result<()> {
-    // Preserve the restore path's Store initialization failure handling; only guard the new adapter's state ownership.
-    let Ok(store) = GroupStore::new(home) else {
-        return Ok(());
-    };
-    cccc_core::im_state::update(&store, group_id, |value| {
-        if adapter_commits_start_state(value["config"]["platform"].as_str()) {
-            return Ok(());
-        }
-        if !value.is_object() {
-            *value = json!({});
-        }
-        let state = value.as_object_mut().expect("IM state initialized");
-        state.insert("running".into(), Value::Bool(result.is_ok()));
-        state.insert("adapter_available".into(), Value::Bool(result.is_ok()));
-        state.insert(
-            "pid".into(),
-            if result.is_ok() {
-                json!(std::process::id())
-            } else {
-                Value::Null
-            },
-        );
-        state.insert(
-            "last_error".into(),
-            result
-                .as_ref()
-                .err()
-                .map_or(Value::Null, |error| json!(error)),
-        );
-        state.insert("updated_at".into(), json!(cccc_contracts::utc_now()));
-        Ok(())
-    })
 }
 
 fn restore_candidates(home: &HomeLayout) -> Vec<(String, Map<String, Value>)> {
@@ -1238,8 +1344,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn legacy_restore_completion_respects_mattermost_state_ownership() {
-        for platform in ["mattermost", "slack"] {
+    async fn a_restore_only_keeps_the_bridge_it_was_started_for() {
+        let config = json!({"platform":"slack","bot_token":"test-token"});
+        let other = json!({"platform":"slack","bot_token":"new-token"});
+        for (saved, enabled, invalidated, kept) in [
+            (&config, true, false, true),
+            (&config, true, true, false),
+            (&config, false, false, false),
+            (&other, true, false, false),
+        ] {
             for result in [Ok(()), Err("old restore failure".to_owned())] {
                 let temp = tempfile::tempdir().expect("tempdir");
                 let home = HomeLayout::from_path(temp.path()).expect("home");
@@ -1249,70 +1362,53 @@ mod tests {
                     home.clone(),
                 ));
                 let (generation, _) = registry.begin_start(&group).await;
-                let (release, released) = tokio::sync::oneshot::channel();
-                let old_home = home.clone();
-                let old_group = group.clone();
                 let succeeded = result.is_ok();
-                let old = tokio::spawn(async move {
-                    released.await.expect("release");
-                    persist_restore_result(old_home, &old_group, &result)
-                });
+                let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                if succeeded {
+                    let flag = stopped.clone();
+                    let stopper: Stopper = Arc::new(move || {
+                        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                    });
+                    registry
+                        .install(&group, generation, worker(Vec::new(), stopper))
+                        .await
+                        .expect("install");
+                }
                 cccc_core::im_state::update(&store, &group, |state| {
-                    if platform == "mattermost" {
-                        registry.invalidate_start(&group);
-                    }
                     *state = json!({
-                        "config":{"platform":platform,"bot_token":"test-token"},
-                        "enabled":false,"running":false,"pid":null,
+                        "config":saved,"enabled":enabled,"running":false,"pid":null,
                         "adapter_available":false,"last_error":"new diagnostic"
                     });
                     Ok(())
                 })
                 .expect("save");
-                if platform == "mattermost" {
-                    assert!(!registry.is_generation_current(&group, generation));
-                    let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                    let flag = stopped.clone();
-                    let stopper: Stopper = Arc::new(move || {
-                        flag.store(true, std::sync::atomic::Ordering::SeqCst);
-                    });
-                    assert!(
-                        registry
-                            .install(&group, generation, worker(Vec::new(), stopper))
-                            .await
-                            .is_err()
-                    );
-                    assert!(stopped.load(std::sync::atomic::Ordering::SeqCst));
+                if invalidated {
+                    registry.stop(&group).await;
                 }
                 let before = cccc_core::im_state::load(&store, &group).expect("before");
-                release.send(()).expect("release result");
-                old.await.expect("old task").expect("persist");
+                let retry = registry
+                    .finish_restore(
+                        &home,
+                        &group,
+                        generation,
+                        config.as_object().expect("config"),
+                        result,
+                    )
+                    .await;
                 let after = cccc_core::im_state::load(&store, &group).expect("after");
-                if platform == "mattermost" {
-                    assert_eq!(after, before);
-                } else {
-                    assert_eq!(after["config"], before["config"]);
-                    assert_eq!(after["enabled"], false, "restore must not change enabled");
+                if kept {
+                    assert_eq!(retry, (!succeeded).then_some(generation));
                     assert_eq!(after["running"], succeeded);
                     assert_eq!(after["adapter_available"], succeeded);
-                    assert_eq!(
-                        after["pid"],
-                        if succeeded {
-                            json!(std::process::id())
-                        } else {
-                            Value::Null
-                        }
-                    );
-                    assert_eq!(
-                        after["last_error"],
-                        if succeeded {
-                            Value::Null
-                        } else {
-                            json!("old restore failure")
-                        }
-                    );
+                    assert_eq!(after["pid"].is_u64(), succeeded);
+                    assert_eq!(after["last_error"].is_null(), succeeded);
+                    assert!(!stopped.load(std::sync::atomic::Ordering::SeqCst));
+                } else {
+                    assert_eq!(retry, None);
+                    assert_eq!(after, before);
+                    assert!(!registry.is_generation_current(&group, generation));
+                    assert_eq!(stopped.load(std::sync::atomic::Ordering::SeqCst), succeeded);
                 }
-                assert!(!registry.is_running(&group));
                 registry.shutdown().await;
             }
         }
@@ -1361,6 +1457,98 @@ mod tests {
         let state = cccc_core::im_state::load(&store, &group.group_id).expect("state");
         assert!(state.get("last_error").is_none_or(Value::is_null));
         assert!(!registry.is_running(&group.group_id));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bridge_that_could_not_start_is_retried_until_someone_else_acts() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let group = store.create("restore retry", "").expect("group");
+        let id = group.group_id.as_str();
+        cccc_core::im_state::update(&store, id, |state| {
+            *state = json!({"enabled":true,"config":{
+                "platform":"telegram",
+                "bot_token_env":"CCCC_IM_RESTORE_TEST_TOKEN_THAT_DOES_NOT_EXIST"
+            }});
+            Ok(())
+        })
+        .expect("enabled state");
+        let client = DaemonClient::new(home.clone());
+        let registry = || {
+            Arc::new(ImWorkerRegistry::new(
+                crate::ledger_event_hub::LedgerEventHub::new(home.clone()),
+            ))
+        };
+        let attempts = |registry: &ImWorkerRegistry| {
+            registry
+                .next_generation
+                .load(std::sync::atomic::Ordering::Relaxed)
+        };
+        let half_an_hour = std::time::Duration::from_secs(1_800);
+
+        let alone = registry();
+        alone.restore_enabled(home.clone(), client.clone());
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        assert_eq!(attempts(&alone), 1);
+        assert!(!alone.is_running(id));
+        let state = cccc_core::im_state::load(&store, id).expect("state");
+        assert!(state["last_error"].is_string());
+        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        assert_eq!(attempts(&alone), 2);
+        tokio::time::sleep(half_an_hour).await;
+        assert_eq!(attempts(&alone), 8);
+        tokio::time::sleep(half_an_hour).await;
+        assert_eq!(attempts(&alone), 8);
+
+        // Stopped while waiting, even if the same configuration is enabled again at once.
+        let stopped = registry();
+        stopped.restore_enabled(home.clone(), client.clone());
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        stopped.stop(id).await;
+        tokio::time::sleep(half_an_hour).await;
+        assert_eq!(attempts(&stopped), 1);
+
+        // Started by a person while an attempt was still running: that attempt changes nothing.
+        let raced = registry();
+        let (config, version) = restore_config(&home, id, &raced).expect("config");
+        let (old, _) = raced
+            .begin_configured_start(&home, id, &config, true, version)
+            .await
+            .expect("restore");
+        let (stale, stale_version) = restore_config(&home, id, &raced).expect("config");
+        raced.begin_start(id).await;
+        cccc_core::im_state::update(&store, id, |state| {
+            state["running"] = json!(true);
+            state["last_error"] = Value::Null;
+            Ok(())
+        })
+        .expect("a person's start succeeded");
+        let retry = raced
+            .finish_restore(&home, id, old, &config, Err("offline".into()))
+            .await;
+        assert_eq!(retry, None);
+        let state = cccc_core::im_state::load(&store, id).expect("state");
+        assert_eq!(
+            (&state["running"], &state["last_error"]),
+            (&json!(true), &Value::Null)
+        );
+        let replaced = raced
+            .begin_configured_start(&home, id, &stale, true, stale_version)
+            .await;
+        assert!(replaced.is_err(), "a snapshot from before that start");
+        assert_eq!(attempts(&raced), 2);
+
+        let restarted = registry();
+        restarted.restore_enabled(home.clone(), client.clone());
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let (config, version) = restore_config(&home, id, &restarted).expect("config");
+        restarted
+            .start(home.clone(), client, id, &config, version)
+            .await
+            .expect_err("no token");
+        tokio::time::sleep(half_an_hour).await;
+        assert_eq!(attempts(&restarted), 2);
     }
 
     #[test]

@@ -523,10 +523,12 @@ export const useUIStore = create<UIState>((set, get) => ({
     // An error that names a command to run stays until dismissed: eight seconds is not
     // enough to read it, switch to a terminal and come back for the command.
     if (commandInError(msg)) return;
+    // A longer error stays longer, so its last sentence, often the fix, can still be read.
+    const visibleMs = Math.min(60_000, Math.max(8_000, msg.length * 100));
     errorTimeoutId = window.setTimeout(() => {
       set({ errorMsg: "", errorOrigin: null });
       errorTimeoutId = null;
-    }, 8000);
+    }, visibleMs);
   },
 
   dismissError: () => {

@@ -2,8 +2,8 @@ use super::wecom_client::WecomClient;
 use super::wecom_message::{MessageDeduper, materialize_attachments, parse_inbound};
 use super::wecom_outbound::WecomOutbound;
 use super::{
-    InboundDecision, InboundMetadata, dispatch_inbound_with, inbound_decision,
-    is_outbound_or_stream, resolve_config_credential, spawn_outbound_matching,
+    InboundMetadata, dispatch_inbound_with, inbound_decision, is_outbound_or_stream,
+    resolve_config_credential, spawn_outbound_matching,
 };
 use cccc_client::DaemonClient;
 use cccc_core::HomeLayout;
@@ -68,51 +68,63 @@ pub(super) async fn start(
                 }
                 Some(_) = command_replies.join_next(), if !command_replies.is_empty() => continue,
             };
-            match inbound_decision(
+            let decision = inbound_decision(
                 &inbound_home,
                 &inbound_group,
                 PLATFORM,
                 &message.chat_id,
                 &message.text,
             )
-            .await
-            {
-                InboundDecision::Forward => {}
-                InboundDecision::Reply(body) => {
-                    let sdk = Arc::clone(&inbound_sdk);
-                    let chat_id = message.chat_id.clone();
-                    command_replies.spawn(async move {
-                        if let Err(error) = sdk
-                            .send_message(
-                                &chat_id,
-                                json!({"msgtype":"markdown","markdown":{"content":body}}),
-                            )
-                            .await
-                        {
-                            tracing::warn!(%error, "failed to send WeCom command reply");
-                        }
-                    });
-                    continue;
-                }
-            }
-            let attachments =
-                materialize_attachments(&inbound_home, &inbound_group, &message.attachments).await;
-            if let Err(error) = dispatch_inbound_with(
-                &daemon,
-                &inbound_group,
-                PLATFORM,
-                &message.chat_id,
-                &message.sender,
-                &message.text,
-                InboundMetadata {
-                    message_id: message.message_id,
-                    thread_id: String::new(),
-                    attachments,
-                },
-            )
-            .await
+            .await;
+
+            let mut incoming = decision
+                .receive(
+                    if message.placeholder {
+                        ""
+                    } else {
+                        &message.text
+                    },
+                    materialize_attachments(&inbound_home, &inbound_group, &message.attachments),
+                )
+                .await;
+            if let Some(attachments) = incoming.forward
+                && let Err(error) = dispatch_inbound_with(
+                    &daemon,
+                    &inbound_group,
+                    PLATFORM,
+                    &message.chat_id,
+                    &message.sender,
+                    if message.placeholder && incoming.reply.is_some() {
+                        ""
+                    } else {
+                        &message.text
+                    },
+                    InboundMetadata {
+                        message_id: message.message_id,
+                        thread_id: String::new(),
+                        attachments,
+                        quote: message.quote,
+                    },
+                )
+                .await
             {
                 tracing::warn!(%error, "failed to dispatch WeCom IM message");
+                incoming.reply = error.notice(&message.text);
+            }
+            if let Some(body) = incoming.reply {
+                let sdk = Arc::clone(&inbound_sdk);
+                let chat_id = message.chat_id.clone();
+                command_replies.spawn(async move {
+                    if let Err(error) = sdk
+                        .send_message(
+                            &chat_id,
+                            json!({"msgtype":"markdown","markdown":{"content":body}}),
+                        )
+                        .await
+                    {
+                        tracing::warn!(%error, "failed to send WeCom reply");
+                    }
+                });
             }
         }
     });

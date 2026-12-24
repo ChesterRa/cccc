@@ -1,3 +1,4 @@
+use super::inbound_attachments::{DownloadError, ReceivedFiles};
 use super::wecom_media;
 use cccc_core::{HomeLayout, blobs};
 use serde_json::{Value, json};
@@ -10,6 +11,8 @@ pub(super) struct ParsedInbound {
     pub message_id: String,
     pub text: String,
     pub attachments: Vec<RemoteAttachment>,
+    pub placeholder: bool,
+    pub quote: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,10 +67,12 @@ pub(super) fn parse_inbound(frame: &Value) -> Option<ParsedInbound> {
     let message_id = text_at(body, &["/msgid", "/msg_id"]);
     let msg_type = text_at(body, &["/msgtype", "/msg_type"]);
     let mut attachments = Vec::new();
+    let mut placeholder = false;
     let text = match msg_type.as_str() {
         "text" | "" => text_at(body, &["/text/content", "/content/text"]),
-        "mixed" => parse_mixed(body, &mut attachments),
+        "mixed" => parse_mixed(body, &mut attachments, &mut placeholder),
         "image" | "file" | "voice" | "video" => {
+            placeholder = true;
             attachments.push(media_attachment(body, &msg_type));
             if msg_type == "file" {
                 let filename = attachments[0].filename.trim();
@@ -81,6 +86,10 @@ pub(super) fn parse_inbound(frame: &Value) -> Option<ParsedInbound> {
                 if content.trim().is_empty() {
                     "[voice]".to_owned()
                 } else {
+                    placeholder = false;
+                    if attachments[0].url.is_empty() && attachments[0].media_id.is_empty() {
+                        attachments.clear();
+                    }
                     content
                 }
             } else {
@@ -90,7 +99,6 @@ pub(super) fn parse_inbound(frame: &Value) -> Option<ParsedInbound> {
         other => format!("[{other}]"),
     };
     let text = accepted_text(frame, text.trim())?;
-    attachments.retain(|attachment| !attachment.url.is_empty() || !attachment.media_id.is_empty());
     (!text.trim().is_empty() || !attachments.is_empty()).then_some(ParsedInbound {
         chat_id,
         sender: if sender.is_empty() {
@@ -105,6 +113,8 @@ pub(super) fn parse_inbound(frame: &Value) -> Option<ParsedInbound> {
             text.to_owned()
         },
         attachments,
+        placeholder,
+        quote: quoted_text(&body["quote"]),
     })
 }
 
@@ -162,61 +172,59 @@ pub(super) async fn materialize_attachments(
     home: &HomeLayout,
     group_id: &str,
     attachments: &[RemoteAttachment],
-) -> Vec<Value> {
-    let mut result = Vec::new();
+) -> ReceivedFiles {
+    let mut result = ReceivedFiles::default();
     for attachment in attachments {
-        if attachment.url.is_empty() {
-            tracing::warn!(
-                media_id = %attachment.media_id,
-                "ignored WeCom attachment without a download URL"
-            );
-            continue;
-        }
-        let downloaded = match wecom_media::download_file(
-            &attachment.url,
-            (!attachment.aes_key.is_empty()).then_some(attachment.aes_key.as_str()),
-        )
-        .await
-        {
-            Ok(downloaded) => downloaded,
-            Err(error) => {
-                tracing::warn!(%error, kind = %attachment.kind, "failed to download WeCom attachment");
-                continue;
-            }
-        };
-        let blob = match blobs::store(home, group_id, &downloaded.bytes) {
-            Ok(blob) => blob,
-            Err(error) => {
-                tracing::warn!(%error, "failed to store WeCom attachment");
-                continue;
-            }
-        };
-        let title = if attachment.filename.trim().is_empty() {
-            downloaded.filename
-        } else {
-            attachment.filename.clone()
-        };
-        let mime_type = if attachment.mime_type.trim().is_empty() {
-            mime_guess::from_path(&title)
-                .first_or_octet_stream()
-                .to_string()
-        } else {
-            attachment.mime_type.clone()
-        };
-        result.push(json!({
-            "kind":attachment.kind,
-            "path":blob.path,
-            "title":title,
-            "mime_type":mime_type,
-            "bytes":blob.bytes,
-            "sha256":blob.sha256,
-            "source_media_id":attachment.media_id
-        }));
+        result.record(materialize_one(home, group_id, attachment).await);
     }
     result
 }
 
-fn parse_mixed(body: &Value, attachments: &mut Vec<RemoteAttachment>) -> String {
+async fn materialize_one(
+    home: &HomeLayout,
+    group_id: &str,
+    attachment: &RemoteAttachment,
+) -> Result<Value, DownloadError> {
+    if attachment.url.is_empty() {
+        return Err(DownloadError::Failed(
+            "WeCom attachment without a download URL",
+        ));
+    }
+    let downloaded = wecom_media::download_file(
+        &attachment.url,
+        (!attachment.aes_key.is_empty()).then_some(attachment.aes_key.as_str()),
+    )
+    .await?;
+    let blob =
+        blobs::store(home, group_id, &downloaded.bytes).map_err(|error| error.to_string())?;
+    let title = if attachment.filename.trim().is_empty() {
+        downloaded.filename
+    } else {
+        attachment.filename.clone()
+    };
+    let mime_type = if attachment.mime_type.trim().is_empty() {
+        mime_guess::from_path(&title)
+            .first_or_octet_stream()
+            .to_string()
+    } else {
+        attachment.mime_type.clone()
+    };
+    Ok(json!({
+        "kind":attachment.kind,
+        "path":blob.path,
+        "title":title,
+        "mime_type":mime_type,
+        "bytes":blob.bytes,
+        "sha256":blob.sha256,
+        "source_media_id":attachment.media_id
+    }))
+}
+
+fn parse_mixed(
+    body: &Value,
+    attachments: &mut Vec<RemoteAttachment>,
+    placeholder: &mut bool,
+) -> String {
     let mut text = Vec::new();
     let Some(items) = body.pointer("/mixed/msg_item").and_then(Value::as_array) else {
         return "[mixed]".into();
@@ -237,11 +245,31 @@ fn parse_mixed(body: &Value, attachments: &mut Vec<RemoteAttachment>) -> String 
         }
     }
     if text.is_empty() {
+        *placeholder = !attachments.is_empty();
         attachments
             .first()
             .map_or_else(|| "[mixed]".into(), |item| format!("[{}]", item.kind))
     } else {
         text.join("\n")
+    }
+}
+
+/// The words of the quoted message. It has the same shape as a received one:
+/// https://developer.work.weixin.qq.com/document/path/100719
+fn quoted_text(quote: &Value) -> String {
+    match quote["msgtype"].as_str() {
+        Some("mixed") => quote
+            .pointer("/mixed/msg_item")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|item| item["msgtype"] == "text")
+            .filter_map(|item| item.pointer("/text/content").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Some("text") => text_at(quote, &["/text/content"]),
+        Some("voice") => text_at(quote, &["/voice/content"]),
+        _ => String::new(),
     }
 }
 
@@ -349,6 +377,31 @@ mod tests {
         assert_eq!(message.chat_id, "CHATID");
         assert_eq!(message.sender, "USERID");
         assert_eq!(message.text, "@RobotA hello robot");
+        assert_eq!(message.quote, "");
+        // https://developer.work.weixin.qq.com/document/path/100719
+        // The official example fills every type at once; `msgtype` says which one was quoted.
+        frame["body"]["quote"] = json!({
+            "text":{"content":"unused"},
+            "mixed":{"msg_item":[
+                {"msgtype":"text","text":{"content":"first line"}},
+                {"msgtype":"image","image":{"url":"https://example.invalid/image"},"text":{"content":"unused"}},
+                {"msgtype":"text","text":{"content":"second line"}}
+            ]},
+            "voice":{"content":"spoken words"}
+        });
+        for (kind, expected) in [
+            ("mixed", "first line\nsecond line"),
+            ("voice", "spoken words"),
+            ("image", ""),
+        ] {
+            frame["body"]["quote"]["msgtype"] = json!(kind);
+            assert_eq!(parse_inbound(&frame).expect("quote").quote, expected);
+        }
+        frame["body"]["quote"] = json!({"msgtype":"text","text":{"content":"这是今日的测试情况"}});
+        assert_eq!(
+            parse_inbound(&frame).expect("quote").quote,
+            "这是今日的测试情况"
+        );
         for (input, expected) in [
             ("@RobotA /subscribe", "/subscribe"),
             ("@机器人  /status", "/status"),
@@ -411,5 +464,41 @@ mod tests {
         assert!(!deduper.accept("chat", "msg"));
         assert!(deduper.accept("other", "msg"));
         assert!(deduper.accept("chat", ""));
+    }
+
+    #[tokio::test]
+    async fn missing_media_does_not_forward_a_placeholder_or_hide_a_transcript() {
+        use super::super::InboundDecision;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        for (body, send, notice) in [
+            (
+                json!({"msgtype":"file","file":{"media_id":"missing","filename":"private"}}),
+                false,
+                true,
+            ),
+            (
+                json!({"msgtype":"voice","voice":{"content":"transcript"}}),
+                true,
+                false,
+            ),
+            (
+                json!({"msgtype":"mixed","mixed":{"msg_item":[{"msgtype":"text","text":{"content":"[image]"}},{"msgtype":"image","image":{}}]}}),
+                true,
+                true,
+            ),
+        ] {
+            let mut frame = json!({"body":body});
+            frame["body"]["chatid"] = json!("direct");
+            let m = parse_inbound(&frame).expect("callback");
+            let incoming = InboundDecision::Forward
+                .receive(
+                    if m.placeholder { "" } else { &m.text },
+                    materialize_attachments(&home, "g_test", &m.attachments),
+                )
+                .await;
+            assert_eq!(incoming.forward.is_some(), send);
+            assert_eq!(incoming.reply.is_some(), notice);
+        }
     }
 }

@@ -422,28 +422,7 @@ async fn complete_start(
     if let Err(error) =
         update_start_state(registry, store, group_id, config, generation, Some(&result))
     {
-        // Use the install/stop lifecycle lock and remove only this failed generation.
-        let lifecycle_lock = registry.lifecycle_lock(group_id);
-        let worker = {
-            let _guard = lifecycle_lock.lock().await;
-            if registry.is_generation_current(group_id, generation) {
-                registry
-                    .generations
-                    .lock()
-                    .expect("IM generation registry poisoned")
-                    .remove(group_id);
-                registry
-                    .workers
-                    .lock()
-                    .expect("IM worker registry poisoned")
-                    .remove(group_id)
-            } else {
-                None
-            }
-        };
-        if let Some(worker) = worker {
-            worker.shutdown().await;
-        }
+        registry.discard(group_id, generation).await;
         return Err(error);
     }
     result
