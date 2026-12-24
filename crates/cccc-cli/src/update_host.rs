@@ -2918,16 +2918,16 @@ fn recover_local(
 /// could start a second copy of an agent left running in one. On Windows, none
 /// before 0.4.85 can.
 const RESTORES_WITHOUT_ASKING: (&str, &[&str]) = (
-    "0.4.87",
+    "0.4.88",
     if cfg!(any(
         target_os = "linux",
         all(target_os = "macos", target_arch = "aarch64")
     )) {
         &[
-            "0.4.80", "0.4.81", "0.4.82", "0.4.83", "0.4.84", "0.4.85", "0.4.86",
+            "0.4.80", "0.4.81", "0.4.82", "0.4.83", "0.4.84", "0.4.85", "0.4.86", "0.4.87",
         ]
     } else {
-        &["0.4.85", "0.4.86"]
+        &["0.4.85", "0.4.86", "0.4.87"]
     },
 );
 const PHASE_LOCK_WAIT: Duration = Duration::from_secs(5);

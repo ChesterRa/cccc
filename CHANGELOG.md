@@ -6,6 +6,53 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.88]
+
+### Added
+
+- Quoting a message in Telegram, Discord or WeCom keeps up to 100 characters of
+  the quoted text with yours, when the platform sends it. The agent sees a short
+  preview and can read the rest of what was kept.
+
+### Changed
+
+- For standalone installations, when CCCC runs with its Web, `cccc update` from the
+  same installation asks it to keep managed agents and Group terminals running and to
+  bring the Web back. If the first check fails, or if only the daemon runs and an
+  agent or a Group terminal is running, the update does not start. `--stop-agents`
+  stops them for the update.
+- If CCCC recognizes a chat attachment but cannot download it, it still submits the
+  text and the other files, adds a line for each missing file, and tries to say
+  so in the chat.
+  Mattermost still holds back the whole post.
+- The error for a missing agent command says which `PATH` to check. The `cccc doctor`
+  summary and the help for `cccc runtime list` say that they describe the current
+  terminal.
+- Longer Web errors that close by themselves can stay visible for up to a minute.
+  Very long text scrolls separately from the close button.
+
+### Fixed
+
+- On seven chat apps, CCCC sent no explanation when it rejected a message because the
+  `/send` name matched no single agent, the Group had no agent for it, or it
+  addressed Chet. The bot now tries to reply.
+- The Slack and Feishu bridges could stay on a dead connection, for example after
+  the computer slept. They now try to reconnect when it goes silent.
+- A chat bridge that reported an error while CCCC started, for example before the
+  network was up, stayed stopped. CCCC now tries again up to seven times.
+- On an instance without access tokens, the Web refused `cccc im` commands that change
+  a bridge and `cccc space auth` actions. They now work on the same computer, as the
+  same user, with the same `CCCC_HOME` and connected directly to the Web on localhost.
+- The daemon now verifies the Web instance before it forwards a bridge change. A
+  rejection or a missing reply no longer overwrites the bridge's saved state. When the
+  Web is confirmed offline, a stop still disables automatic startup, except on
+  Mattermost.
+- `cccc space auth status` failed with "CCCC Web is not reachable" while the Web was
+  running.
+- With Claude as the voice secretary, a task that could not start after Claude's
+  background service had exited could hold up all later voice tasks, even after a
+  restart. CCCC now recognizes that the earlier Claude job had already stopped.
+
 ## [0.4.87]
 
 ### Changed
