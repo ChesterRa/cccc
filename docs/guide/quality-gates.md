@@ -133,8 +133,10 @@ macOS with published CCCC versions, for Claude Code, Codex and OMP terminal memb
 It runs when an installer, either first-reply script or the workflow changes on main, or by hand.
 OMP needs CCCC 0.4.89 and `--runtime omp --first-reply`. Older versions are skipped.
 
-The separate `own-session` job uses CCCC 0.4.89 even on manual runs. It opens
-Claude Code or Codex in a Group terminal without a managed member identity.
+The separate `own-session` job uses CCCC 0.4.89 even on manual runs. It leaves out
+Codex on Windows, because that version can miss the session there. Nightly runs both
+programs against the Windows build of the current source. The check opens Claude Code
+or Codex in a Group terminal without a managed member identity.
 After `cccc sessions enable` and a typed prompt, it checks that the same
 conversation reads the full message, returns one linked reply and gets the
 reply tool's result. It checks for 12 seconds that disabling the integration
@@ -144,7 +146,7 @@ Claude Code preapproves only the history and reply tools. This does not test
 the automatic permission decision or approval prompt a user may see on first
 receipt. Codex preapproves only the reply tool. When the Windows shell runs
 as administrator, Codex explicitly reports disabling its shared server and
-the source cannot receive, the job posts a warning and marks native delivery
+the source cannot receive, the check posts a warning and marks native delivery
 **not tested** in the summary. A successful workflow alone cannot prove that
 case passed.
 

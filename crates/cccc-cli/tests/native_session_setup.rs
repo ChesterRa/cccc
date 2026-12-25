@@ -1149,6 +1149,11 @@ def record(method, **fields):
         log.write(json.dumps(dict(method=method, **fields)) + '\n')
 
 if args == ['app-server', 'proxy']:
+    if policy('capability').get('observe_registration'):
+        # Observe what survives even if the hook is killed waiting for this proxy.
+        directory = pathlib.Path(os.environ['CCCC_HOME']) / 'state/local_sessions'
+        sessions = [json.loads(f.read_text()) for f in directory.glob('codex%3A*.json')]
+        record('at-proxy-start', ready=[s['codex_can_receive'] for s in sessions])
     record('proxy', pid=os.getpid())
     if policy('capability').get('proxy') == 'closed':
         sys.exit(0)
@@ -1388,6 +1393,10 @@ path.write_text(json.dumps(servers))
             "session_title":"Native fixture",
         }))
         .expect("lifecycle callback");
+        self.run_hook(home, runtime, host_pid, &input);
+    }
+
+    fn run_hook(&self, home: &Path, runtime: &str, host_pid: u32, input: &[u8]) {
         let output = cccc_runtime::capture_command_blocking(
             &mut self.command(
                 &[
@@ -1400,7 +1409,7 @@ path.write_text(json.dumps(servers))
                 ],
                 home,
             ),
-            Some(&input),
+            Some(input),
             std::time::Duration::from_secs(5),
             4096,
         )
@@ -2382,6 +2391,50 @@ fn a_late_claude_end_cannot_retire_the_current_conversation_on_the_same_host() {
         ended.retired,
         Some(local_sessions::RetireReason::SessionEnd)
     );
+}
+
+#[test]
+fn codex_subagent_prompts_cannot_replace_or_probe_the_parent_registration() {
+    let fixture = CodexSetupFixture::new("overwrite");
+    let home = fixture.home("parent");
+    let layout = cccc_core::HomeLayout::from_path(&home).expect("home");
+    let parent =
+        || cccc_core::local_sessions::read(&layout, "codex:native-fixture").expect("parent");
+    let pid = std::process::id();
+    fixture.hook(&home, "codex", pid, "native-fixture", "SessionStart");
+    let registered = parent();
+    let calls = fixture.native_calls();
+    let child = serde_json::to_vec(&json!({
+        "session_id":"native-fixture", "agent_id":"child", "hook_event_name":"UserPromptSubmit",
+        "cwd":fixture.provider,"session_title":"Child"
+    }))
+    .expect("subagent event");
+    fixture.run_hook(&home, "codex", pid, &child);
+    assert_eq!(parent(), registered);
+    assert_eq!(fixture.native_calls(), calls);
+}
+
+#[test]
+fn codex_registers_before_querying_the_proxy_and_keeps_evidence_during_a_recheck() {
+    let fixture = CodexSetupFixture::new("overwrite");
+    let home = fixture.home("registration");
+    for (event, ready) in [("SessionStart", false), ("UserPromptSubmit", true)] {
+        cccc_core::fs::write_json(
+            &fixture.provider.join("capability.json"),
+            &json!({"observe_registration":true,"proxy":if ready { "closed" } else { "ready" }}),
+        )
+        .expect("capability");
+        let before = fixture.native_calls().len();
+        fixture.hook(&home, "codex", std::process::id(), "native-fixture", event);
+        let calls = fixture.native_calls();
+        assert_eq!(calls[before]["method"], "at-proxy-start");
+        assert_eq!(calls[before]["ready"], json!([ready]));
+        let layout = cccc_core::HomeLayout::from_path(&home).expect("home");
+        let current =
+            cccc_core::local_sessions::read(&layout, "codex:native-fixture").expect("session");
+        assert!(current.codex_can_receive);
+        assert_eq!(current.origin.as_deref(), Some("cli"));
+    }
 }
 
 #[test]

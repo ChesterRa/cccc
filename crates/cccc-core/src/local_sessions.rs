@@ -609,6 +609,42 @@ pub fn set_codex_receive_ready(
     })
 }
 
+/// Only finish the hook that registered this snapshot. Never replace a
+/// newer registration, repeat compaction or undo a concurrent readiness change.
+pub fn complete_codex_hook(
+    home: &HomeLayout,
+    expected: &NativeSession,
+    info: cccc_runtime::NativeCodexSessionInfo,
+) -> io::Result<()> {
+    fs::with_exclusive_lock(&home.root().join("state/local_sessions.lock"), || {
+        let mut current = match read(home, &expected.source_id) {
+            Ok(session) => session,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error)
+                if error.kind() == io::ErrorKind::PermissionDenied
+                    && source_control::blocked(home, &expected.source_id)? =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+        if current.runtime != LocalSessionRuntime::Codex
+            || &current != expected
+            || !current.host.alive()
+        {
+            return Ok(());
+        }
+        current.codex_can_receive = info.can_receive;
+        if matches!(info.origin.as_deref(), Some("cli" | "vscode")) {
+            current.origin = info.origin;
+        }
+        if &current != expected {
+            fs::write_json_committed(&path(home, &current.source_id)?, &current)?;
+        }
+        Ok(())
+    })
+}
+
 /// Enumerate retained records for explicit administration, not authorization.
 pub fn scan_records(home: &HomeLayout) -> io::Result<(Vec<NativeSession>, Vec<String>)> {
     let directory = home.root().join("state/local_sessions");
@@ -1106,6 +1142,64 @@ mod tests {
                 read(&home, &original.source_id).expect("still retained"),
                 disconnected
             );
+        }
+    }
+
+    #[test]
+    fn delayed_codex_hook_cannot_undo_a_later_lifecycle_or_access_change() {
+        for change in [
+            "compact", "retire", "disable", "remove", "recheck", "prompt",
+        ] {
+            let temp = tempfile::tempdir().expect("temp");
+            let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+            let host = NativeHost::capture(std::process::id()).expect("host");
+            let initial: NativeSession = serde_json::from_value(serde_json::json!({
+                "source_id":"codex:thread","runtime":"codex","native_session_id":"thread",
+                "host":host,"cwd":temp.path(),"title":"Codex","revision":"initial",
+                "codex_home":temp.path(),"codex_program":"codex","codex_can_receive":true
+            }))
+            .expect("source");
+            let id = "codex:thread";
+            write(&home, initial.clone()).expect("initial");
+            let mut hook = initial.clone();
+            hook.revision = "hook".into();
+            let pending = write_with_codex_readiness(&home, hook, None).expect("register");
+            assert_eq!(pending.revision, initial.revision);
+            let mut access = source_control::state(&home, id).expect("access");
+            match change {
+                "compact" => {
+                    let updated = write_after_compact(&home, initial, None).expect("compact");
+                    assert_eq!(updated.context_epoch, 1);
+                }
+                "retire" => {
+                    retire(&home, id, "thread", &host, RetireReason::SessionEnd).expect("retire")
+                }
+                "disable" => set_integration_disabled(&home, LocalSessionRuntime::Codex, true)
+                    .expect("disable"),
+                "remove" => {
+                    access.access_blocked = true;
+                    access.management_revision = "removed".into();
+                    source_control::save(&home, id, &access).expect("remove");
+                }
+                "recheck" => set_codex_receive_ready(&home, &pending, false).expect("disconnect"),
+                "prompt" => {
+                    let mut later = initial;
+                    later.title = "new title".into();
+                    write_with_codex_readiness(&home, later, Some(false)).expect("later prompt");
+                }
+                _ => unreachable!(),
+            }
+            let before = read_record(&home, id).expect("before");
+            complete_codex_hook(
+                &home,
+                &pending,
+                cccc_runtime::NativeCodexSessionInfo {
+                    can_receive: !before.codex_can_receive,
+                    origin: Some("vscode".into()),
+                },
+            )
+            .expect("stale probe");
+            assert_eq!(read_record(&home, id).expect("after"), before, "{change}");
         }
     }
 

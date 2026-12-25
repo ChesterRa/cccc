@@ -247,6 +247,13 @@ async fn hook(
         .read_to_string(&mut input)
         .await?;
     let event: Value = serde_json::from_str(&input)?;
+    // Codex subagents share the parent's session_id. Their prompts must
+    // neither replace the parent's registration nor probe on its behalf.
+    if runtime == LocalSessionRuntime::Codex
+        && event["agent_id"].as_str().is_some_and(|id| !id.is_empty())
+    {
+        return Ok(());
+    }
     let native_id = event["session_id"]
         .as_str()
         .filter(|id| !id.is_empty())
@@ -295,39 +302,24 @@ async fn hook(
         .chars()
         .take(160)
         .collect();
-    let (codex_home, codex_can_receive, codex_program, origin) =
-        if runtime == LocalSessionRuntime::Codex {
-            let codex_home = std::path::absolute(
-                provider_home
-                    .clone()
-                    .map(Ok)
-                    .unwrap_or_else(|| native_home("CODEX_HOME", ".codex"))?,
-            )?;
-            let program = cccc_runtime::resolve_executable_in_path(
-                "codex",
-                std::env::var("PATH").ok().as_deref(),
-            );
-            let info = if let Some(program) = &program {
-                cccc_runtime::native_codex_session_info(
-                    program,
-                    &codex_home,
-                    std::path::Path::new(&cwd),
-                    native_id,
-                )
-                .await
-                .ok()
-            } else {
-                None
-            };
-            let ready = info
-                .as_ref()
-                .map(|info| info.can_receive)
-                .or_else(|| program.is_none().then_some(false));
-            let origin = info.and_then(|info| info.origin);
-            (Some(codex_home), ready, program, origin)
-        } else {
-            (None, Some(false), None, None)
-        };
+    let (codex_home, codex_program) = if runtime == LocalSessionRuntime::Codex {
+        let directory = std::path::absolute(
+            provider_home
+                .clone()
+                .map(Ok)
+                .unwrap_or_else(|| native_home("CODEX_HOME", ".codex"))?,
+        )?;
+        let program = cccc_runtime::resolve_executable_in_path(
+            "codex",
+            std::env::var("PATH").ok().as_deref(),
+        );
+        (Some(directory), program)
+    } else {
+        (None, None)
+    };
+    // Commit the lifecycle before probing the shared server. A timed-out hook
+    // must leave the session visible for an explicit receive check.
+    let ready = codex_program.is_none().then_some(false);
     let compacted = event["hook_event_name"] == "SessionStart" && event["source"] == "compact";
     let session = NativeSession {
         source_id,
@@ -336,11 +328,11 @@ async fn hook(
         host,
         cwd,
         title,
-        origin,
+        origin: None,
         revision: uuid::Uuid::new_v4().to_string(),
         context_epoch: 0,
         codex_home,
-        codex_can_receive: codex_can_receive.unwrap_or(false),
+        codex_can_receive: false,
         codex_program,
         claude_config_dir: if runtime == LocalSessionRuntime::Claude {
             Some(std::path::absolute(provider_home.map(Ok).unwrap_or_else(
@@ -355,14 +347,25 @@ async fn hook(
         retired: None,
     };
     let registered = if compacted {
-        local_sessions::write_after_compact(home, session, codex_can_receive)
+        local_sessions::write_after_compact(home, session, ready)
     } else {
-        local_sessions::write_with_codex_readiness(home, session, codex_can_receive)
+        local_sessions::write_with_codex_readiness(home, session, ready)
     };
-    if let Err(error) = registered
-        && !local_sessions::integration_disabled(home, runtime)?
+    let session = match registered {
+        Ok(session) => session,
+        Err(_) if local_sessions::integration_disabled(home, runtime)? => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    if let (Some(program), Some(directory)) = (&session.codex_program, &session.codex_home)
+        && let Ok(info) = cccc_runtime::native_codex_session_info(
+            program,
+            directory,
+            std::path::Path::new(&session.cwd),
+            &session.native_session_id,
+        )
+        .await
     {
-        return Err(error.into());
+        local_sessions::complete_codex_hook(home, &session, info)?;
     }
     Ok(())
 }

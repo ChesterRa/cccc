@@ -78,6 +78,8 @@ jobs:
       matrix:
         os: [windows-2022, macos-15]
         runtime: [claude, codex]
+        # 0.4.89 can miss this session. Nightly checks the current source instead.
+        exclude: [{ os: windows-2022, runtime: codex }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
