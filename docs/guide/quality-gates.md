@@ -133,8 +133,7 @@ macOS with published CCCC versions, for Claude Code, Codex and OMP terminal memb
 It runs when an installer, either first-reply script or the workflow changes on main, or by hand.
 OMP needs CCCC 0.4.89 and `--runtime omp --first-reply`. Older versions are skipped.
 
-The separate `own-session` job uses CCCC 0.4.89 even on manual runs. It leaves out
-Codex on Windows, because that version can miss the session there. Nightly runs both
+The separate `own-session` job uses CCCC 0.4.90 even on manual runs. Nightly runs both
 programs against the Windows build of the current source. The check opens Claude Code
 or Codex in a Group terminal without a managed member identity.
 After `cccc sessions enable` and a typed prompt, it checks that the same

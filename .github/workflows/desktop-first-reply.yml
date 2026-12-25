@@ -78,12 +78,10 @@ jobs:
       matrix:
         os: [windows-2022, macos-15]
         runtime: [claude, codex]
-        # 0.4.89 can miss this session. Nightly checks the current source instead.
-        exclude: [{ os: windows-2022, runtime: codex }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      CCCC_VERSION: "0.4.89" # Not the manual input: it may name a version without this integration.
+      CCCC_VERSION: "0.4.90" # Not the manual input: it may name a version without this integration.
       CCCC_NO_MODIFY_PATH: "1"
     steps:
       - uses: actions/checkout@v7
