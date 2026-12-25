@@ -598,11 +598,22 @@ fn codex_hooks(home: &HomeLayout, executable: &std::path::Path, enabled: bool) -
         Err(error) => return Err(error.into()),
     };
     let original = config.clone();
+    let owned = codex_hook(home, executable, &provider_home, cfg!(windows));
+    edit_codex_hooks(&mut config, &owned, enabled)?;
+    if config == original {
+        return Ok(());
+    }
+    let mut bytes = serde_json::to_vec_pretty(&config)?;
+    bytes.push(b'\n');
+    fs::atomic_write_preserving_mode(&path, &bytes)?;
+    Ok(())
+}
+
+fn edit_codex_hooks(config: &mut Value, owned: &CodexHook, enabled: bool) -> Result<()> {
     let hooks = config
         .get_mut("hooks")
         .and_then(Value::as_object_mut)
         .context("Native hooks.json must contain a hooks object")?;
-    let owned = codex_hook(home, executable, &provider_home);
     for event in ["SessionStart", "UserPromptSubmit", "SessionEnd"] {
         if !enabled && !hooks.contains_key(event) {
             continue;
@@ -618,7 +629,7 @@ fn codex_hooks(home: &HomeLayout, executable: &std::path::Path, enabled: bool) -
                     if enabled {
                         handler["statusMessage"] != MARKER
                     } else {
-                        handler != &owned
+                        !owned.matches(handler)
                     }
                 });
             }
@@ -629,35 +640,68 @@ fn codex_hooks(home: &HomeLayout, executable: &std::path::Path, enabled: bool) -
                 .is_none_or(|handlers| !handlers.is_empty())
         });
         if enabled {
-            entries.push(json!({"hooks":[owned]}));
+            entries.push(json!({"hooks":[owned.current]}));
         }
     }
-    if config == original {
-        return Ok(());
-    }
-    let mut bytes = serde_json::to_vec_pretty(&config)?;
-    bytes.push(b'\n');
-    fs::atomic_write_preserving_mode(&path, &bytes)?;
     Ok(())
+}
+
+struct CodexHook {
+    current: Value,
+    previous: Option<Value>,
+}
+
+impl CodexHook {
+    fn matches(&self, handler: &Value) -> bool {
+        handler == &self.current || self.previous.as_ref() == Some(handler)
+    }
 }
 
 fn codex_hook(
     home: &HomeLayout,
     executable: &std::path::Path,
     provider_home: &std::path::Path,
-) -> Value {
+    windows: bool,
+) -> CodexHook {
     let command = format!(
         "{} sessions hook --runtime codex --provider-home {}",
         prefix(home, executable),
         shell_words::quote(&provider_home.to_string_lossy())
     );
-    let command_windows = windows_command(&format!(
-        "$utf8 = [System.Text.UTF8Encoding]::new($false)\n[Console]::InputEncoding = $utf8\n$OutputEncoding = $utf8\n$env:CCCC_HOME = {}\n[Console]::In.ReadToEnd() | & {} sessions hook --runtime codex --host-shell-pid $PID --provider-home {}\nexit $LASTEXITCODE",
-        powershell_quote(&home.root().to_string_lossy()),
+    let make = |script: &str| {
+        json!({
+            "type": "command",
+            "command": command,
+            "commandWindows": windows_command(script),
+            "timeout": 3,
+            "statusMessage": MARKER,
+        })
+    };
+    let env = format!(
+        "$env:CCCC_HOME = {}",
+        powershell_quote(&home.root().to_string_lossy())
+    );
+    let call = format!(
+        "& {} sessions hook --runtime codex --host-shell-pid $PID --provider-home {}\nexit $LASTEXITCODE",
         powershell_quote(&executable.to_string_lossy()),
         powershell_quote(&provider_home.to_string_lossy()),
+    );
+    // Every platform includes commandWindows. Keep existing non-Windows files byte-identical.
+    let original = make(&format!(
+        "$utf8 = [System.Text.UTF8Encoding]::new($false)\n[Console]::InputEncoding = $utf8\n$OutputEncoding = $utf8\n{env}\n[Console]::In.ReadToEnd() | {call}"
     ));
-    json!({"type":"command","command":command,"commandWindows":command_windows,"timeout":3,"statusMessage":MARKER})
+    if windows {
+        // Pass the JSON bytes through stdin without a PowerShell formatting pipeline.
+        CodexHook {
+            current: make(&format!("{env}\n{call}")),
+            previous: Some(original),
+        }
+    } else {
+        CodexHook {
+            current: original,
+            previous: None,
+        }
+    }
 }
 
 async fn codex_mcp_owned(home: &HomeLayout, executable: &std::path::Path) -> Result<bool> {

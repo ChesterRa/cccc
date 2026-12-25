@@ -87,7 +87,7 @@ async fn inspect_into(
             codex_mcp_owned(home, &executable).await?
                 && codex_hooks_match(
                     &optional_json(&provider.join("hooks.json"))?,
-                    &codex_hook(home, &executable, provider),
+                    &codex_hook(home, &executable, provider, cfg!(windows)),
                 )
         }
         LocalSessionRuntime::Claude => {
@@ -133,7 +133,7 @@ fn codex_auto_start(text: &str) -> Option<bool> {
     })
 }
 
-fn codex_hooks_match(config: &Value, expected: &Value) -> bool {
+fn codex_hooks_match(config: &Value, expected: &CodexHook) -> bool {
     ["SessionStart", "UserPromptSubmit", "SessionEnd"]
         .iter()
         .all(|event| {
@@ -141,7 +141,7 @@ fn codex_hooks_match(config: &Value, expected: &Value) -> bool {
                 entries.iter().any(|entry| {
                     entry["hooks"]
                         .as_array()
-                        .is_some_and(|hooks| hooks.contains(expected))
+                        .is_some_and(|hooks| hooks.iter().any(|hook| expected.matches(hook)))
                 })
             })
         })
@@ -285,15 +285,81 @@ mod tests {
         assert_eq!(codex_auto_start("daemon_auto_start stable unknown\n"), None);
     }
 
+    fn windows_hooks() -> (CodexHook, Value) {
+        let tmp = tempfile::tempdir().expect("fixture");
+        let home = HomeLayout::from_path(tmp.path().join("旧 home")).expect("home");
+        let exe = tmp.path().join("A B's").join("cccc.exe");
+        let provider = tmp.path().join("配置");
+        let old = codex_hook(&home, &exe, &provider, false).current;
+        let windows = codex_hook(&home, &exe, &provider, true);
+        (windows, old)
+    }
+
     #[test]
-    fn current_hooks_require_all_lifecycle_events_and_the_exact_command() {
-        let hook = json!({"command":"cccc sessions hook","statusMessage":MARKER});
+    fn windows_codex_hook_inherits_stdin_and_keeps_the_original_hook_recognizable() {
+        let (windows, old) = windows_hooks();
+        let decode = |hook: &Value| {
+            let command = hook["commandWindows"].as_str().expect("command");
+            let bytes = STANDARD
+                .decode(command.split_whitespace().last().expect("script"))
+                .expect("base64");
+            String::from_utf16(
+                &bytes
+                    .chunks_exact(2)
+                    .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                    .collect::<Vec<_>>(),
+            )
+            .expect("script")
+        };
+        let new = decode(&windows.current);
+        assert!(new.starts_with("$env:CCCC_HOME = '"));
+        assert!(new.contains("\n& '") && new.contains("A B''s") && new.contains("配置"));
+        assert!(new.contains("--host-shell-pid $PID") && new.ends_with("\nexit $LASTEXITCODE"));
+        assert!(!new.contains("ReadToEnd") && !new.contains(" | "));
+        assert_eq!(
+            decode(&old),
+            format!(
+                "$utf8 = [System.Text.UTF8Encoding]::new($false)\n[Console]::InputEncoding = $utf8\n$OutputEncoding = $utf8\n{}",
+                new.replacen("\n& ", "\n[Console]::In.ReadToEnd() | & ", 1)
+            )
+        );
+        assert!(windows.matches(&old));
+        assert_eq!(windows.current["command"], old["command"]);
+    }
+
+    #[test]
+    fn codex_inspection_accepts_old_and_new_hooks_but_requires_all_three_exact_handlers() {
+        let (windows, old) = windows_hooks();
         let mut config = json!({"hooks":{}});
         for event in ["SessionStart", "UserPromptSubmit", "SessionEnd"] {
-            config["hooks"][event] = json!([{"hooks":[hook]}]);
+            config["hooks"][event] = json!([{"hooks":[old]}]);
         }
-        assert!(codex_hooks_match(&config, &hook));
+        assert!(codex_hooks_match(&config, &windows));
+        config["hooks"]["SessionStart"][0]["hooks"][0] = windows.current.clone();
+        assert!(codex_hooks_match(&config, &windows));
         config["hooks"]["SessionEnd"][0]["hooks"][0]["command"] = json!("old-cccc sessions hook");
-        assert!(!codex_hooks_match(&config, &hook));
+        assert!(!codex_hooks_match(&config, &windows));
+        config["hooks"]["SessionEnd"] = json!([]);
+        assert!(!codex_hooks_match(&config, &windows));
+        edit_codex_hooks(&mut config, &windows, true).expect("re-enable");
+        for event in ["SessionStart", "UserPromptSubmit", "SessionEnd"] {
+            assert_eq!(config["hooks"][event], json!([{"hooks":[windows.current]}]));
+        }
+        assert!(codex_hooks_match(&config, &windows));
+    }
+
+    #[test]
+    fn codex_disable_removes_both_owned_commands_and_preserves_edits() {
+        let (windows, old) = windows_hooks();
+        let mut edited = old.clone();
+        edited["timeout"] = json!(11);
+        let mut config = json!({"hooks":{}});
+        for event in ["SessionStart", "UserPromptSubmit", "SessionEnd"] {
+            config["hooks"][event] = json!([{"hooks":[old, edited, windows.current]}]);
+        }
+        edit_codex_hooks(&mut config, &windows, false).expect("disable");
+        for event in ["SessionStart", "UserPromptSubmit", "SessionEnd"] {
+            assert_eq!(config["hooks"][event], json!([{"hooks":[edited]}]));
+        }
     }
 }
