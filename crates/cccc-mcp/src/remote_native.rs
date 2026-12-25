@@ -241,9 +241,18 @@ pub(super) async fn session(
         args.insert("message_mode".into(), json!(mode));
         args.insert("require_peer_insight".into(), json!(true));
     }
-    Ok(router::tool_result(Value::Object(
-        router::daemon(client, op, args).await?,
-    )))
+    let receipt = Value::Object(router::daemon(client, op, args).await?);
+    Ok(router::tool_result(session_receipt(op, receipt)))
+}
+
+/// A direct session message gets the same reminder as `cccc_message_send`.
+pub(super) fn session_receipt(op: &str, mut receipt: Value) -> Value {
+    if op == "local_session_send"
+        && let Some(payload) = receipt.as_object_mut()
+    {
+        crate::response_projection::add_style(payload);
+    }
+    receipt
 }
 
 #[cfg(test)]

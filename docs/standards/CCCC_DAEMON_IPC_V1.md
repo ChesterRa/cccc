@@ -7758,6 +7758,12 @@ Cross-Group copies and relays, requests for a reply, answers on behalf of the
 user, errors and partial failures MUST NOT carry the reminder. It appears only
 in the MCP receipt, never in the daemon result, ledger or delivered message.
 
+The MCP receipt of every accepted chat message, including file messages, direct
+session messages, queued Connect messages and successful replays, MUST also
+include a short top-level `style` string that repeats the configured chat style.
+Errors and partial failures MUST NOT carry it. It is a writing reminder: it says
+nothing about delivery, grants no authority and never enters the ledger.
+
 A peer-insight validation error MUST retain `delivery_state="not_sent"` and
 `new_side_effects=false`, with a concise explanation of the missing field.
 

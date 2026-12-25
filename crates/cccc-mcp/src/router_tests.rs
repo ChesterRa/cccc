@@ -1460,13 +1460,18 @@ fn only_direct_user_sends_and_replies_include_continuation() {
         assert_eq!(text, result["structuredContent"]);
         text
     };
+    let reminded = |receipt: &Value| {
+        let mut expected = receipt.clone();
+        expected["style"] = json!(cccc_core::peer_insight::CHAT_STYLE);
+        expected
+    };
     for name in ["cccc_message_send", "cccc_message_reply"] {
         for duplicate in [false, true] {
             let mut receipt = message.clone();
             if duplicate {
                 receipt["duplicate"] = json!(true);
             }
-            let mut expected = receipt.clone();
+            let mut expected = reminded(&receipt);
             expected["continuation"] = json!(super::CONTINUATION);
             assert_eq!(project(name, &receipt), expected);
         }
@@ -1481,12 +1486,12 @@ fn only_direct_user_sends_and_replies_include_continuation() {
         ] {
             let mut receipt = message.clone();
             *receipt.pointer_mut(path).expect("fixture field") = value;
-            assert_eq!(project(name, &receipt), receipt, "{path}");
+            assert_eq!(project(name, &receipt), reminded(&receipt), "{path}");
         }
         for key in ["dst_group_id", "src_group_id", "connect_message", "answer"] {
             let mut receipt = message.clone();
             receipt["event"]["data"][key] = json!("other");
-            assert_eq!(project(name, &receipt), receipt, "{key}");
+            assert_eq!(project(name, &receipt), reminded(&receipt), "{key}");
         }
         for key in ["partial_failure", "error"] {
             let mut failed = message.clone();
@@ -1500,7 +1505,15 @@ fn only_direct_user_sends_and_replies_include_continuation() {
         assert_eq!(result["structuredContent"], message);
     }
     for name in ["cccc_file_send", "cccc_tracked_send"] {
-        assert_eq!(project(name, &message), message);
+        assert_eq!(project(name, &message), reminded(&message));
+        // Connect queues a new message as `source_event`, and a file nests its receipt.
+        for receipt in [
+            json!({"sent":true,"result":message.clone()}),
+            json!({"source_event":message["event"].clone()}),
+            json!({"result":{"source_event":message["event"].clone()}}),
+        ] {
+            assert_eq!(project(name, &receipt), reminded(&receipt));
+        }
     }
 }
 

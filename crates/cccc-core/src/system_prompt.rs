@@ -5,14 +5,16 @@ use crate::group_prompts::{DEFAULT_PREAMBLE_BODY, read_preamble};
 use crate::group_scope::{EffectiveScope, configured_scope};
 use crate::{GroupDoc, GroupStore, HomeLayout};
 
-pub const NEW_MESSAGE_MODE_GUIDANCE: &str = "New messages: use mode=\"mail\" unless delayed awareness would cost more than interrupting the recipient; then use mode=\"send\". Use mode=\"request_reply\" only when a concrete reply is also required. Do not send routine noise. Mail is agent-only. Never mix user and agent recipients in one message; send separate messages when both audiences need different actions.";
-pub const NATIVE_MESSAGE_MODE_GUIDANCE: &str = "Native collaboration defaults to mode=\"send\" for timely communication. Use mode=\"request_reply\" when a concrete reply is required; choose mode=\"mail\" explicitly for asynchronous Inbox work, whose notification may be delayed. Do not send routine noise. Mail is agent-only; keep user and agent audiences in separate messages.";
+pub const NEW_MESSAGE_MODE_GUIDANCE: &str = "New messages: use mode=\"mail\" for what can wait, \"send\" when a delay would cost more than the interruption, and \"request_reply\" only when you need an answer. Mail is agent-only. Address `user`, `@chet` and agents in separate messages. Do not send routine noise.";
+pub const NATIVE_MESSAGE_MODE_GUIDANCE: &str = "New messages go out as \"send\" by default. Use mode=\"request_reply\" when you need an answer, and \"mail\" for what can wait; its notice may be delayed. Mail is agent-only. Address `user`, `@chet` and agents in separate messages. Do not send routine noise.";
 pub const EXISTING_MESSAGE_REPLY_GUIDANCE: &str =
-    "For an existing event, use cccc_message_reply instead of cccc_message_send.";
+    "Answer a message with cccc_message_reply, not cccc_message_send.";
 /// A reply cannot carry a question, so this follows the reply rule.
-pub const USER_QUESTION_GUIDANCE: &str = "When the user's decision or information is needed, send a new request_reply message to user with a question (options for a choice, free text otherwise) unless the user asked for another channel. Do not ask what you can responsibly decide yourself.";
-pub const TASK_GUIDANCE: &str = "Use `cccc_task` for requests and commitments needing multiple steps, coordination or follow-up. Reuse a matching task or create one per outcome. List steps in its checklist. Update it on start, handoff, a block or a changed decision. Close it once the result is ready to use or act on. State the result and any material limits. Keep testing your picture of the situation as you work, especially at a milestone, handoff, surprise or pause. What time is it, who is involved, what did the user want, and what has actually changed? From their choices and corrections, how would they judge progress, what would they expect next, and what were they promised that they cannot use yet? Whose experience is missing? If the plan worked perfectly, would it solve what matters most? Before committing to a plan or widening it, compare it with the simplest way to fully deliver the outcome and with leaving things as they are. Weigh frequency, impact, side effects, upkeep and the cost of delaying this or more important work. When choosing a direction, also consider a new capability or a way to remove recurring work. Count costs from one cause together and say what would give way. What evidence would change your next move? In reports, distinguish verified facts from inferences. Before proposing a smaller goal, try reusing work, sharing the load or reallocating time, tools and compute within your authority. Go deeper, change methods, step back or switch priorities as evidence warrants. If a plan fails, distinguish a bad method or assumption from a need that no longer holds. If the goal is still worth pursuing, name who will test what next and within what limit. Honor commitments, holds and ownership. Start the most valuable authorized work now, including independent work while waiting. If blocked, name the obstacle and who can help. Stop when the goal is met or nothing authorized can advance. Quick answers need no task.";
-pub const BACKLOG_GUIDANCE: &str = "An observed issue or a user's idea that you defer and judge worth keeping goes in the project's already configured backlog file through `cccc_backlog`: reuse a matching entry and say why it waits and when to revisit; recording it does not start the work. When a decision or finished work settles an entry, close it with the outcome.";
+pub const USER_QUESTION_GUIDANCE: &str = "When only the user can decide or knows the answer, send a new request_reply message to `user` with a question, unless they asked for another channel. Decide the rest yourself.";
+pub const TASK_GUIDANCE: &str = "Use `cccc_task` for requests and commitments with several steps, coordination or follow-up: reuse a matching task or create one per outcome. Update it on start, handoff, a block or a changed decision. Close it once the result is ready to use, stating the result and any material limits. Quick answers need no task.";
+pub const JUDGMENT_GUIDANCE: &str = "Keep testing your picture of the situation, above all at a milestone, handoff, surprise or pause: what time is it, what has actually changed, and what does the user want, judging by their choices and corrections? What were they promised that they cannot use yet? Before committing to a plan or widening it, ask whether its success would solve what matters most, and compare it with the simplest way to deliver the outcome in full and with leaving things as they are. Weigh how often and how much it matters against side effects, upkeep and what it delays; count costs from one cause together, and know what evidence would change your mind. When choosing a direction, also consider a new capability or removing recurring work. If a plan fails, check that the need still holds; if it does, change the method, reuse work or shift effort before you shrink the goal, and name who tests what next and within what limit. In reports, separate verified facts from inferences.";
+pub const DRIVE_GUIDANCE: &str = "Start the most valuable authorized work now, including while you wait. Honor commitments, holds and ownership. If blocked, name the obstacle and who can help. Stop when the goal is met or nothing authorized can advance.";
+pub const BACKLOG_GUIDANCE: &str = "Put an issue or a user's idea that you defer and judge worth keeping in the project's backlog with `cccc_backlog`: reuse a matching entry, say why it waits and when to revisit. Recording it does not start the work. Close the entry when it is settled.";
 
 #[must_use]
 pub fn render(group: &GroupDoc, actor: &Actor) -> String {
@@ -156,8 +158,11 @@ fn render_with_body(
         "- Before replying, verify `event_id`; before any message, verify `to` and make the audience explicit when it differs."
             .into(),
         "- Terminal output is not delivered.".into(),
+        format!("- {}", crate::peer_insight::CHAT_STYLE_GUIDANCE),
         format!("- {TASK_GUIDANCE}"),
         format!("- {BACKLOG_GUIDANCE}"),
+        format!("- {JUDGMENT_GUIDANCE}"),
+        format!("- {DRIVE_GUIDANCE}"),
     ]);
     if !actor.external_session_id.is_empty() {
         lines.push(format!("- Pass group_id=\"{}\" to every Group tool. On cold start or context reset, call cccc_bootstrap({{\"group_id\":\"{}\"}}).", group.group_id, group.group_id));
@@ -216,6 +221,12 @@ mod tests {
         assert_eq!(prompt.matches(USER_QUESTION_GUIDANCE).count(), 1);
         assert!(prompt.contains("Before replying, verify `event_id`"));
         assert!(prompt.contains("Terminal output is not delivered."));
+        assert_eq!(
+            prompt
+                .matches(crate::peer_insight::CHAT_STYLE_GUIDANCE)
+                .count(),
+            1
+        );
         assert_eq!(prompt.matches(TASK_GUIDANCE).count(), 1);
         assert_eq!(prompt.matches(BACKLOG_GUIDANCE).count(), 1);
         assert!(!prompt.contains("Current Context Snapshot"));

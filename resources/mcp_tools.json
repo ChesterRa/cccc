@@ -1,7 +1,7 @@
 [
   {
     "name": "cccc_help",
-    "description": "Load the effective CCCC collaboration protocol reference for this group (role-aware, on-demand, with runtime quick-use hints). Use when a CCCC route, state boundary, or capability-routing detail is unclear.",
+    "description": "CCCC reference for this group and your role: message delivery, connected instances, shared state and capabilities. Read it when a CCCC route or state boundary is unclear.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -16,7 +16,7 @@
   },
   {
     "name": "cccc_bootstrap",
-    "description": "Cold-start bootstrap for the authenticated caller: session + recovery + inbox_preview + context_hygiene + next_calls. session.members lists this Group's recipients (Actor ID, runtime, role, enabled access and optional native source_id); use those Actor IDs with ordinary message tools. session.active_scope is the Group selection; session.effective_scope is your tool workspace, retaining the running managed launch directory until exit or restart. Use it first on cold start or resume. Call cccc_help only when a CCCC route or state boundary is unclear; follow next_calls for colder detail because hidden tools are routed through cccc_capability_use.",
+    "description": "Call this first on a cold start or resume. Returns your session, recovery state, tasks, a Mail preview and next_calls for detail. session.members lists the Actor IDs you can message; session.effective_scope is your tool workspace, which can differ from the Group's session.active_scope.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -76,7 +76,7 @@
   },
   {
     "name": "cccc_message_history",
-    "description": "Inspect actor-visible chat history without changing Mail read state. Pass event_id from a native notification to read that exact message or system notice: delivery_text has its full rendered text and receiving context, with native protocol instructions when due, and message has the event; mcp_omitted_fields lists fields omitted because they are already shown there. Do not combine event_id with filters or pagination. Otherwise list past Send, Send + Reply, or Mail messages; routine Mail handling should use cccc_inbox_read instead.",
+    "description": "Read past chat without changing Mail read state. With event_id from a notification, returns that exact message or notice: delivery_text is its full text, and mcp_omitted_fields lists fields already shown there. Without it, lists earlier messages in every mode. Use cccc_inbox_read for routine Mail.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -137,7 +137,7 @@
   },
   {
     "name": "cccc_connect",
-    "description": "Discover same-account CCCC instances and Group connections approved for your local Group, including standalone Direct connections without an account. Omit instance_id to list instances and external_groups; provide instance_id to page same-account Groups, or both instance_id and target_group_id from external_groups to read that exact external Group and its visible actors. Read-only cached metadata: fresh describes metadata age, never whether a peer is online. Human Web access tokens are neither required nor returned. Send through cccc_message_send with both dst_instance_id and dst_group_id; reply through the original local event_id. This does not provide remote history, Context, terminal or arbitrary tools.",
+    "description": "List CCCC instances and Group connections your local Group may message, with their Groups and actors. Omit instance_id to list instances and external_groups; pass instance_id to page its Groups, or add target_group_id from external_groups to read that Group. Cached metadata: fresh describes its age, not whether a peer is online. Send with cccc_message_send and both dst_instance_id and dst_group_id; reply through the original local event_id.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -179,7 +179,7 @@
   },
   {
     "name": "cccc_message_send",
-    "description": "Start a new visible chat message. Default to mode=mail for agents. Use mode=send only when delayed awareness costs more than interrupting the recipient, and mode=request_reply only when a concrete reply is also required. Mail is agent-only; messages to user must use send or request_reply. One message may address user alone or one/more agents, never both; send separate messages for separate audience domains. Do not send routine noise. Do not use this to answer an existing delivered message/event; use cccc_message_reply with that event_id instead. Choose `to` deliberately; request_reply requires concrete recipients and @all should be rare. When the user's decision or information is needed, add a question so they answer it in place. Ask only for what you cannot responsibly supply yourself: the user's authority or judgment (a change of scope, an irreversible or outward action, spending money or credits, a product preference with a real tradeoff, or conflicting instructions) or information only the user has; otherwise decide and report. The result may name recipients that cannot act on it yet (mail_recipient_advisories) or cannot be reached for now (send_recipient_advisories); no list does not mean every recipient will read it.",
+    "description": "Start a new chat message. To answer one, use cccc_message_reply with its event_id. To ask the user, add a question, and only for their authority or judgment (a change of scope, an irreversible or outward action, spending, a real product tradeoff, conflicting instructions) or for what only they know. The result may list recipients that cannot be reached or cannot act yet; no list does not mean everyone will read it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -197,7 +197,7 @@
         },
         "text": {
           "type": "string",
-          "description": "Required for an ordinary message unless reviewed_body is given. Optional context for a structured question."
+          "description": "Required for an ordinary message unless reviewed_body is given. Optional context for a question (at most 4000 characters)."
         },
         "reviewed_body": {
           "type": "object",
@@ -217,7 +217,7 @@
         "insight": {
           "type": "string",
           "maxLength": 1200,
-          "description": "Help a teammate see what matters. Where do effort and stakes, actions and results, or question and purpose diverge most? What would fix the cause? Use actual feedback, choices and constraints. Label guesses about future users or uses. Share conclusions only. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
+          "description": "One line that hits the nail on the head: a label, metaphor or contrast that tells the reader what to choose, like 'Chat like a text message, deliver like a contract.' Be sharp; 80% true is enough. Not a summary, and never filler such as 'nothing to add'. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
         },
         "to": {
           "anyOf": [
@@ -231,7 +231,7 @@
               }
             }
           ],
-          "description": "One audience domain, never mixed: user alone; @chet alone (Chet, the user's global assistant; Send or Request reply, not Mail); or one or more agent IDs/selectors."
+          "description": "`user` alone, `@chet` alone (the user's global assistant; not by mail), or one or more agent IDs or selectors; never mixed. For request_reply, name the recipients, not @all or @peers."
         },
         "mode": {
           "type": "string",
@@ -240,11 +240,11 @@
             "send",
             "request_reply"
           ],
-          "description": "If omitted: send when a recipient is the user or the caller is a native session, otherwise mail. mail: agent Inboxes, no immediate prompt, never to user. send: best-effort prompt now. request_reply: send plus a reply obligation for concrete recipients. message_mode is the IPC field and is rejected here."
+          "description": "mail: an agent's Inbox, for what can wait; never to user. send: prompts the recipient now. request_reply: send, and each named recipient owes a reply. Default: send to the user or from a native session, otherwise mail."
         },
         "idempotency_key": {
           "type": "string",
-          "description": "Stable retry key for this message, local or remote. Reuse it only with identical parameters after an uncertain tool response."
+          "description": "Retry key. After an uncertain response, reuse it with identical parameters."
         },
         "refs": {
           "type": "array",
@@ -255,7 +255,7 @@
         },
         "question": {
           "type": "object",
-          "description": "Ask the user for a decision or information, answered in place: only with mode=request_reply, to=\"user\" alone, in a new message; the tool description says when to ask. For a choice, offer 2-4 mutually exclusive, actionable options, each with its consequence, and recommend one with a reason when you know enough; the user can always answer in their own words instead. Omit options for a value only the user knows (a path, a number, a clarification). Never ask for secrets. text is the question's context (at most 4000 characters); limits count characters. Keep working on steps that do not need the answer; withdraw a question no longer needed with cccc_reply_request_cancel.",
+          "description": "Only with mode=\"request_reply\" to user alone; answered in place. Offer 2-4 exclusive options, each with its consequence, and recommend one when you know enough; omit options for a value only the user knows. The user can always answer in their own words. Never ask for secrets. Keep working on what does not depend on the answer, and cancel it with cccc_reply_request_cancel when no longer needed.",
           "properties": {
             "v": {
               "type": "integer",
@@ -324,7 +324,7 @@
         },
         "suggested_user_message": {
           "type": "string",
-          "description": "Only to user. Suggest a draft in the Web composer. Never auto-sent. Do not use for approvals, permissions or decisions."
+          "description": "Only to user: a draft reply shown in the Web composer, never sent by itself. Not for approvals, permissions or decisions."
         },
         "dst_instance_id": {
           "type": "string",
@@ -365,7 +365,7 @@
         "insight": {
           "type": "string",
           "maxLength": 1200,
-          "description": "Help a teammate see what matters. Where do effort and stakes, actions and results, or question and purpose diverge most? What would fix the cause? Use actual feedback, choices and constraints. Label guesses about future users or uses. Share conclusions only. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
+          "description": "One line that hits the nail on the head: a label, metaphor or contrast that tells the reader what to choose, like 'Chat like a text message, deliver like a contract.' Be sharp; 80% true is enough. Not a summary, and never filler such as 'nothing to add'. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
         },
         "to": {
           "anyOf": [
@@ -457,7 +457,7 @@
   },
   {
     "name": "cccc_message_reply",
-    "description": "Reply to a visible chat message by its current event_id. Defaults to Send; choose Mail only when the recipient is an agent and the reply may wait in Inbox without an immediate prompt. Replies to user must use Send. One reply may address user alone or one/more agents, never both. Either mode fulfills the original reply request. Use only for the thread you are answering; set `to` explicitly if the audience differs. For Connect, use the received local event_id; omit to to address the original participants. Routing comes from that event, without looking up or passing a remote Group ID. A reply cannot carry a question: when the user's decision or information is needed, send a new request_reply message to user with a question.",
+    "description": "Answer a chat message by its event_id; this also fulfills a reply request. Use it only for the thread you are answering. To ask the user something, send a new request_reply message with a question instead. For Connect, use the received local event_id; routing comes from it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -496,7 +496,7 @@
         "insight": {
           "type": "string",
           "maxLength": 1200,
-          "description": "Help a teammate see what matters. Where do effort and stakes, actions and results, or question and purpose diverge most? What would fix the cause? Use actual feedback, choices and constraints. Label guesses about future users or uses. Share conclusions only. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
+          "description": "One line that hits the nail on the head: a label, metaphor or contrast that tells the reader what to choose, like 'Chat like a text message, deliver like a contract.' Be sharp; 80% true is enough. Not a summary, and never filler such as 'nothing to add'. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
         },
         "to": {
           "anyOf": [
@@ -510,7 +510,7 @@
               }
             }
           ],
-          "description": "One audience domain only: user alone, @chet alone, or one/more agent IDs/selectors. Never mix domains. Omit to use the original conversation's reply route."
+          "description": "`user` alone, `@chet` alone (the user's global assistant; not by mail), or one or more agent IDs or selectors; never mixed. Omit to follow the original message's reply route, which may not reach everyone it was sent to; set it to change the audience."
         },
         "mode": {
           "type": "string",
@@ -519,7 +519,7 @@
             "mail"
           ],
           "default": "send",
-          "description": "send: prompt the recipient now, and its result may list named recipients it cannot reach for now in send_recipient_advisories; mail: agent-only Inbox storage without an immediate prompt, whose result may list named recipients that cannot act on it yet in mail_recipient_advisories; no list does not mean every recipient will read it. Either fulfills the original reply request. Use mode in MCP calls; message_mode is an IPC field and is rejected here, including when both fields are present."
+          "description": "send, the default, prompts the recipient now; mail waits in an agent's Inbox, never for user. Either fulfills a reply request. Even without warnings in the result, reading is not guaranteed."
         },
         "refs": {
           "type": "array",
@@ -530,11 +530,11 @@
         },
         "suggested_user_message": {
           "type": "string",
-          "description": "Optional next message to suggest to the human in the CCCC Web composer when this message is addressed to user. It is not sent automatically and must not be used for approvals, permissions, or decisions."
+          "description": "Only to user: a draft reply shown in the Web composer, never sent by itself. Not for approvals, permissions or decisions."
         },
         "idempotency_key": {
           "type": "string",
-          "description": "Stable retry key for this logical reply. Reuse only with identical parameters."
+          "description": "Retry key. After an uncertain response, reuse it with identical parameters."
         }
       }
     },
@@ -668,7 +668,7 @@
   },
   {
     "name": "cccc_file_send",
-    "description": "Attach a file, or up to 10 files as one message, from your effective workspace (running managed launch, otherwise Actor default or Group active) to a CCCC message. Choose the human user alone or agent recipients, never both. Send prompts recipients; Mail stores agent Inbox mail without prompting. For a connected instance, provide both dst_instance_id and dst_group_id from cccc_connect. Returns the message/queue receipt; it does not confirm that a recipient has read the file. Use cccc_file to read files without sending them.",
+    "description": "Send up to 10 workspace files as one chat message, with an optional caption; a local path in text does not deliver the file. The receipt does not confirm that anyone read them. For a connected instance, give both dst_instance_id and dst_group_id from cccc_connect.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -707,7 +707,7 @@
         "insight": {
           "type": "string",
           "maxLength": 1200,
-          "description": "Help a teammate see what matters. Where do effort and stakes, actions and results, or question and purpose diverge most? What would fix the cause? Use actual feedback, choices and constraints. Label guesses about future users or uses. Share conclusions only. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
+          "description": "One line that hits the nail on the head: a label, metaphor or contrast that tells the reader what to choose, like 'Chat like a text message, deliver like a contract.' Be sharp; 80% true is enough. Not a summary, and never filler such as 'nothing to add'. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
         },
         "to": {
           "anyOf": [
@@ -721,7 +721,7 @@
               }
             }
           ],
-          "description": "Recipient or recipients for send. Choose user alone or one/more agent IDs/selectors; never mix both domains. For another instance, use its discovered Actor IDs or @foreman."
+          "description": "`user` alone, `@chet` alone (the user's global assistant; not by mail), or one or more agent IDs or selectors; never mixed. For request_reply, name the recipients, not @all or @peers. On another instance, use its Actor IDs or @foreman."
         },
         "mode": {
           "type": "string",
@@ -730,7 +730,7 @@
             "send",
             "request_reply"
           ],
-          "description": "If omitted: send when a recipient is the user, who has no Inbox, or the caller is a native session; otherwise mail. mail stores in an agent Inbox without an immediate prompt and cannot target user; send uses best-effort immediate Push; request_reply adds a concrete reply request. Use mode in MCP calls; message_mode is an IPC field and is rejected here."
+          "description": "mail: an agent's Inbox, never to user. send: prompts the recipient now. request_reply: send, and each named recipient owes a reply. Default: send to the user or from a native session, otherwise mail."
         },
         "dst_instance_id": {
           "type": "string",
@@ -738,7 +738,7 @@
         },
         "idempotency_key": {
           "type": "string",
-          "description": "Stable retry key for this file message, local or remote. Reuse it only with identical parameters."
+          "description": "Retry key. After an uncertain response, reuse it with identical parameters."
         }
       },
       "required": [
@@ -1607,7 +1607,7 @@
   },
   {
     "name": "cccc_capability_search",
-    "description": "Find optional skills and MCP tools for the task at hand, such as research with cited sources, current web facts, papers, reading office files, spreadsheets, data checks, contract redlines, public repository questions and code that must match a library's version. Set recommended=true to browse CCCC's recommended entries for you without guessing a word. Otherwise search the local catalog, built-in packs and release recommendations by name or a short word; each space-separated term must appear in an entry (case-insensitive), and an empty query lists the whole catalog. Consider ones that fill a gap or improve quality or efficiency; keep your existing tools when the added option does not help. Returns summaries with use cases, cases to avoid, requirements, verification and suitability for you, without enabling, installing or executing them. Skill bodies and full tool schemas are not included; use cccc_capability_use with an exact capability_id for complete skill rules. Unverified historical SkillsMP search snapshots are excluded; saved records and existing bindings are unchanged.",
+    "description": "Find optional skills and MCP tools for research with cited sources, current web facts, papers, reading office files, spreadsheets, data checks, contract redlines, public repository questions and code that must match a library's version. Set recommended=true to browse without guessing a word; otherwise search by name or one short word (every added word narrows the results); an empty query lists the whole catalog. Returns summaries with use cases, limits and requirements; nothing is enabled or run. Keep your own tools when they are enough.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2081,7 +2081,7 @@
   },
   {
     "name": "cccc_capability_use",
-    "description": "Use an optional skill or MCP capability, usually one found with cccc_capability_search, by its exact capability_id or an unambiguous tool name: enable it and optionally call one target tool. For an external MCP with an explicit capability_id, tool_name accepts its real name or its advertised cccc_ext_ name. This is the preferred path for built-in capability pack tools that may be hidden from tools/list. For skill:* capabilities this activates the skill and returns its rules in capsule_text, ready to follow; it is not a local package install. For a release recommendation, every result also carries CCCC's notes in avoid_when, gotchas and requirements_summary; read them before following the text or relying on a tool result. Use scope=session for temporary activation and scope=actor for reuse by the selected actor; group scope requires foreman. If a capability that adds tools returns activation_pending, relist/reconnect before claiming success; inspect diagnostics/resolution_plan for blockers.",
+    "description": "Enable an optional skill or MCP capability by its exact capability_id or an unambiguous tool name, and optionally call one of its tools. This also runs built-in tools hidden from tools/list. A skill:* capability returns its rules in capsule_text, ready to follow. Read avoid_when, gotchas and requirements_summary before relying on a recommended entry. scope=session is temporary, scope=actor keeps it for that actor, and group scope requires the foreman. After activation_pending, relist or reconnect before claiming success; diagnostics and resolution_plan explain blockers.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2103,7 +2103,7 @@
         "tool_name": {
           "type": "string",
           "default": "",
-          "description": "Requests a call even without tool_arguments. To activate only, omit tool_name and pass capability_id."
+          "description": "Calls this tool, even without arguments; omit it to only enable capability_id. For an external tool, pass its capability_id together with its real or cccc_ext_ name, because names can collide."
         },
         "tool_arguments": {
           "type": "object",
@@ -2479,7 +2479,7 @@
   },
   {
     "name": "cccc_task",
-    "description": "Shared task board the user and teammates see; it survives restarts and context resets: action=list|create|update|move|restore|delete. Use it for user requests and commitments that need multiple steps, coordination or follow-up; keep one task per coherent piece of work, with routine steps in its checklist. Link a task to the backlog entry it works on with source; the entry stays in the file. Use move for status alone. To change status and other fields together, use update with status. list returns planned and active tasks as one summary row each, with counts per status; pass task_id to read one task in full, with its subtasks as summary rows that you read by their own task_id. On update, notes and checklist each replace the whole field: start from the complete value you read or last successfully wrote, send the edited whole with that rev as if_task_rev, and read again after task_conflict.\n\ninclude_parent\nWith task_id, read the current parent in the same snapshot. No sibling tasks are included.",
+    "description": "Shared task board the user and teammates see; it survives restarts. Use it for requests and commitments with several steps, coordination or follow-up: one task per coherent piece of work, routine steps in its checklist. list returns planned and active tasks as one row each, with counts per status; pass task_id to read one in full. Its subtasks come as rows: read each by its own task_id; include_parent adds the parent, not siblings. Use move for status alone, or update with status to change other fields as well. On update, notes and checklist replace the whole field: edit the complete current value and send it with its rev as if_task_rev; after task_conflict, read again. source links the backlog entry a task works on; the entry stays in the file.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2506,7 +2506,7 @@
         "if_task_rev": {
           "type": "integer",
           "minimum": 0,
-          "description": "Optional task revision guard for update, move, restore or delete. Use the task's rev or its entry in task_revisions from a successful write. A stale value returns task_conflict."
+          "description": "Revision guard for update, move, restore or delete: the task's rev, or its entry in task_revisions after a write. A stale value returns task_conflict."
         },
         "task_id": {
           "type": "string"
@@ -2577,7 +2577,7 @@
         },
         "client_request_id": {
           "type": "string",
-          "description": "Create only: your own id for this task. Creating again with the same id and title returns the task already created, so a retry is safe; the same id with another title fails."
+          "description": "Create only: your own id for this task. Repeating it with the same title returns the existing task, so a retry is safe; with another title it fails."
         },
         "parent_ref": {
           "type": "string",
@@ -2611,7 +2611,7 @@
             "actor",
             "external"
           ],
-          "description": "user: the next step needs the user (a decision, a test, or an action only they can take); this does not notify them, so tell them in a message. external (outside the Group) and actor (another member) count as blocked. When the wait ends, usually set none."
+          "description": "user: the next step needs the user; this notifies no one, so tell them in a message. external (outside the Group) and actor (another member) count as blocked. When the wait ends, usually set none."
         },
         "handoff_to": {
           "type": "string",
@@ -2619,11 +2619,11 @@
         },
         "notes": {
           "type": "string",
-          "description": "Freeform notes. On update the text replaces all existing notes (see the tool description). Keep them compact."
+          "description": "Compact notes. An update replaces all of them."
         },
         "checklist": {
           "type": "array",
-          "description": "On update, replaces the entire checklist (see the tool description).",
+          "description": "An update replaces the entire checklist.",
           "items": {
             "type": "object",
             "properties": {
@@ -3430,7 +3430,7 @@
         "insight": {
           "type": "string",
           "maxLength": 1200,
-          "description": "Help a teammate see what matters. Where do effort and stakes, actions and results, or question and purpose diverge most? What would fix the cause? Use actual feedback, choices and constraints. Label guesses about future users or uses. Share conclusions only. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
+          "description": "One line that hits the nail on the head: a label, metaphor or contrast that tells the reader what to choose, like 'Chat like a text message, deliver like a contract.' Be sharp; 80% true is enough. Not a summary, and never filler such as 'nothing to add'. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters."
         }
       },
       "required": []

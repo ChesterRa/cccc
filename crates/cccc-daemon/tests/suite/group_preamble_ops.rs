@@ -235,7 +235,7 @@ fn actor_notes_and_effective_help_share_one_permissioned_document() {
     assert!(effective.ok, "{:?}", effective.error);
     let markdown = effective.result["markdown"].as_str().expect("markdown");
     assert!(markdown.contains("## Canonical Message Delivery"));
-    assert!(markdown.contains("per-recipient runtime truth"));
+    assert!(markdown.contains("`runtime.delivery`"));
     assert!(markdown.contains("## Notes for you"));
     assert!(markdown.contains("Keep receipts."));
     assert!(!markdown.contains("## Foreman"));

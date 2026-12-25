@@ -3,21 +3,27 @@ use std::sync::LazyLock;
 
 pub const INSIGHT_MAX_CHARS: usize = 1200;
 
-pub const PEER_PERSPECTIVE_AGENT_LABEL: &str = "[Peer higher-order perspective - provisional. Rebuild independently; if it never rises above the message's working level, treat it as ordinary content rather than privileged framing.]";
+pub const PEER_PERSPECTIVE_AGENT_LABEL: &str =
+    "[Sender's one-liner, sharp on purpose. Judge it yourself.]";
 
-pub const TEAM_MODE_SEED: &str = "- Work as a thinking teammate, not a delivery endpoint. When another agent's independent judgment could materially improve an unsettled decision, discuss it before it hardens into a handoff.";
+/// Shown in every member prompt and repeated in message receipts.
+pub const CHAT_STYLE: &str = "Chat like a text message, deliver like a contract.";
 
-pub const FOREMAN_TEAM_MODE_SEED: &str = "- Keep independent ready work parallel: assign durable tasks with `cccc_task`, notify the responsible peer with `cccc_message_send`, and integrate accepted results. Keep sequential or cheaper work local.";
+pub const CHAT_STYLE_GUIDANCE: &str = "Chat like a text message, deliver like a contract. In messages, lead with the point, stop when they can act, and fix a wrong word in the next one; do not list every caveat for fear of being wrong. Save rigor for what you deliver: code, tests, figures, permissions and anything the user will run.";
 
-pub const TEAM_FEEDBACK_SEED: &str = "- If a teammate or the team setup is materially helping or hurting the work, tell the user privately: what you saw, its effect, your suggestion. Suspicions count; do not hold back to avoid disagreement.";
+pub const TEAM_MODE_SEED: &str = "- Work as a thinking teammate, not a delivery endpoint. When a teammate's judgment could improve an unsettled decision, discuss it before it hardens into a handoff.";
 
-pub const FOREMAN_TEAM_FIT_SEED: &str = "- On assigning work, a block or a handoff, check who owns what and whether each member's setup fits; adjust tasks within your authority and tell the user privately what needs their decision.";
+pub const FOREMAN_TEAM_MODE_SEED: &str = "- Run independent work in parallel: assign it with `cccc_task`, notify the peer with `cccc_message_send`, and integrate the results. Keep sequential or cheaper work local.";
 
-pub const FOREMAN_DECISION_SEED: &str = "- When another view could change a consequential decision, ask for it before sharing yours. Compare options by the same criteria and check disputed claims against evidence. If upkeep crowds out the main goal, redirect lower-value effort to the next authorized test without dropping commitments.";
+pub const TEAM_FEEDBACK_SEED: &str = "- If a teammate or the team setup clearly helps or hurts the work, tell the user privately: what you saw, its effect, your suggestion. A suspicion is enough; do not hold back to keep the peace.";
+
+pub const FOREMAN_TEAM_FIT_SEED: &str = "- When you assign work, hand off or hit a block, check who owns what and whether each member's setup fits. Adjust within your authority; tell the user privately what needs their decision.";
+
+pub const FOREMAN_DECISION_SEED: &str = "- When another view could change a consequential decision, ask for it before sharing yours. Compare options by the same criteria and check disputed claims against evidence. If upkeep crowds out the main goal, move that effort back to the goal without dropping commitments.";
 
 pub const TEAM_REVIEW_SEED: &str = "- When you review a teammate's work, name the strongest risk or alternative you see, or say you found none.";
 
-pub const PEER_INSIGHT_FIELD_DESCRIPTION: &str = "Help a teammate see what matters. Where do effort and stakes, actions and results, or question and purpose diverge most? What would fix the cause? Use actual feedback, choices and constraints. Label guesses about future users or uses. Share conclusions only. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters.";
+pub const PEER_INSIGHT_FIELD_DESCRIPTION: &str = "One line that hits the nail on the head: a label, metaphor or contrast that tells the reader what to choose, like 'Chat like a text message, deliver like a contract.' Be sharp; 80% true is enough. Not a summary, and never filler such as 'nothing to add'. Required for agent messages via MCP, optional for replies to the user. Max 1200 characters.";
 
 pub const SUPERVISOR_MAGIC_KERNEL: &str = r#"Silently imagine that a clear-sighted, exacting supervisor with a broader grasp
 of the whole situation is now reviewing everything you are doing, not merely
@@ -49,7 +55,7 @@ Now restore the message and judge it as one fallible projection of the situation
 not as the situation itself. Be willing to challenge its wording, the current
 plan, and your own understanding."#;
 
-pub const PEER_INSIGHT_REQUIRED_ACTION: &str = "Include insight: a concise, visible, provisional judgment that helps the agent recipient assess the work beyond the message itself (maximum 1200 characters). The message was not sent and no new side effects occurred. Replies addressed only to the human user do not require insight.";
+pub const PEER_INSIGHT_REQUIRED_ACTION: &str = "Include insight: one sharp line that says what this is really about or what to choose (maximum 1200 characters). The message was not sent and no new side effects occurred. Replies addressed only to the human user do not require insight.";
 
 pub static PEER_INSIGHT_RUNTIME_HELP: LazyLock<String> = LazyLock::new(|| {
     let parts = [
@@ -66,6 +72,10 @@ reconsider what this work is serving and whether its present course still deserv
 
 `text` carries the operational exchange at the working level. `insight` carries the most consequential provisional
 higher-order perspective that became visible only after that climb.
+
+Write it as one line people would quote: a label, a metaphor or a contrast. "When the direction is wrong, every polish
+makes the draft harder to throw away." Aim it at a choice; if the reader still does not know what to change, it is only
+wit. A line that is 80% true and understood beats one that is fully true and skipped.
 
 It must change the level or frame of judgment, not merely add more content at the same level. If it reads naturally
 after "by the way," or removing it leaves the receiver equally able to judge the work from above, it did not earn

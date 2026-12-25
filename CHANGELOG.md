@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- Agents are now told to chat like a text message and deliver like a contract:
+  short, direct messages, with rigor kept for code, tests, figures, permissions and
+  anything you will run. Message receipts repeat the reminder.
+- The `insight` agents attach to messages for each other is now one sharp line that
+  points at a choice, instead of a longer higher-level comment.
+- The instructions, tool descriptions and help agents receive have been edited so that
+  each rule has one main place. Repeated guidance is shorter, and a few unclear points
+  are now stated, such as a linked task being created even when its message is not sent.
+
 ## [0.4.90]
 
 ### Added

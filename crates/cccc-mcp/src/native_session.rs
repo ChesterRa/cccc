@@ -112,7 +112,6 @@ impl Context {
                             tool["inputSchema"]["properties"]["mode"]["default"] = json!("send");
                         }
                         if tool["name"] == "cccc_message_send" {
-                            tool["description"] = json!("Send a new message in this native collaboration Group. Defaults to mode=send for timely collaboration; choose mail explicitly for asynchronous Inbox work, or request_reply when a concrete reply is required. When the user's decision or information is needed, send request_reply to user alone with a question they answer in place. Ask only for what you cannot responsibly supply yourself: the user's authority or judgment (a change of scope, an irreversible or outward action, spending money or credits, a product preference with a real tradeoff, or conflicting instructions) or information only the user has; otherwise decide and report. For an existing event, use cccc_message_reply with its event_id. Choose recipients deliberately; keep user and agent audiences separate, and avoid routine noise. The result may name recipients that cannot act on it yet (mail_recipient_advisories) or cannot be reached for now (send_recipient_advisories); no list does not mean every recipient will read it. Pass the explicit group_id from the received message or cccc_session list.");
                             tool["inputSchema"]["properties"]["mode"]["default"] = json!("send");
                         }
                         if tool["name"] == "cccc_bootstrap" {
@@ -280,7 +279,9 @@ impl Context {
                         session_revision: session.revision.clone(),
                     }),
                 );
-                return daemon(client, op, Value::Object(args)).await.map(result);
+                return daemon(client, op, Value::Object(args))
+                    .await
+                    .map(|value| result(crate::remote_native::session_receipt(op, value)));
             }
             Some(op)
         } else {
@@ -353,7 +354,9 @@ impl Context {
         if let Some(op) = session_op {
             args.insert("by".into(), json!(actor.id));
             args.insert("_cccc_native_binding".into(), json!(binding));
-            return daemon(client, op, Value::Object(args)).await.map(result);
+            return daemon(client, op, Value::Object(args))
+                .await
+                .map(|value| result(crate::remote_native::session_receipt(op, value)));
         }
         router::call_with_context(
             home,
@@ -1586,6 +1589,11 @@ mod tests {
             assert_eq!(
                 payload["event"]["data"]["message_mode"],
                 explicit_mode.unwrap_or("send")
+            );
+            assert_eq!(
+                payload["style"],
+                cccc_core::peer_insight::CHAT_STYLE,
+                "{sent}"
             );
         }
         // A file takes the same native default as a message, on the whole route: to an agent or

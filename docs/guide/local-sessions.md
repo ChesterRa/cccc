@@ -208,7 +208,7 @@ The session uses `cccc_session` underneath:
 
 ```json
 {"action":"list"}
-{"action":"send","source_ids":["<another source_id>"],"mode":"request_reply","text":"Please review the parser change and reply through CCCC using Send.","insight":"The error-handling branch needs a second review before this change is ready."}
+{"action":"send","source_ids":["<another source_id>"],"mode":"request_reply","text":"Please review the parser change and reply through CCCC using Send.","insight":"The happy path is polished; the error path is still a rumor."}
 {"action":"conversation","source_ids":["<source A>","<source B>"],"title":"Parser review"}
 ```
 
@@ -224,7 +224,7 @@ The MCP port supplies the sender's identity; the model cannot choose another sou
 
 `cccc_session` with `action="list"` also returns `self_memberships`: each existing Group's ID/title, the session's agent ID/role, enabled access and Group state. After `/clear` or a context reset, use that list to recover the explicit Group ID, then call `cccc_bootstrap` for that Group. This does not create another Group. A temporary loss of the receive channel does not revoke an enabled member's ability to read or reply while its native lifecycle identity remains valid.
 
-The `insight` above is the sender's concise, visible assessment, required by the existing agent-message rules. It is not private reasoning. After receiving a message, use the normal CCCC reply tool with its Group and event IDs; ordinary native terminal output is not automatically sent to another participant.
+The `insight` above is one sharp, visible line from the sender, required by the existing agent-message rules. It is not private reasoning. After receiving a message, use the normal CCCC reply tool with its Group and event IDs; ordinary native terminal output is not automatically sent to another participant.
 
 `cccc_bootstrap.session.members` lists the current Group's agent IDs, runtimes, roles and enabled access. Native members also include `source_id`, so a discovered session can be matched to its agent. Use these agent IDs directly with `cccc_message_send` or reply using the received `event_id`; basic member discovery does not require enabling a management capability. This is a membership snapshot, not proof that a recipient is currently receiving or executing work.
 

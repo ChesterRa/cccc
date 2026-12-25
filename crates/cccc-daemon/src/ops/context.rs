@@ -296,7 +296,7 @@ fn still_open(document: &ContextDoc, finished: &Map<String, Value>, by: &str) ->
     Some(json!({
         "parent": parent,
         "my_active_sample": mine,
-        "note": "What is still missing from the user's point of view? Check the wider goal, time, ownership and blockers. Is this still the right work, method and depth? Act on the most valuable authorized step now."
+        "note": "Read the task and check its owner and holds first. What is still missing from the user's point of view? Take the most valuable authorized step now."
     }))
 }
 

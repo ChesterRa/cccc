@@ -1128,7 +1128,7 @@ pub(crate) fn is_message_operation(name: &str) -> bool {
     )
 }
 
-const CONTINUATION: &str = "What would the user still have to chase you for? Judge by their goals, choices and corrections. If the goal is met, stop. Imagine your plan succeeds perfectly. Who might still be let down, and why? Compare your next move, even waiting, with a different way to solve the underlying problem. What changed, or what quick test could overturn your choice? Respect holds and ownership. Start the highest-value authorized step now. Wait only if a concrete blocker leaves no useful step.";
+const CONTINUATION: &str = "What would the user still have to chase you for? If this worked perfectly, who would still be let down? If the goal is met, stop. Otherwise take the most valuable authorized step now; wait only when a concrete blocker leaves none.";
 
 fn direct_user_message(name: &str, group_id: &str, payload: &Map<String, Value>) -> bool {
     if !matches!(name, "cccc_message_send" | "cccc_message_reply")
@@ -1177,6 +1177,9 @@ fn with_post_message_context(
         .get_mut("structuredContent")
         .and_then(Value::as_object_mut)
     {
+        if !failed && is_message_operation(name) {
+            crate::response_projection::add_style(payload);
+        }
         if !failed && direct_user_message(name, group_id, payload) {
             payload.insert("continuation".into(), json!(CONTINUATION));
         }

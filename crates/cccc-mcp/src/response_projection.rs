@@ -23,6 +23,23 @@ impl EchoedFields {
     }
 }
 
+/// Repeat the chat style on the receipt of an accepted chat message, in every shape the
+/// message operations return it. It says nothing about delivery.
+pub(crate) fn add_style(payload: &mut Map<String, Value>) {
+    let accepted = |receipt: &Map<String, Value>| {
+        ["event", "source_event", "src_event", "dst_event"]
+            .iter()
+            .filter_map(|key| receipt.get(*key))
+            .any(|event| event["kind"] == "chat.message")
+    };
+    let failed =
+        payload.contains_key("error") || payload.get("partial_failure") == Some(&Value::Bool(true));
+    let nested = payload.get("result").and_then(Value::as_object);
+    if !failed && (accepted(payload) || nested.is_some_and(accepted)) {
+        payload.insert("style".into(), cccc_core::peer_insight::CHAT_STYLE.into());
+    }
+}
+
 /// Project only known message-event locations. All other result data, including
 /// partial failures, generated questions and attachments, remains unchanged.
 pub(crate) fn apply(name: &str, payload: &mut Map<String, Value>, input: &EchoedFields) {
