@@ -120,6 +120,9 @@
   },
   "recipients": {
     "replyStatus": "返信ステータス",
+    "currentError": "{{runtime}} の現在のエラー",
+    "viewTerminal": "ターミナルを見る",
+    "switchRuntime": "実行方法を切り替える…",
     "deliveryStatus": "配信ステータス",
     "recipients": "受信者",
     "toLabel": "{{label}} へ",

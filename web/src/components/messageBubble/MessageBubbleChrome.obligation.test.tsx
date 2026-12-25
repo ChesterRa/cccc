@@ -24,7 +24,11 @@ beforeAll(async () => {
 
 type Outcome = { replied: boolean; cancelled: boolean };
 
-function renderSummary(outcomes: Record<string, Outcome>, readOnly = false) {
+function renderSummary(
+  outcomes: Record<string, Outcome>,
+  readOnly = false,
+  replyErrorIds?: string[],
+) {
   const host = document.createElement("div");
   host.innerHTML = renderToStaticMarkup(
     <I18nextProvider i18n={i18n}>
@@ -36,6 +40,7 @@ function renderSummary(outcomes: Record<string, Outcome>, readOnly = false) {
         taskById={new Map()}
         isDark={false}
         readOnly={readOnly}
+        replyErrorIds={replyErrorIds}
         groupId="g"
         groupLabelById={{}}
         onReply={vi.fn()}
@@ -73,6 +78,16 @@ const cancelled = { replied: false, cancelled: true };
 const open = { replied: false, cancelled: false };
 
 describe("reply progress summary", () => {
+  it("names the member reporting an error without changing the count", () => {
+    const summary = renderSummary({ builder: open, reviewer: open, helper: replied }, false, [
+      "builder",
+    ]);
+    expect(summary.name).toBe(
+      "Show reply status: 1 of 3 replied · Current error reported by builder",
+    );
+    expect(summary.text).toBe("Reply 1/3");
+    expect(renderSummary({ builder: replied }, false, ["builder"]).name).not.toContain("error");
+  });
   it("names a cancelled request by its counts instead of showing it as replied", () => {
     expect(renderSummary({ a: cancelled })).toEqual({
       text: "Reply 0/1 · 1 cancelled",
@@ -120,7 +135,7 @@ describe("undelivered message", () => {
       string,
       { state: string; reason?: string; code?: string; waitingReason?: string }
     >,
-    options: { readOnly?: boolean; mode?: string } = {},
+    options: { readOnly?: boolean; mode?: string; memberError?: boolean } = {},
   ) {
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(
@@ -133,6 +148,7 @@ describe("undelivered message", () => {
           taskById={new Map()}
           isDark={false}
           readOnly={options.readOnly}
+          replyErrorIds={options.memberError ? ["peer1"] : undefined}
           groupId="g"
           groupLabelById={{}}
           onReply={vi.fn()}
@@ -160,9 +176,20 @@ describe("undelivered message", () => {
         />
       </I18nextProvider>,
     );
-    return Array.from(host.querySelectorAll<HTMLElement>('[data-status-tone="error"]'));
+    return Array.from(
+      host.querySelectorAll<HTMLElement>(
+        options.memberError ? 'button[title*="Current error"]' : '[data-status-tone="error"]',
+      ),
+    );
   }
 
+  it("gives an accepted plain send a member error button without calling delivery a failure", () => {
+    const sent = { peer1: { state: "accepted" } };
+    const [button] = renderDelivery(sent, { memberError: true });
+    expect(button.textContent).toContain("Member error");
+    expect(button.getAttribute("aria-label")).toContain("Reviewer");
+    expect(renderDelivery(sent, { memberError: true, readOnly: true })).toEqual([]);
+  });
   it("names who did not get it, explains a recognized cause and opens the recipients", () => {
     const [label, ...rest] = renderDelivery({
       peer1: {

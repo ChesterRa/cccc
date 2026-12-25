@@ -20,6 +20,7 @@ export interface VirtualMessageListProps {
   readOnly?: boolean;
   groupId: string;
   groupLabelById: Record<string, string>;
+  replyErrorsByEventId?: ReadonlyMap<string, readonly string[]>;
   webModelDeliveryStatusByEventId?: Record<string, WebModelDeliveryStatus>;
   viewKey?: string;
   followOnViewChangeKey?: string;

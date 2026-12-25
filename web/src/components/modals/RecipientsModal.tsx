@@ -6,6 +6,16 @@ import { ModalFrame } from "./ModalFrame";
 import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
 import { deliveryReasonText } from "../../utils/deliveryReasonText";
 
+const RECIPIENT_ACTION =
+  "rounded-lg border border-[var(--glass-border-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] disabled:opacity-50";
+
+export interface RecipientError {
+  runtime: string;
+  detail?: string;
+  onViewTerminal?: () => void;
+  onSwitch?: () => void;
+}
+
 export interface RecipientEntry {
   id: string;
   label?: string;
@@ -44,6 +54,7 @@ export interface RecipientsModalProps {
   toLabel: string;
   statusKind: "delivery" | "read" | "reply";
   entries: RecipientEntry[];
+  currentErrors?: ReadonlyMap<string, RecipientError>;
   messageMode: "send" | "request_reply" | "mail";
   busyAction: string;
   remoteDelivery?: ConnectDeliveryStatus;
@@ -60,6 +71,7 @@ export function RecipientsModal({
   toLabel,
   statusKind,
   entries,
+  currentErrors,
   messageMode,
   busyAction,
   remoteDelivery,
@@ -151,6 +163,10 @@ export function RecipientsModal({
                 !entry.cancelled &&
                 entry.waitingReason !== "member_disabled" &&
                 !["accepted", "claimed"].includes(entry.deliveryState);
+              const error =
+                !isRead && !remoteDelivery && !entry.replied && !entry.cancelled
+                  ? currentErrors?.get(entry.id)
+                  : undefined;
               const actionKey = `deliver:${entry.id}`;
               // An ambiguous delivery counts as handled, but it is not a confirmed success.
               const deliveryUncertain =
@@ -188,7 +204,10 @@ export function RecipientsModal({
                   key={entry.id}
                   data-recipient-row
                   data-recipient-result={confirmedSuccess ? "success" : undefined}
-                  className="flex items-center justify-between gap-3 px-4 py-3"
+                  className={classNames(
+                    "flex items-center justify-between gap-3 px-4 py-3",
+                    error && "flex-wrap",
+                  )}
                 >
                   <div
                     className="min-w-0"
@@ -220,7 +239,7 @@ export function RecipientsModal({
                       <button
                         type="button"
                         data-lcd-key
-                        className="rounded-lg border border-[var(--glass-border-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--glass-tab-bg-hover)] disabled:opacity-50"
+                        className={RECIPIENT_ACTION}
                         disabled={Boolean(busyAction)}
                         onClick={() => {
                           const force = entry.deliveryState === "ambiguous";
@@ -246,6 +265,47 @@ export function RecipientsModal({
                       {statusSymbol ?? t("recipients.cancelled")}
                     </div>
                   </div>
+                  {error ? (
+                    <div className="min-w-0 basis-full border-t border-[var(--glass-border-subtle)] pt-2.5">
+                      <div
+                        data-status-tone="error"
+                        className="text-xs font-medium text-[var(--color-accent-danger)]"
+                      >
+                        {t("recipients.currentError", { runtime: error.runtime })}
+                      </div>
+                      {error.detail ? (
+                        <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-5 text-[var(--color-text-secondary)] [overflow-wrap:anywhere]">
+                          {error.detail}
+                        </p>
+                      ) : null}
+                      {error.onViewTerminal || error.onSwitch ? (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                          {error.onViewTerminal ? (
+                            <button
+                              type="button"
+                              data-lcd-key
+                              className={RECIPIENT_ACTION}
+                              disabled={!!busyAction}
+                              onClick={error.onViewTerminal}
+                            >
+                              {t("recipients.viewTerminal")}
+                            </button>
+                          ) : null}
+                          {error.onSwitch ? (
+                            <button
+                              type="button"
+                              data-lcd-key
+                              className={RECIPIENT_ACTION}
+                              disabled={!!busyAction}
+                              onClick={error.onSwitch}
+                            >
+                              {t("recipients.switchRuntime")}
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

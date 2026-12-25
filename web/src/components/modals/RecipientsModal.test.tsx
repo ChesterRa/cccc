@@ -74,6 +74,29 @@ function statusCells(markup: string) {
 }
 
 describe("RecipientsModal", () => {
+  it("keeps the current error separate from delivery and shows only the actions offered", () => {
+    const member = entry({ deliveryState: "accepted", replyRequested: true });
+    const currentErrors = new Map([
+      [member.id, { runtime: "Codex", detail: "429 <b>Try later</b>", onViewTerminal: () => {} }],
+    ]);
+    const markup = renderModal([member, { ...member, id: "other" }, { ...member, id: "third" }], {
+      currentErrors,
+      messageMode: "request_reply",
+      statusKind: "reply",
+    });
+    expect(markup.match(/Current Codex error/g)).toHaveLength(1);
+    expect(markup).toContain("429 &lt;b&gt;Try later&lt;/b&gt;");
+    expect(markup).toContain("View terminal");
+    expect(markup).not.toContain("Switch runtime");
+    const plain = renderModal([{ ...member, replyRequested: false, cleared: true }], {
+      currentErrors,
+      statusKind: "delivery",
+      messageMode: "send",
+    });
+    expect(plain).toContain("Sent to runtime");
+    expect(plain).toContain("Current Codex error");
+    expect(renderModal([member], { currentErrors })).not.toContain("429");
+  });
   it("centers a short phone list and keeps a scrollable limit for long lists", () => {
     const markup = renderModal([entry()]);
     expect(markup).toContain("self-center");

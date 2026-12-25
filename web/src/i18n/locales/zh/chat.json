@@ -703,6 +703,8 @@
   "documentHtmlTruncated": "HTML 超出 20 MiB 预览上限，仅显示前 1 MiB 源码。",
   "linkPreviewFailed": "这个链接无法在这里显示，请在新标签页打开。",
   "showObligationStatusCounts": "查看回复状态：已回复 {{replied}}/{{total}}",
+  "memberError": "成员报错",
+  "replyMemberError": "{{names}} 当前报错",
   "showObligationStatusCancelled": "查看回复状态：已回复 {{replied}}/{{total}}，已取消 {{cancelled}}",
   "replyCancelledCount": "已取消 {{cancelled}}",
   "noMoreMessages": "没有更多消息了",

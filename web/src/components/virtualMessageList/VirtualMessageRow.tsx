@@ -26,6 +26,7 @@ type VirtualMessageRowProps = {
   readOnly?: boolean;
   groupId: string;
   groupLabelById: Record<string, string>;
+  replyErrorIds?: readonly string[];
   webModelDeliveryStatus?: WebModelDeliveryStatus;
   highlightEventId?: string;
   onReply: (event: LedgerEvent) => void;

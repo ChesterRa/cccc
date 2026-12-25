@@ -120,6 +120,9 @@
   },
   "recipients": {
     "replyStatus": "Reply Status",
+    "currentError": "Current {{runtime}} error",
+    "viewTerminal": "View terminal",
+    "switchRuntime": "Switch runtime…",
     "deliveryStatus": "Delivery Status",
     "recipients": "Recipients",
     "toLabel": "to {{label}}",

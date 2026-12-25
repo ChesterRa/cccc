@@ -24,6 +24,7 @@ export function MessageFooter({
   readOnly,
   obligationSummary,
   visibleReadStatusEntries,
+  replyErrorIds,
   webModelDeliveryStatus,
   browserRecipientIds = [],
   readPreviewEntries,
@@ -36,6 +37,7 @@ export function MessageFooter({
   readOnly?: boolean;
   obligationSummary: { replied: number; cancelled: number; total: number } | null;
   visibleReadStatusEntries: readonly (readonly [string, boolean])[];
+  replyErrorIds?: readonly string[];
   webModelDeliveryStatus?: WebModelDeliveryStatus;
   /** The message's browser Web Model recipients in recipient order; from two on, each
    *  Web Model result names its member. */
@@ -185,6 +187,20 @@ export function MessageFooter({
         ? "closed"
         : "open"
     : null;
+  const currentError =
+    !statusStatic && (!obligationState || obligationState === "open") && replyErrorIds?.length
+      ? t("replyMemberError", {
+          names: replyErrorIds.map((id) => displayNameMap.get(id) || id).join(", "),
+        })
+      : undefined;
+  const errorMark = currentError ? (
+    <span
+      aria-hidden="true"
+      className="text-sm font-bold leading-none text-[var(--color-accent-warning)]"
+    >
+      !
+    </span>
+  ) : null;
   const obligationText = obligationSummary
     ? `${t("reply")} ${obligationSummary.replied}/${obligationSummary.total}${
         obligationSummary.cancelled
@@ -201,6 +217,7 @@ export function MessageFooter({
     deliveryShown ||
     unverified.length > 0 ||
     undelivered.length > 0 ||
+    currentError ||
     obligationSummary ||
     visibleReadStatusEntries.length > 0,
   );
@@ -326,20 +343,39 @@ export function MessageFooter({
               data-status-tone={OBLIGATION_TONE[obligationState!]}
               data-obligation-state={obligationState}
               onClick={onShowRecipients}
-              aria-label={t(
-                obligationSummary.cancelled
-                  ? "showObligationStatusCancelled"
-                  : "showObligationStatusCounts",
-                {
-                  replied: obligationSummary.replied,
-                  cancelled: obligationSummary.cancelled,
-                  total: obligationSummary.total,
-                },
-              )}
+              title={currentError}
+              aria-label={[
+                t(
+                  obligationSummary.cancelled
+                    ? "showObligationStatusCancelled"
+                    : "showObligationStatusCounts",
+                  {
+                    replied: obligationSummary.replied,
+                    cancelled: obligationSummary.cancelled,
+                    total: obligationSummary.total,
+                  },
+                ),
+                currentError,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             >
+              {errorMark}
               <span className="text-xs font-semibold tracking-tight">{obligationText}</span>
             </button>
           )
+        ) : currentError ? (
+          <button
+            type="button"
+            className={classNames("touch-target-sm", STATUS_LABEL_CLASS)}
+            data-status-tone="neutral"
+            onClick={onShowRecipients}
+            title={currentError}
+            aria-label={currentError}
+          >
+            {errorMark}
+            <span>{t("memberError")}</span>
+          </button>
         ) : visibleReadStatusEntries.length > 0 ? (
           statusStatic ? (
             <div className={STATUS_LABEL_CLASS} data-status-tone={allRead ? "ok" : "muted"}>

@@ -120,6 +120,9 @@
   },
   "recipients": {
     "replyStatus": "回复状态",
+    "currentError": "{{runtime}} 当前错误",
+    "viewTerminal": "看终端",
+    "switchRuntime": "切换运行方式…",
     "deliveryStatus": "投递状态",
     "recipients": "收件人",
     "toLabel": "发送给 {{label}}",

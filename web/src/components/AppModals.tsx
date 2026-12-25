@@ -15,7 +15,7 @@ import { GroupEditModal } from "./modals/GroupEditModal";
 import { InboxModal } from "./modals/InboxModal";
 import { PresentationPinModal } from "./presentation/PresentationPinModal";
 import { RelayMessageModal } from "./modals/RelayMessageModal";
-import { RecipientsModal } from "./modals/RecipientsModal";
+import { RecipientsModal, type RecipientError } from "./modals/RecipientsModal";
 import {
   openContextModalData,
   syncContextModalData,
@@ -30,10 +30,12 @@ import { installedRuntimeFor } from "../utils/installedRuntime";
 import { actorGenerationIdentity, sameActorConfiguration } from "../utils/actorIdentity";
 import { projectCrossGroupRecipients, projectMessageMode } from "../utils/crossGroupRecipients";
 import { CHET_NAME, CHET_PRINCIPAL } from "../utils/chetIdentity";
+import { currentErrorDetail, currentRecipientErrors } from "../utils/currentReplyErrors";
 import { hasPendingActorSwitch } from "../features/runtimeSwitch/runtimeSwitchState";
 import { keepLiveReceipts } from "../utils/mergeLedgerEvents";
 import {
   useGroupStore,
+  useObservabilityStore,
   useUIStore,
   useModalStore,
   useComposerStore,
@@ -48,6 +50,7 @@ import * as api from "../services/api";
 import { fetchLocalSessionRecovery } from "../services/api/localSessions";
 import {
   type Actor,
+  RUNTIME_INFO,
   LedgerEvent,
   LedgerEventStatusPayload,
   GroupSettings,
@@ -816,6 +819,78 @@ export function AppModals({
       canCancelReply: false,
     };
   }, [actorDisplayNames, actors, messageMetaEvent, userRecipientLabel]);
+
+  const settled = useGroupStore(
+    (s) => !s.selectedGroupActorsHydrating && !s.selectedGroupActorStatusProvisional,
+  );
+  const canSwitch = useUIStore((s) => s.isWebAdmin === true && !s.webReadOnly);
+  const showTerminals = useObservabilityStore((s) => s.peerRuntimeVisibility === "visible");
+  const currentErrors = useMemo(() => {
+    const eventId = messageMetaEvent?.id;
+    if (!eventId || readOnly || !settled) return;
+    const recipients = currentRecipientErrors(selectedGroupId, messageMetaEvent, actors);
+    if (!recipients.length) return;
+    const errors = new Map<string, RecipientError>();
+    for (const actor of recipients) {
+      const { id } = actor;
+      const runtime = actor.effective_runtime || actor.runtime || "";
+      const open = (edit: boolean) => {
+        const group = useGroupStore.getState();
+        const ui = useUIStore.getState();
+        const modal = useModalStore.getState();
+        if (
+          ui.webReadOnly ||
+          group.selectedGroupId !== selectedGroupId ||
+          group.selectedGroupActorsHydrating ||
+          group.selectedGroupActorStatusProvisional ||
+          modal.recipientsEventId !== eventId
+        )
+          return;
+        const bucket = group.chatByGroup[selectedGroupId];
+        const event = findChatMessageInLists(
+          [bucket?.events, bucket?.chatWindow?.events, bucket?.senderHistory?.events],
+          eventId,
+        );
+        const member =
+          event &&
+          currentRecipientErrors(selectedGroupId, event, group.actors).find((a) => a.id === id);
+        if (!member || actorGenerationIdentity(member) !== actorGenerationIdentity(actor)) return;
+        if (edit) {
+          if (
+            ui.isWebAdmin !== true ||
+            modal.editingActor ||
+            hasPendingActorSwitch(group.groupDoc, member, selectedGroupId)
+          )
+            return;
+          modal.setRecipientsModal(null);
+          modal.openActorEditor(member);
+        } else if (useObservabilityStore.getState().peerRuntimeVisibility === "visible") {
+          onOpenMember?.(selectedGroupId, id);
+        }
+      };
+      errors.set(id, {
+        runtime: RUNTIME_INFO[runtime]?.label || runtime,
+        detail: currentErrorDetail(actor),
+        onViewTerminal: showTerminals && onOpenMember ? () => open(false) : undefined,
+        onSwitch:
+          canSwitch && !editingActor && !hasPendingActorSwitch(groupDoc, actor, selectedGroupId)
+            ? () => open(true)
+            : undefined,
+      });
+    }
+    return errors;
+  }, [
+    actors,
+    canSwitch,
+    editingActor,
+    groupDoc,
+    messageMetaEvent,
+    onOpenMember,
+    readOnly,
+    selectedGroupId,
+    settled,
+    showTerminals,
+  ]);
 
   const recipientsStatusRefreshRef = useRef<{ seq: number; controller: AbortController | null }>({
     seq: 0,
@@ -1719,6 +1794,7 @@ export function AppModals({
         toLabel={messageMeta?.toLabel || ""}
         statusKind={messageMeta?.statusKind || "read"}
         entries={messageMeta?.entries || []}
+        currentErrors={currentErrors}
         messageMode={messageMeta?.messageMode || "send"}
         busyAction={messageActionBusy}
         remoteDelivery={

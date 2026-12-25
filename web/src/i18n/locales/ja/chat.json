@@ -703,6 +703,8 @@
   "documentHtmlTruncated": "HTML が 20 MiB のプレビュー上限を超えています。先頭 1 MiB のソースのみを表示します。",
   "linkPreviewFailed": "このリンクはここでは表示できません。新しいタブで開いてください。",
   "showObligationStatusCounts": "返信ステータスを表示：返信済み {{replied}}/{{total}}",
+  "memberError": "メンバーのエラー",
+  "replyMemberError": "{{names}} が現在エラーを報告しています",
   "showObligationStatusCancelled": "返信ステータスを表示：返信済み {{replied}}/{{total}}、取り消し済み {{cancelled}}",
   "replyCancelledCount": "取り消し済み {{cancelled}}",
   "noMoreMessages": "これ以上メッセージはありません",

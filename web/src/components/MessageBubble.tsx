@@ -98,6 +98,7 @@ export interface MessageBubbleProps {
   readOnly?: boolean;
   groupId: string;
   groupLabelById: Record<string, string>;
+  replyErrorIds?: readonly string[];
   webModelDeliveryStatus?: WebModelDeliveryStatus;
   isHighlighted?: boolean;
   collapseHeader?: boolean;
@@ -135,6 +136,7 @@ export const MessageBubble = memo(
     readOnly,
     groupId,
     groupLabelById,
+    replyErrorIds,
     webModelDeliveryStatus,
     isHighlighted,
     collapseHeader,
@@ -831,6 +833,7 @@ export const MessageBubble = memo(
         obligationSummary={obligationSummary}
         visibleReadStatusEntries={visibleReadStatusEntries}
         browserRecipientIds={browserGroupRecipientIds(ev, actors)}
+        replyErrorIds={replyErrorIds}
         webModelDeliveryStatus={webModelDeliveryStatus}
         readPreviewEntries={readPreviewEntries}
         readPreviewOverflow={readPreviewOverflow}
@@ -973,6 +976,7 @@ export const MessageBubble = memo(
       prevProps.readOnly === nextProps.readOnly &&
       prevProps.groupId === nextProps.groupId &&
       prevProps.groupLabelById === nextProps.groupLabelById &&
+      prevProps.replyErrorIds === nextProps.replyErrorIds &&
       prevProps.webModelDeliveryStatus === nextProps.webModelDeliveryStatus &&
       prevProps.isHighlighted === nextProps.isHighlighted &&
       prevProps.collapseHeader === nextProps.collapseHeader &&

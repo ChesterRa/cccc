@@ -551,6 +551,8 @@ it("offers Web Model connection setup only after the switched member is refreshe
   );
   await act(async () => button("runtimeSwitch.switch").click());
   expect(document.body.textContent).toContain("runtimeSwitch.oldNative");
+  expect(document.body.textContent).toContain("runtimeSwitch.checkProgress");
+  expect(document.body.textContent).toContain("runtimeSwitch.noResend");
   await act(async () => button("runtimeSwitch.confirm").click());
   expect(mocks.switchActorRuntime).toHaveBeenCalledWith(
     "g",

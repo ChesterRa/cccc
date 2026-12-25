@@ -164,6 +164,75 @@ describe("AppModals RecipientsModal status refresh", () => {
     useUIStore.getState().dismissNotice();
   });
 
+  async function openFailedReply(admin: boolean) {
+    const event = sendEvent();
+    event.group_id = "g_a";
+    event.data = { text: "Check", to: ["worker"], message_mode: "request_reply" };
+    event._obligation_status = {
+      worker: {
+        reply_requested: true,
+        replied: false,
+        cancelled: false,
+        delivery_state: "accepted",
+      },
+    };
+    const actor = workerActor({
+      created_at: "2026-11-21T00:00:00Z",
+      generation: "v1",
+      running: true,
+      enabled: true,
+      effective_working_state: "error",
+      effective_working_reason: "Too many requests",
+    });
+    await act(async () => {
+      useUIStore.setState({ isWebAdmin: admin, webReadOnly: false });
+      useGroupStore.setState({ actors: [actor], selectedGroupActorsHydrating: false });
+      useGroupStore.getState().setEvents([event], "g_a");
+      useModalStore.getState().setRecipientsModal(event.id!);
+    });
+    return actor;
+  }
+
+  it("withdraws the error on recovery and rejects clicks left over from a prior member", async () => {
+    const actor = await openFailedReply(true);
+    const open = latestRecipientsProps().currentErrors?.get("worker");
+    expect(open?.detail).toBe("Too many requests");
+    expect(open?.onSwitch).toBeDefined();
+    await act(async () =>
+      useGroupStore
+        .getState()
+        .updateActorActivity(
+          [{ id: "worker", running: true, effective_working_state: "idle" }],
+          "g_a",
+        ),
+    );
+    expect(latestRecipientsProps().currentErrors).toBeUndefined();
+    await act(async () => {
+      useGroupStore.setState({ actors: [{ ...actor, generation: "v2" }] });
+    });
+    await act(async () => {
+      open?.onSwitch?.();
+      open?.onViewTerminal?.();
+    });
+    expect(useModalStore.getState().editingActor).toBeNull();
+    expect(mocks.openMember).not.toHaveBeenCalled();
+  });
+
+  it("only offers an administrator the existing editor, never a resend", async () => {
+    const actor = await openFailedReply(false);
+    const detail = latestRecipientsProps().currentErrors?.get("worker");
+    expect(detail?.onSwitch).toBeUndefined();
+    detail?.onViewTerminal?.();
+    expect(mocks.openMember).toHaveBeenCalledWith("g_a", "worker");
+    await act(async () => {
+      useUIStore.setState({ isWebAdmin: true });
+    });
+    await act(async () => latestRecipientsProps().currentErrors?.get("worker")?.onSwitch?.());
+    expect(useModalStore.getState().recipientsEventId).toBeNull();
+    expect(useModalStore.getState().editingActor).toEqual(actor);
+    expect(mocks.deliverMessage).not.toHaveBeenCalled();
+  });
+
   const device = workerActor({
     enabled: true,
     generation: "worker-generation",

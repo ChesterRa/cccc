@@ -718,6 +718,9 @@ export function RuntimeSwitchConfirm({
               ? t("runtimeSwitch.secretKeys", { keys: secretKeys.join(", ") })
               : "",
           ])}
+          <p className="mt-1.5">
+            <strong>{t("runtimeSwitch.checkProgress")}</strong> {t("runtimeSwitch.noResend")}
+          </p>
         </SettingsNotice>
         {actor.enabled === false && (leavingNative || targetKind === "native") ? (
           <p className="text-xs text-[var(--color-text-secondary)]">

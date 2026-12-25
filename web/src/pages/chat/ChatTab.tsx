@@ -24,6 +24,7 @@ import {
   VoiceDocumentMessageRef,
   isBrowserWebModelRuntime,
 } from "../../types";
+import { currentReplyErrors } from "../../utils/currentReplyErrors";
 import { VirtualMessageList } from "../../components/VirtualMessageList";
 import type { MessageSearchProps } from "../../components/MessageSearch";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
@@ -591,6 +592,13 @@ export function ChatTab({
     selectedGroupId
       ? state.presentationAttention[selectedGroupId] || EMPTY_PRESENTATION_ATTENTION
       : EMPTY_PRESENTATION_ATTENTION,
+  );
+  const replyErrorsByEventId = useMemo(
+    () =>
+      selectedGroupActorsSettled && !readOnly
+        ? currentReplyErrors(selectedGroupId, liveWorkBucket?.events, actors)
+        : undefined,
+    [actors, liveWorkBucket?.events, readOnly, selectedGroupActorsSettled, selectedGroupId],
   );
   const webModelDeliveryStatuses = useMemo(
     () =>
@@ -1937,6 +1945,7 @@ export function ChatTab({
                               groupId={selectedGroupId}
                               groupLabelById={messageGroupLabelById}
                               webModelDeliveryStatusByEventId={webModelDeliveryStatuses.rows}
+                              replyErrorsByEventId={replyErrorsByEventId}
                               viewKey={chatViewKey}
                               topInsetPx={overlayMobileChrome ? MOBILE_READING_CHROME_HEIGHT_PX : 0}
                               bottomInsetPx={memberDockHeight}

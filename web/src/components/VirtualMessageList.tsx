@@ -87,6 +87,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   readOnly,
   groupId,
   groupLabelById,
+  replyErrorsByEventId,
   webModelDeliveryStatusByEventId,
   viewKey,
   followOnViewChangeKey,
@@ -1734,6 +1735,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
               readOnly={readOnly}
               groupId={groupId}
               groupLabelById={groupLabelById}
+              replyErrorsByEventId={replyErrorsByEventId}
               webModelDeliveryStatusByEventId={webModelDeliveryStatusByEventId}
               effectiveHighlightEventId={effectiveHighlightEventId}
               onReply={onReply}
