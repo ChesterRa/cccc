@@ -178,6 +178,13 @@ jobs:
           $env:PATH = (Join-Path $env:RUNNER_TEMP "managed-cli/node_modules/.bin") + ";" + $env:PATH
           python -IBu scripts/tests/own_session_mail.py codex --binary target/release/cccc.exe
 
+      - name: Check native Codex delivery as a standard Windows user (diagnostic)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 7
+        shell: pwsh
+        run: ./scripts/tests/own_session_standard_user.ps1
+
       # A release build of these tests did not finish within 15 minutes.
       - name: Test browser delivery and connector replies across Windows restarts
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
