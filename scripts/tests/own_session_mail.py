@@ -242,64 +242,14 @@ def admin_warning(shell, typed):
         shell.keys("\x1b")
 
 
-def report_windows_codex(home, source_id, env):
-    # The foreground hook can inherit a different PATH from a shared server.
-    # Record only file names in this disposable home. This is not a delivery check.
-    program = image = "unavailable"
-    proxy = None
-    try:
-        path = home / "state/local_sessions" / (source_id.replace(":", "%3A") + ".json")
-        record = json.loads(path.read_text(encoding="utf8"))
-        if record["source_id"] != source_id:
-            raise ValueError("Source changed")
-        program = PureWindowsPath(record.get("codex_program") or "").name or program
-        if program.lower() in {"codex.exe", "codex.cmd", "codex.bat"} and Path(record["codex_program"]).is_absolute():
-            proxy = record["codex_program"]
-        host = record["host"]
-        command = (f"$p = Get-Process -Id {int(host['pid'])} -ErrorAction Stop; "
-                   f"if ($p.StartTime.ToFileTimeUtc() -eq {int(host['started'])}) "
-                   "{ [IO.Path]::GetFileName($p.Path) }")
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                                env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=True)
-        image = PureWindowsPath(result.stdout.strip()).name or image
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
-        pass
-    print(f"Codex registration: program={program}, host={image}. Foreground and shared PATH may differ.", flush=True)
-
-    return proxy
-
-
-def windows_elapsed_ms(command, env):
-    # Keep the checkout as cwd so a slow launcher cannot pin the temporary directory.
-    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    start = time.monotonic()
-    try:
-        with subprocess.Popen(command, cwd=Path(__file__).resolve().parents[2], env=env, **quiet) as child:
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                # The resolved program can be an npm .cmd with Node and Codex descendants.
-                try:
-                    subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(child.pid)], timeout=5, **quiet)
-                finally:
-                    if child.poll() is None:
-                        child.kill()
-                return "timeout"
-            return str(round(1000 * (time.monotonic() - start)))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return "unavailable"
-
-
-def time_windows_codex(binary, proxy, env):
-    # Independent startup samples, not a trace of the hook. With stdin closed
-    # the proxy never receives a thread lookup or a message.
-    for name, command in (
-        ("PowerShell", ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "exit"]),
-        ("CCCC", [binary, "--version"]),
-        ("registered proxy", [proxy, "app-server", "proxy"] if proxy else None),
-    ):
-        samples = [windows_elapsed_ms(command, env) for _ in range(2)] if command else []
-        print(f"Windows {name} elapsed ms: {', '.join(samples) or 'unavailable'}", flush=True)
+def check_windows_program(home, source_id):
+    # npm's codex.cmd cannot carry a delivery. Check it here because an administrator run skips delivery.
+    path = home / "state/local_sessions" / (source_id.replace(":", "%3A") + ".json")
+    record = json.loads(path.read_text(encoding="utf8"))
+    program = PureWindowsPath(record["codex_program"] or "")
+    if record["source_id"] != source_id or not program.is_absolute() or program.name.lower() != "codex.exe":
+        raise AssertionError(f"Unusable Codex registration, program: {program.name or 'none'}")
+    print("Verified that codex.exe is registered for delivery", flush=True)
 
 
 def exercise(root, model, binary, chat):
@@ -326,13 +276,10 @@ def exercise(root, model, binary, chat):
         config.write_text("check_for_update_on_startup = false\n" + config.read_text(encoding="utf8")
                           + "\n[features]\ndaemon_auto_start = true\n", encoding="utf8")
 
-    def run(exe, *args, stage=None):
+    def run(exe, *args):
         # The CLI may print provider configuration. Do not echo it on failure.
         result = subprocess.run([exe, *args], cwd=project, env=env, stdin=subprocess.DEVNULL,
-                                capture_output=True, timeout=90)
-        if stage and WINDOWS and runtime == "codex":
-            print(f"Windows startup {stage} exit: {result.returncode}", flush=True)
-        result.check_returncode()
+                                capture_output=True, timeout=90, check=True)
         if args == ("--version",):
             print(result.stdout.decode("utf8").strip(), flush=True)
 
@@ -350,10 +297,9 @@ def exercise(root, model, binary, chat):
             raise AssertionError("Source still connected after disable")
 
     shell = None
-    proxy = None
-    run(binary, "--version", stage="CCCC")
-    run(program, "--version", stage="Codex")
-    run(binary, "daemon", "start", stage="daemon")
+    run(binary, "--version")
+    run(program, "--version")
+    run(binary, "daemon", "start")
     try:
         run(binary, "sessions", "enable", "--runtime", runtime)
         if runtime == "codex":
@@ -377,7 +323,7 @@ def exercise(root, model, binary, chat):
         source = wait("native registration", lambda: next(iter(sources()), None))
         sid = source["source_id"]
         if WINDOWS and runtime == "codex":
-            proxy = report_windows_codex(home, sid, env)
+            check_windows_program(home, sid)
         if runtime == "codex" and not source["connected"]:
             state = cli.rpc(home, "local_session_recheck", by="user", source_id=sid)["diagnostic"]["state"]
             print("Codex receive check:", state, flush=True)
@@ -411,8 +357,6 @@ def exercise(root, model, binary, chat):
             cli.diagnostics("terminal", "\n".join(filter(None, words)))
         raise
     finally:
-        if WINDOWS and runtime == "codex":
-            time_windows_codex(binary, proxy, env)
         if shell:
             try:
                 shell.keys("\x03")

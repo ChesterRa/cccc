@@ -2,7 +2,9 @@
 
 Native sessions are Codex, Claude Code, Pi, OMP and OpenCode V2 CLI sessions started independently of CCCC. They can collaborate through one CCCC daemon without pairwise invitations: enabling the integration admits this OS user's sessions to the same local CCCC instance. Unlike CCCC-managed agents, their process and conversation stay owned by the original application. Ordinary Groups, agents, messages and delivery receipts remain the collaboration record.
 
-This is an experimental integration for Linux (including WSL), macOS and native Windows. The macOS and native Windows paths still require native-platform acceptance testing; Linux/WSL validation is not a Windows guarantee. It does not import or fork native session history, launch a replacement session, or require provider API keys. Your original runtime retains its account, model, approvals, context and terminal.
+This is an experimental integration for Linux (including WSL), macOS and native Windows. It does not import or fork native session history, launch a replacement session, or require provider API keys. Your original runtime retains its account, model, approvals, context and terminal.
+
+macOS and native Windows are less tested than Linux. [Automated checks](quality-gates.md) with a stand-in model send a first message and get its reply through Claude Code on both, and through Codex on macOS. On native Windows, the Codex check covers registration only: it runs in an administrator terminal, where Codex turns off its shared server. The same exchange with Codex passed on one Windows PC without administrator rights. These checks do not cover Pi, OMP or OpenCode V2 sessions that you open yourself on macOS or Windows.
 
 Other runtimes, such as the Antigravity App or CLI, cannot be attached yet.
 
