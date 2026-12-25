@@ -6,6 +6,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.90]
+
+### Added
+
+- In Messages, the latest message you sent to an agent can show **! Member error**
+  while the agent reports an error and has yet to post again. For a reply request,
+  the mark appears beside the reply count while you wait for that reply. Open the
+  mark to see any available error details.
+
+### Changed
+
+- Before you switch an agent’s runtime, CCCC reminds you to check how far the work
+  got. It won’t automatically resend messages the previous runtime received or may
+  have received.
+- The startup notice for terminals such as OMP now asks you to finish setup,
+  including choosing a model, before using **Done, send now**.
+
+### Fixed
+
+- On Windows, a Codex session that you opened yourself from an npm installation
+  could show as connected while every message to it was rejected before it
+  reached Codex. CCCC now uses the running `codex.exe` when it can verify that
+  this program owns the session. Send one prompt in each open Codex session
+  after updating.
+- CCCC now registers a Codex session you opened yourself before it checks whether
+  the session can receive messages, so a slow check no longer keeps a registered
+  session out of the list. It also ignores subagent prompts that carry the parent
+  session's ID.
+- On Windows, a Codex session that you opened yourself could be missing from CCCC
+  because PowerShell took too long to pass its events on. CCCC now reads them
+  directly. If you already enabled the Codex integration, run
+  `cccc sessions enable --runtime codex` once with the new version, then trust
+  the changed hook in Codex with `/hooks`. Updating CCCC alone leaves the
+  existing hook command in place.
+- Standalone installations can run `cccc update` before the first start. If you
+  are upgrading from 0.4.88 or 0.4.89 and see a missing `cccc-web.lock` error,
+  run `cccc daemon start`, then `cccc daemon stop`, then `cccc update`.
+- The Feishu bridge retries temporary failures such as HTTP 503 when it asks
+  Feishu for a connection address again.
+
 ## [0.4.89]
 
 ### Added

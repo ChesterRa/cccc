@@ -169,7 +169,7 @@ MCP connector.
 
 Cline currently opens a fresh native terminal on each start. CCCC does not persist or reuse Cline's `--id` session identifier.
 
-In terminal mode, Amp, Auggie, Cline, Copilot, Devin, Droid, Grok Build, Kimi Code, Kiro, OMP, Qoder CLI and Mistral Vibe can open with a trust, privacy, login or welcome screen. Handle these prompts in the terminal. CCCC waits for a verified chat input box before typing queued messages. For Qoder or any unrecognized ready screen, choose **Done, send now** above the terminal once the chat input box is open. If the terminal closes before CCCC can deliver, messages wait until you start the agent again.
+In terminal mode, Amp, Auggie, Cline, Copilot, Devin, Droid, Grok Build, Kimi Code, Kiro, OMP, Qoder CLI and Mistral Vibe can open with a trust, privacy, login or welcome screen. Finish any startup steps in the terminal, such as signing in or choosing a model, and close any prompts or pickers. CCCC waits for a verified chat input box before typing queued messages. Some programs show an input box before they are ready. If messages are still waiting, choose **Done, send now** above the terminal only when the input box is empty and you can chat there. Qoder always needs this step. If the terminal closes before CCCC can deliver, messages wait until you start the agent again.
 
 #### Native session validation
 
