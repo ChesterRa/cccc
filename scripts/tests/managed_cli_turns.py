@@ -69,7 +69,7 @@ def result_ids(entries, runtime):
     return [part.get("tool_use_id") for part in parts if part.get("type") == "tool_result"]
 
 
-def claude_events(model, call_id, args):
+def claude_events(model, call_id, args, *, tool=TOOL):
     message = dict(
         id="msg_" + call_id,
         type="message",
@@ -82,7 +82,7 @@ def claude_events(model, call_id, args):
     )
     yield dict(type="message_start", message=message)
     if args:
-        block = dict(type="tool_use", name="mcp__cccc__" + TOOL, id=call_id, input={})
+        block = dict(type="tool_use", name="mcp__cccc__" + tool, id=call_id, input={})
         delta = dict(type="input_json_delta", partial_json=json.dumps(args))
     else:
         block = dict(type="text", text="")
@@ -98,7 +98,7 @@ def claude_events(model, call_id, args):
     yield dict(type="message_stop")
 
 
-def codex_events(model, call_id, args):
+def codex_events(model, call_id, args, *, tool=TOOL):
     response = dict(
         id="resp_" + call_id,
         object="response",
@@ -112,7 +112,7 @@ def codex_events(model, call_id, args):
         item = dict(
             type="function_call",
             id="fc_" + call_id,
-            name=TOOL,
+            name=tool,
             namespace="mcp__cccc",
             call_id=call_id,
             arguments="",
