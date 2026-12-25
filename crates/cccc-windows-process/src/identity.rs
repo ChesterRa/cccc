@@ -115,6 +115,12 @@ pub fn image_path(pid: u32) -> io::Result<std::path::PathBuf> {
 /// The caller must also compare child/parent creation identities: ToolHelp's
 /// recorded parent PID alone does not prevent reuse after that parent exits.
 pub fn parent_pid(pid: u32) -> io::Result<u32> {
+    parent_pids::<1>(pid).map(|[parent]| parent)
+}
+
+/// Follow a fixed number of links in one ToolHelp snapshot, nearest first.
+/// Callers must still verify process identities and recheck the links.
+pub fn parent_pids<const N: usize>(mut pid: u32) -> io::Result<[u32; N]> {
     // SAFETY: scalar snapshot flags; no caller memory is referenced.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -122,6 +128,15 @@ pub fn parent_pid(pid: u32) -> io::Result<u32> {
     }
     // SAFETY: checked successful owned snapshot, transferred exactly once.
     let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+    let mut parents = [0; N];
+    for parent in &mut parents {
+        pid = lookup_parent(&snapshot, pid)?;
+        *parent = pid;
+    }
+    Ok(parents)
+}
+
+fn lookup_parent(snapshot: &OwnedHandle, pid: u32) -> io::Result<u32> {
     let mut entry = PROCESSENTRY32W {
         dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()

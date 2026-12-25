@@ -9,6 +9,7 @@ report that native delivery was not tested in both the warning and job summary.
 """
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -283,7 +284,72 @@ def time_windows_codex(binary, proxy, env):
         print(f"Windows {name} elapsed ms: {', '.join(samples) or 'unavailable'}", flush=True)
 
 
-def exercise(root, model, binary, chat):
+def mark_windows_hooks(codex_home, marks):
+    """Tracing only: the same hook also leaves the time it reached each stage in a private folder."""
+    path = codex_home / "hooks.json"
+    config = json.loads(path.read_text(encoding="utf8"))
+    originals = {}
+
+    def stamp(name, value="''"):
+        target = str(marks / name).replace("'", "''")
+        return f"[IO.File]::WriteAllText('{target}', [string]({value}))"
+
+    for event in ("SessionStart", "UserPromptSubmit"):
+        hook = config["hooks"][event][0]["hooks"][0]
+        originals[event] = hook["commandWindows"]
+        launcher, encoded = hook["commandWindows"].rsplit(" ", 1)
+        script = base64.b64decode(encoded).decode("utf-16-le")
+        call, leave = "[Console]::In.ReadToEnd() | & ", "exit $LASTEXITCODE"
+        if script.count(call) != 1 or script.count(leave) != 1:
+            raise ValueError("Unexpected hook")
+        script = script.replace(call, "$body = [Console]::In.ReadToEnd()\n" + stamp(event + ".read", "$utf8.GetByteCount($body)") + "\n$body | & ")
+        script = script.replace(leave, "$code = $LASTEXITCODE\n" + stamp(event + ".left", "$code") + "\nexit $code")
+        script = stamp(event + ".inner") + "\n" + script
+        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        hook["commandWindows"] = f"{stamp(event + '.outer')}\n{launcher} {encoded}"
+    path.write_text(json.dumps(config), encoding="utf8")
+    return originals
+
+
+def report_windows_marks(marks, opened):
+    print("Windows hook marks: a missing outer mark means nothing if Codex runs hooks with cmd.exe.", flush=True)
+    for event in ("SessionStart", "UserPromptSubmit"):
+        stages = []
+        for name in ("outer", "inner", "read", "left"):
+            path = marks / f"{event}.{name}"
+            stages.append(f"{name}={round((path.stat().st_mtime - opened) * 1000)}" if path.is_file() else f"{name}=none")
+        size, code = ((marks / f"{event}.{name}").read_text(encoding="utf8") if (marks / f"{event}.{name}").is_file()
+                      else "none" for name in ("read", "left"))
+        print(f"Windows hook {event} ms after opening Codex: {', '.join(stages)}, bytes={size}, exit={code}", flush=True)
+
+
+def replay_windows_hook(home, project, command, env):
+    # The registered command in the shells Codex can choose, without Codex and with a longer limit.
+    for shell in ("pwsh.exe", "powershell.exe"):
+        for number in (1, 2):
+            session = f"replay-{shell.split('.')[0]}-{number}"
+            event = dict(session_id=session, cwd=str(project), hook_event_name="UserPromptSubmit", prompt="replay")
+            start = time.monotonic()
+            with subprocess.Popen([shell, "-NoProfile", "-Command", command], cwd=project, env=env, stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  creationflags=subprocess.CREATE_NO_WINDOW) as child:
+                try:
+                    child.communicate(json.dumps(event).encode(), timeout=20)
+                    result = f"exit={child.returncode}"
+                except subprocess.TimeoutExpired:
+                    result = "exit=timeout"
+                    try:
+                        subprocess.run(["taskkill.exe", "/T", "/F", "/PID", str(child.pid)], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+            elapsed = round(1000 * (time.monotonic() - start))
+            listed = (home / "state/local_sessions" / f"codex%3A{session}.json").is_file()
+            print(f"Windows hook replay {shell} {number}: ms={elapsed}, {result}, registered={listed}", flush=True)
+
+
+def exercise(root, model, binary, chat, trace=False):
     runtime = chat.runtime
     project = root / "project"
     project.mkdir()
@@ -307,10 +373,13 @@ def exercise(root, model, binary, chat):
         config.write_text("check_for_update_on_startup = false\n" + config.read_text(encoding="utf8")
                           + "\n[features]\ndaemon_auto_start = true\n", encoding="utf8")
 
-    def run(exe, *args):
+    def run(exe, *args, stage=None):
         # The CLI may print provider configuration. Do not echo it on failure.
         result = subprocess.run([exe, *args], cwd=project, env=env, stdin=subprocess.DEVNULL,
-                                capture_output=True, timeout=90, check=True)
+                                capture_output=True, timeout=90)
+        if stage and WINDOWS and runtime == "codex":
+            print(f"Windows startup {stage} exit: {result.returncode}", flush=True)
+        result.check_returncode()
         if args == ("--version",):
             print(result.stdout.decode("utf8").strip(), flush=True)
 
@@ -329,16 +398,22 @@ def exercise(root, model, binary, chat):
 
     shell = None
     proxy = None
-    run(binary, "--version")
-    run(program, "--version")
-    run(binary, "daemon", "start")
+    opened = None
+    run(binary, "--version", stage="CCCC")
+    run(program, "--version", stage="Codex")
+    run(binary, "daemon", "start", stage="daemon")
     try:
         run(binary, "sessions", "enable", "--runtime", runtime)
         if runtime == "codex":
             with config.open("a", encoding="utf8") as stream:
                 stream.write(f'\n[mcp_servers.cccc.tools.{cli.TOOL}]\napproval_mode = "approve"\n')
+        if trace:
+            marks = root / "marks"
+            marks.mkdir()
+            hooks = mark_windows_hooks(Path(env["CODEX_HOME"]), marks)
         shell = Shell(home, project)
         time.sleep(1)
+        opened = time.time()
         if WINDOWS:
             # Use the resolved .cmd, not npm's PowerShell script.
             shell.line("& '" + program.replace("'", "''") + "'")
@@ -352,6 +427,12 @@ def exercise(root, model, binary, chat):
             shell.line("2")
         time.sleep(3)
         chat.start(shell)
+        if trace:
+            time.sleep(8)
+            print("Native sources:", len(sources()), flush=True)
+            words = (cli.plain_words(line) for line in shell.screen().splitlines())
+            cli.diagnostics("terminal", "\n".join(filter(None, words)))
+            return
         source = wait("native registration", lambda: next(iter(sources()), None))
         sid = source["source_id"]
         if WINDOWS and runtime == "codex":
@@ -390,6 +471,13 @@ def exercise(root, model, binary, chat):
             cli.diagnostics("terminal", "\n".join(filter(None, words)))
         raise
     finally:
+        if trace and opened:
+            # After the real sources are listed: a replay registers sessions of its own.
+            try:
+                report_windows_marks(marks, opened)
+                replay_windows_hook(home, project, hooks["UserPromptSubmit"], env)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print("Windows hook trace unavailable:", type(error).__name__, flush=True)
         if WINDOWS and runtime == "codex":
             time_windows_codex(binary, proxy, env)
         if shell:
@@ -412,7 +500,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runtime", choices=("claude", "codex"))
     parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--trace-hooks", action="store_true",
+                        help="Windows Codex only: report how far each hook gets instead of checking delivery")
     args = parser.parse_args()
+    if args.trace_hooks and not (WINDOWS and args.runtime == "codex"):
+        parser.error("--trace-hooks is for Codex on Windows")
     if sys.platform == "linux":
         if os.geteuid() == 0 or [name for _, name in socket.if_nameindex()] != ["lo"]:
             parser.error("run unprivileged in a private network namespace with loopback only")
@@ -424,7 +516,7 @@ def main():
         model.chat = Conversation(args.runtime)
         threading.Thread(target=model.serve_forever, daemon=True).start()
         try:
-            exercise(Path(tmp).resolve(), model, args.binary.resolve(strict=True), model.chat)
+            exercise(Path(tmp).resolve(), model, args.binary.resolve(strict=True), model.chat, args.trace_hooks)
         finally:
             model.shutdown()
 

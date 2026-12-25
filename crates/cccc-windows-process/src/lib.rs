@@ -6,7 +6,8 @@
 mod identity;
 #[cfg(windows)]
 pub use identity::{
-    OPEN_REPARSE_POINT, creation_time, file_identity, image_path, parent_pid, running_image,
+    OPEN_REPARSE_POINT, creation_time, file_identity, image_path, parent_pid, parent_pids,
+    running_image,
 };
 
 #[cfg(windows)]

@@ -98,6 +98,7 @@ try {
     $lines | Where-Object {
         $_ -match '^(Windows admin: (True|False)|TokenIsElevated: -?[0-9]+)$' -or
         $_ -match '^(Codex (registration|shared thread|receive check)|Native sources|Native receive diagnostic): [a-zA-Z0-9._=, :\[\]-]+$' -or
+        $_ -match '^Windows startup (CCCC|Codex|daemon) exit: -?[0-9]+$' -or
         $_ -match '^Windows (PowerShell|CCCC|registered proxy) elapsed ms: [a-zA-Z0-9, ]+$' -or
         $_ -match "^terminal: [a-zA-Z' *]{1,300}$" -or
         $_ -match '^Model progress: tools ready, read requested, reply requested, result returned:( (True|False)){4}$' -or

@@ -191,13 +191,40 @@ fn native_host(
 
 #[cfg(windows)]
 fn codex_windows_host(shell_pid: u32) -> Result<NativeHost> {
-    let bridge = NativeHost::parent(std::process::id())?;
-    anyhow::ensure!(
-        bridge.pid == shell_pid,
-        "Native hook wrapper identity changed"
-    );
+    checked_codex_windows_host(
+        shell_pid,
+        cccc_windows_process::parent_pids::<3>,
+        NativeHost::capture,
+        cccc_windows_process::image_path,
+    )
+}
+
+// Check all three parent links twice without taking two snapshots per link.
+#[cfg(any(windows, test))]
+fn checked_codex_windows_host(
+    shell_pid: u32,
+    parents: impl Fn(u32) -> std::io::Result<[u32; 3]>,
+    capture: impl Fn(u32) -> std::io::Result<NativeHost>,
+    image: impl Fn(u32) -> std::io::Result<PathBuf>,
+) -> Result<NativeHost> {
+    let child = capture(std::process::id())?;
+    let links = parents(child.pid)?;
+    let [bridge, shell, host] = links;
+    anyhow::ensure!(bridge == shell_pid, "Native hook wrapper identity changed");
+    let bridge = capture(bridge)?;
+    let shell = capture(shell)?;
+    let host = capture(host)?;
+    for (child, parent) in [(&child, &bridge), (&bridge, &shell), (&shell, &host)] {
+        anyhow::ensure!(
+            parent.pid > 1
+                && parent.pid != child.pid
+                && parent.boot == child.boot
+                && parent.started.parse::<u128>()? <= child.started.parse::<u128>()?,
+            "Native parent identity changed"
+        );
+    }
     let image_name = |pid| -> Result<String> {
-        Ok(cccc_windows_process::image_path(pid)?
+        Ok(image(pid)?
             .file_name()
             .context("Native shell executable unavailable")?
             .to_string_lossy()
@@ -207,7 +234,6 @@ fn codex_windows_host(shell_pid: u32) -> Result<NativeHost> {
         image_name(bridge.pid)? == "powershell.exe",
         "Unexpected native hook bridge"
     );
-    let shell = NativeHost::parent(bridge.pid)?;
     anyhow::ensure!(
         matches!(
             image_name(shell.pid)?.as_str(),
@@ -215,12 +241,53 @@ fn codex_windows_host(shell_pid: u32) -> Result<NativeHost> {
         ),
         "Native Codex hook shell could not be verified; no host was registered"
     );
-    Ok(NativeHost::parent(shell.pid)?)
+    anyhow::ensure!(
+        parents(child.pid)? == links,
+        "Native parent identity changed"
+    );
+    for process in [&child, &bridge, &shell, &host] {
+        anyhow::ensure!(
+            capture(process.pid)? == *process,
+            "Native parent identity changed"
+        );
+    }
+    Ok(host)
 }
 
 #[cfg(not(windows))]
 fn codex_windows_host(_shell_pid: u32) -> Result<NativeHost> {
     bail!("The native Windows hook bridge is unavailable on this platform")
+}
+
+// An npm shim can start the proxy but cannot carry a multiline queue command.
+// Use the running Codex installation, which may differ from the first one on PATH.
+#[cfg(any(windows, test))]
+fn windows_codex_program(
+    program: Option<PathBuf>,
+    hook_host: Option<&NativeHost>,
+    image_path: impl FnOnce(u32) -> std::io::Result<PathBuf>,
+) -> Result<Option<PathBuf>> {
+    let Some(host) = hook_host else {
+        return Ok(program);
+    };
+    if !program
+        .as_deref()
+        .and_then(|p| p.file_name())
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("codex.cmd") || name.eq_ignore_ascii_case("codex.bat")
+        })
+    {
+        return Ok(program);
+    }
+    let image = image_path(host.pid).ok().filter(|path| {
+        path.is_absolute()
+            && path
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("codex.exe"))
+            && path.is_file()
+    });
+    anyhow::ensure!(host.alive(), "Native parent identity changed");
+    Ok(image.or(program))
 }
 
 async fn hook(
@@ -313,6 +380,12 @@ async fn hook(
             "codex",
             std::env::var("PATH").ok().as_deref(),
         );
+        #[cfg(windows)]
+        let program = windows_codex_program(
+            program,
+            host_shell_pid.map(|_| &host),
+            cccc_windows_process::image_path,
+        )?;
         (Some(directory), program)
     } else {
         (None, None)
@@ -523,8 +596,115 @@ async fn stop_signal() {
 
 #[cfg(test)]
 mod tests {
-    use super::default_session_title;
+    use super::{NativeHost, default_session_title, windows_codex_program};
     use std::path::Path;
+
+    #[test]
+    fn windows_hook_requires_two_matching_chains_and_the_same_live_processes() {
+        use std::cell::Cell;
+        let host = std::process::id() + 1;
+        let shell = host + 1;
+        let bridge = shell + 1;
+        for change in ["none", "link", "pid", "newer", "wrapper", "bridge", "shell"] {
+            let scans = Cell::new(0);
+            let found = super::checked_codex_windows_host(
+                if change == "wrapper" {
+                    bridge + 1
+                } else {
+                    bridge
+                },
+                |_| {
+                    scans.set(scans.get() + 1);
+                    Ok(if scans.get() == 2 && change == "link" {
+                        [bridge, shell, host + 3]
+                    } else {
+                        [bridge, shell, host]
+                    })
+                },
+                |pid| {
+                    let reused = change == "pid" && scans.get() == 2 && pid == shell;
+                    let newer = change == "newer" && pid == host;
+                    Ok(NativeHost {
+                        pid,
+                        boot: "test".into(),
+                        started: (if reused || newer { "11" } else { "10" }).into(),
+                    })
+                },
+                |pid| {
+                    Ok(match pid {
+                        p if p == bridge && change != "bridge" => "powershell.exe",
+                        p if p == shell && change != "shell" => "pwsh.exe",
+                        _ => "other.exe",
+                    }
+                    .into())
+                },
+            );
+            if change == "none" {
+                assert_eq!(found.expect("same host").pid, host);
+                assert_eq!(scans.get(), 2);
+            } else {
+                assert!(found.is_err(), "{change}");
+            }
+        }
+    }
+
+    #[test]
+    fn windows_codex_shim_uses_the_live_host_even_when_path_names_another_installation() {
+        let temp = tempfile::tempdir().expect("fixture");
+        let host = NativeHost::capture(std::process::id()).expect("host");
+        let running = temp.path().join("另一份 Codex").join("CoDeX.ExE");
+        std::fs::create_dir(temp.path().join("另一份 Codex")).expect("installation");
+        std::fs::write(&running, b"running").expect("host image");
+        let other = temp.path().join("codex.exe");
+        std::fs::write(&other, b"other").expect("other installation");
+        for name in ["codex.CMD", "Codex.bat"] {
+            let shim = temp.path().join(name);
+            let program = windows_codex_program(Some(shim), Some(&host), |pid| {
+                assert_eq!(pid, host.pid);
+                Ok(running.clone())
+            })
+            .expect("same host");
+            assert_eq!(program.as_ref(), Some(&running));
+        }
+        for (program, automatic) in [
+            (Some(other), true),
+            (None, true),
+            (Some(temp.path().join("codex.cmd")), false),
+        ] {
+            let chosen = windows_codex_program(program.clone(), automatic.then_some(&host), |_| {
+                panic!("an explicit host or a non-batch launch must not inspect the image")
+            });
+            assert_eq!(chosen.expect("unchanged"), program);
+        }
+    }
+
+    #[test]
+    fn windows_codex_shim_requires_an_existing_image_and_the_same_host_identity() {
+        let temp = tempfile::tempdir().expect("fixture");
+        let mut host = NativeHost::capture(std::process::id()).expect("host");
+        let shim = Some(temp.path().join("codex.cmd"));
+        let other = temp.path().join("other.exe");
+        std::fs::write(&other, b"other").expect("unrelated executable");
+        let image = temp.path().join("codex.exe");
+        for candidate in [
+            Ok(other),
+            Ok("codex.exe".into()),
+            Ok(image.clone()),
+            Err(std::io::ErrorKind::PermissionDenied.into()),
+        ] {
+            let chosen = windows_codex_program(shim.clone(), Some(&host), |_| candidate);
+            assert_eq!(chosen.expect("keep shim"), shim);
+        }
+        std::fs::write(&image, b"replacement").expect("new image");
+        host.started.push('0');
+        assert!(windows_codex_program(shim.clone(), Some(&host), |_| Ok(image)).is_err());
+        assert!(
+            windows_codex_program(shim, Some(&host), |_| Err(
+                std::io::ErrorKind::NotFound.into()
+            ))
+            .is_err()
+        );
+    }
 
     #[test]
     fn a_default_session_title_has_three_parts_and_no_spaces() {

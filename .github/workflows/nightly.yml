@@ -171,12 +171,23 @@ jobs:
           python -IBu scripts/tests/own_session_mail.py claude --binary target/release/cccc.exe
 
       - name: Send a first message to a Codex session opened in an ordinary shell (loopback model, network available)
+        id: own-codex
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 6
         run: |
           $env:PATH = (Join-Path $env:RUNNER_TEMP "managed-cli/node_modules/.bin") + ";" + $env:PATH
           python -IBu scripts/tests/own_session_mail.py codex --binary target/release/cccc.exe
+
+      - name: Trace where the Codex session hooks stop (diagnostic)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          if ('${{ steps.own-codex.outcome }}' -ne 'failure') { exit 0 }
+          $env:PATH = (Join-Path $env:RUNNER_TEMP "managed-cli/node_modules/.bin") + ";" + $env:PATH
+          python -IBu scripts/tests/own_session_mail.py codex --binary target/release/cccc.exe --trace-hooks
 
       - name: Check native Codex delivery as a standard Windows user (diagnostic)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

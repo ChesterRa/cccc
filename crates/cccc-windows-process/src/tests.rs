@@ -5,6 +5,17 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 #[test]
+fn a_single_snapshot_follows_the_child_and_its_parent_in_order() {
+    let mut command = Command::new(std::env::current_exe().expect("test binary"));
+    let child = spawn_suspended(&mut command, 0).expect("create suspended child");
+    let me = std::process::id();
+    assert_eq!(
+        parent_pids::<2>(child.child().id()).expect("child and parent"),
+        [me, parent_pid(me).expect("test process parent")]
+    );
+}
+
+#[test]
 fn child_cannot_execute_before_resume_and_drop_cleans_up_suspended_launch() {
     let mut command = Command::new("cmd");
     command.args(["/C", "echo resumed"]).stdout(Stdio::piped());
