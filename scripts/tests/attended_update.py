@@ -27,6 +27,7 @@ PROGRAM = "cccc.exe" if WINDOWS else "cccc"
 INSTALLER = "install.ps1" if WINDOWS else "install.sh"
 RELEASES = "https://github.com/ChesterRa/cccc/releases"
 INDEX = "https://chesterra.github.io/cccc/releases.json"
+COMMAND_TIMEOUT = 600
 ARCHIVES = {
     "win32": "x86_64-pc-windows-msvc.zip",
     "darwin": "aarch64-apple-darwin.tar.gz",
@@ -509,7 +510,7 @@ def source_version(current, version):
 
 
 def command(binary, root):
-    """`cccc update` of a running CCCC to the published release, through the real index and installer.
+    """Update to the published release before first launch and while CCCC is running.
 
     The binary must be older than that release. On Actions this source is built as such a version."""
     index = subprocess.check_output(["curl", "-fsSL", "--retry", "3", INDEX], text=True, timeout=60)
@@ -522,11 +523,40 @@ def command(binary, root):
             subprocess.run(["cargo", "build", "--locked", "-p", "cccc", "--bin", "cccc"], cwd=ROOT, check=True)
     previous = program_version(binary)
     require(number(previous) < number(latest), f"{previous} is not older than the release {latest}")
-    for case in ("keep", "stop", "daemon"):
-        command_case(root / case, binary, previous, case)
+    for case in ("keep", "stop", "daemon", "fresh"):
+        command_case(root / case, binary, previous, latest, case)
 
 
-def command_case(root, binary, previous, case):
+def update_before_first_launch(host, latest):
+    log = host.work / "update.log"
+    folder = host.binary.parent
+    original = host.binary.stat()
+    deadline = time.monotonic() + COMMAND_TIMEOUT
+
+    def installed():
+        # The Windows CLI hands off to PowerShell and exits. Do not launch
+        # the old executable while the installer is trying to replace it.
+        if WINDOWS and (os.path.samestat(original, host.binary.stat()) or (folder / ".cccc-install.lock").exists()):
+            return False
+        result = subprocess.run([host.binary, "--version"], **host.options, capture_output=True,
+                                timeout=max(1, deadline - time.monotonic()))
+        return result.returncode == 0 and result.stdout.strip() == f"cccc {latest}".encode()
+
+    require(not host.home.exists(), "the fixture already initialized CCCC_HOME")
+    try:
+        with log.open("wb") as output:
+            subprocess.run([host.binary, "update"], **host.options, stdout=output, stderr=subprocess.STDOUT,
+                           check=True, timeout=COMMAND_TIMEOUT)
+        wait(f"installed CCCC {latest} before first launch", installed, deadline - time.monotonic())
+        require((folder / ".cccc-standalone").read_text().strip() == "standalone-v1", "lost installer ownership")
+        require(host.start()["version"] == latest, "first launch ran the wrong daemon")
+        host.stop()
+    except Exception:
+        print(log.read_text(encoding="utf8", errors="replace"), flush=True)
+        raise
+
+
+def command_case(root, binary, previous, latest, case):
     root.mkdir()
     env = environment(root)
     folder = root / "installed 临时"
@@ -535,9 +565,16 @@ def command_case(root, binary, previous, case):
     shutil.copy2(binary, program)
     (folder / ".cccc-standalone").write_text("standalone-v1\n", encoding="ascii")
     env["CCCC_NO_MODIFY_PATH"] = "1"
+    if case == "fresh":
+        env["CCCC_HOME"] = str(root / "never-started")
     host = Host(program, root, env)
     started = False  # a daemon without the foreground program
     try:
+        if case == "fresh":
+            start = time.monotonic()
+            update_before_first_launch(host, latest)
+            print(f"Verified the fresh case from {previous} to {latest} in {time.monotonic() - start:.1f}s", flush=True)
+            return
         if case == "daemon":
             started = True
             subprocess.run([program, "daemon", "start"], check=True, timeout=60, **host.options)
@@ -559,7 +596,7 @@ def command_case(root, binary, previous, case):
                 probe(conn)
                 arguments = ["update"] + (["--stop-agents"] if case == "stop" else [])
                 result = subprocess.run([program, *arguments], capture_output=True, text=True, encoding="utf8",
-                                        timeout=600, check=False, **host.options)
+                                        timeout=COMMAND_TIMEOUT, check=False, **host.options)
                 print(f"$ cccc {' '.join(arguments)} -> {result.returncode}\n{result.stdout}{result.stderr}", flush=True)
                 after = host.request("ping")
                 if case == "daemon":

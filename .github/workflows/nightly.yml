@@ -228,7 +228,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       # Builds this source as an older version, then updates it to the published release.
-      - name: Update a running CCCC from the command line with and without preserving agents
+      - name: Update a running CCCC and one never started from the command line
         run: ${{ matrix.python }} -IBu scripts/tests/attended_update.py command ${{ matrix.binary }}
 
   notify-failure:

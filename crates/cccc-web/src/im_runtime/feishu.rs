@@ -9,11 +9,13 @@ use super::{
 use cccc_client::DaemonClient;
 use cccc_core::HomeLayout;
 use lark_channel::lark_openapi::{
-    OpenApiClient, ReqwestOpenApiTransport, TokioTungsteniteWebSocketTransport, WebSocketEventAck,
+    OpenApiClient, ReqwestOpenApiTransport, TokioTungsteniteWebSocketTransport,
+    WebSocketClientConfig, WebSocketEventAck,
 };
 use lark_channel::{
-    ChannelConfig, ChannelEvent, Domain, EventLoop, EventLoopOptions, MessageChatType, MessageId,
-    MessageMention, MessageSender, MessageSenderType, OpenApiWebSocketEventConnector, Recipient,
+    ChannelConfig, ChannelEvent, Domain, Error, EventLoop, EventLoopOptions, EventStreamConnector,
+    MessageChatType, MessageId, MessageMention, MessageSender, MessageSenderType,
+    OpenApiWebSocketEventConnector, Recipient,
 };
 use serde_json::{Map, Value};
 use std::collections::VecDeque;
@@ -22,6 +24,7 @@ use std::time::Duration;
 use tokio::task::{JoinHandle, JoinSet};
 
 const PLATFORM: &str = "feishu";
+const BUSY_DELAY: Duration = Duration::from_secs(30);
 
 // Lark awaits the handler before acknowledging an event. After three seconds
 // the platform can retry it. Keep the notice off that path and stop it with
@@ -51,6 +54,40 @@ impl FileEvents {
         } else {
             tracing::warn!("too many pending Feishu attachment notices");
         }
+    }
+}
+
+/// The event loop reconnects only after a transport error, so one temporary failure while Feishu
+/// hands out a connection address would end the bridge. Wait, then report it as a transport error.
+/// Feishu's own SDK also retries "system busy" (1) and "internal error" (1000040343).
+/// https://github.com/larksuite/oapi-sdk-go/blob/v3_main/ws/client_transport.go
+struct RetryTemporaryFailures<C>(C);
+
+impl<C: EventStreamConnector + Send> EventStreamConnector for RetryTemporaryFailures<C> {
+    type Connection = C::Connection;
+
+    async fn connect_event_stream(&mut self) -> lark_channel::Result<Self::Connection> {
+        let error = match self.0.connect_event_stream().await {
+            Ok(connection) => return Ok(connection),
+            Err(error) => error,
+        };
+        match error {
+            Error::HttpStatus {
+                status: 408 | 429 | 500..=599,
+            }
+            | Error::Api {
+                code: 1 | 1_000_040_343,
+                ..
+            } => {
+                tokio::time::sleep(BUSY_DELAY).await;
+                Err(Error::Transport(error.to_string()))
+            }
+            error => Err(error),
+        }
+    }
+
+    fn websocket_client_config(&self) -> Option<WebSocketClientConfig> {
+        self.0.websocket_client_config()
     }
 }
 
@@ -88,7 +125,7 @@ pub(super) async fn start(
     let connector =
         OpenApiWebSocketEventConnector::new(openapi, TokioTungsteniteWebSocketTransport::new());
     let mut event_loop = EventLoop::with_options(
-        connector,
+        RetryTemporaryFailures(connector),
         EventLoopOptions::new()
             .with_max_reconnects(1_000_000)
             .with_reconnect_delay(Duration::from_secs(2))
@@ -379,6 +416,95 @@ fn leading_mention_len(text: &str, mention: &MessageMention) -> Option<usize> {
 #[cfg(test)]
 mod domain_tests {
     use super::*;
+    use lark_channel::lark_openapi::{WebSocketEvent, WebSocketEventFrame};
+    use lark_channel::{EventConnection, ReceivedEvent, Result};
+
+    struct Closed;
+
+    impl EventConnection for Closed {
+        async fn next_websocket_event(
+            &mut self,
+        ) -> Result<Option<(WebSocketEventFrame, WebSocketEvent)>> {
+            Ok(None)
+        }
+
+        async fn ack_websocket_event(
+            &mut self,
+            _: &WebSocketEventFrame,
+            _: WebSocketEventAck,
+        ) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Answers each connection attempt with the next result.
+    struct Attempts(VecDeque<Result<Closed>>);
+
+    impl EventStreamConnector for Attempts {
+        type Connection = Closed;
+
+        async fn connect_event_stream(&mut self) -> Result<Closed> {
+            self.0.pop_front().expect("one attempt too many")
+        }
+    }
+
+    async fn ignore(_: ReceivedEvent) -> Result<WebSocketEventAck> {
+        Ok(WebSocketEventAck::ok())
+    }
+
+    fn api(code: i64) -> Error {
+        Error::Api {
+            code,
+            message: "failed".into(),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_temporary_failure_while_reconnecting_does_not_end_the_bridge() {
+        let failures: [fn() -> Error; 4] = [
+            || Error::HttpStatus { status: 429 },
+            || Error::HttpStatus { status: 503 },
+            || api(1),
+            || api(1_000_040_343),
+        ];
+        let options = EventLoopOptions::new().with_max_reconnects(1_000_000);
+        for failure in failures {
+            let attempts = || {
+                let (first, second) = (failure(), failure());
+                Attempts(
+                    [
+                        Ok(Closed),
+                        Err(first),
+                        Err(second),
+                        Ok(Closed),
+                        Err(api(403)),
+                    ]
+                    .into(),
+                )
+            };
+            // The SDK alone ends here. Once it does not, the wrapper can go.
+            let mut alone = EventLoop::with_options(attempts(), options);
+            assert!(alone.run(ignore).await.is_err());
+            assert_eq!(alone.connector().0.len(), 3);
+
+            // It reconnects without hurrying a busy server, and ends when Feishu refuses the app.
+            let started = tokio::time::Instant::now();
+            let mut event_loop =
+                EventLoop::with_options(RetryTemporaryFailures(attempts()), options);
+            let end = event_loop.run(ignore).await;
+            assert!(matches!(end, Err(Error::Api { code: 403, .. })));
+            assert!(event_loop.connector().0.0.is_empty());
+            assert!(started.elapsed() >= BUSY_DELAY * 2);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_reconnect_ends_the_bridge() {
+        let attempts = Attempts([Ok(Closed), Err(Error::HttpStatus { status: 403 })].into());
+        let mut event_loop = EventLoop::new(RetryTemporaryFailures(attempts));
+        let end = event_loop.run(ignore).await;
+        assert!(matches!(end, Err(Error::HttpStatus { status: 403 })));
+    }
 
     #[tokio::test]
     async fn pending_file_notice_does_not_block_an_ack_or_survive_stop() {

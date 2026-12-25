@@ -120,7 +120,9 @@ async fn agents_may_run(home: &HomeLayout) -> Result<bool> {
 
 async fn find(home: &HomeLayout, install_dir: &Path) -> Result<Host> {
     let Some(web) = Web::running(home).await? else {
-        // It holds this lock until it exits, also while it starts or does not answer.
+        // An update can be the first command to need the Web and daemon locks.
+        home.initialize()?;
+        // The Web host holds this lock even while starting or unresponsive.
         return Ok(match web_instance::try_claim(home)? {
             web_instance::Claim::Acquired(_) => Host::None,
             web_instance::Claim::Running(_) => {
@@ -287,6 +289,16 @@ fn lost(route: &str, error: &reqwest::Error) -> anyhow::Error {
 mod tests {
     use super::*;
     use fs2::FileExt;
+
+    #[tokio::test]
+    async fn an_update_can_probe_both_locks_before_the_first_launch() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let host = find(&home, temp.path()).await.expect("check for Web");
+        assert!(matches!(host, Host::None));
+        assert!(!agents_may_run(&home).await.expect("check for agents"));
+        home.initialize().expect("home usable after the update");
+    }
 
     #[tokio::test]
     async fn a_cccc_that_runs_but_does_not_answer_is_not_handed_to_the_installer() {
