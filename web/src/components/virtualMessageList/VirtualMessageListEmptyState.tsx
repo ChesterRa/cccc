@@ -57,8 +57,8 @@ export function VirtualMessageListEmptyState({
     ) : null;
 
   return (
-    <div className="flex h-full flex-col items-center justify-center pb-20 text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-muted)]">
+    <div className="flex min-h-full flex-col items-center justify-center text-center">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-muted)] [@media(max-height:480px)]:hidden">
         <MessageSquareTextIcon size={28} />
       </div>
       <p className="text-sm font-medium text-balance text-[var(--color-text-secondary)]">

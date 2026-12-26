@@ -538,9 +538,10 @@ export default function App({
     sseStatus,
     showError,
   );
-  // An embedded workbench has its own reconnecting page around it.
+  // An embedded workbench has its own reconnecting page around it. A failed check on this CCCC
+  // says nothing about the contents of a remote Group shown here.
   const ccccUnreachable = useCcccUnreachable(
-    !connectEmbedded && !!selectedGroupId && sseStatus !== "connected",
+    !connectEmbedded && !!shownGroupId && sseStatus !== "connected",
   );
   const hasNotice = Boolean(
     ccccUnreachable || daemonVersionMismatch || webUpdateAvailable || releaseUpdate.notice,

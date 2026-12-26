@@ -20,6 +20,7 @@ const captured = vi.hoisted(() => ({
   notificationOffer: vi.fn(() => ({ visible: false, dismiss: vi.fn() })),
   composerFiles: [] as File[],
   composerGroupSettled: true,
+  emptyGroup: false,
   keepExpanded: false,
   composerState: null as { current: { groupId: string; compact: boolean } } | null,
 }));
@@ -178,7 +179,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     isLoadingHistory: false,
     hasMoreHistory: false,
     loadMoreHistory: undefined,
-    chatEmptyState: "ready",
+    chatEmptyState: captured.emptyGroup ? "business_empty" : "ready",
     busy: "",
     sendInFlight: false,
     uploadInFlight: false,
@@ -307,6 +308,7 @@ describe("ChatTab returns from terminals view when external actions populate the
     captured.notificationOffer.mockClear();
     captured.composerFiles = [];
     captured.composerGroupSettled = true;
+    captured.emptyGroup = false;
 
     host = document.createElement("div");
     document.body.append(host);
@@ -465,6 +467,20 @@ describe("ChatTab returns from terminals view when external actions populate the
     } finally {
       await act(async () => useUIStore.setState({ showPendingPrompts: previous }));
     }
+  });
+
+  it("keeps the dock below the empty Group's actions, then floats it over the timeline", async () => {
+    const members = [{ id: "codex-1" } as Actor];
+    useUIStore.getState().setGroupWorkView("g1", "messages");
+    captured.emptyGroup = true;
+    await renderChat(undefined, members);
+    const dock = () => host.querySelector("[data-chat-bottom-row]");
+    expect(dock()?.querySelector("[data-test-dock]")).toBeTruthy();
+    expect(dock()?.hasAttribute("data-floating")).toBe(false);
+
+    captured.emptyGroup = false;
+    await renderChat(undefined, members);
+    expect(dock()?.hasAttribute("data-floating")).toBe(true);
   });
 
   it("shows a member through the same reveal from the bar under the messages and the terminals", async () => {

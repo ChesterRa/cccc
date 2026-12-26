@@ -1583,10 +1583,13 @@ export function ChatTab({
   };
   const [scrollLatestHost, setScrollLatestHost] = useState<HTMLDivElement | null>(null);
   const [memberDock, setMemberDock] = useState<HTMLDivElement | null>(null);
-  const floatingMemberDock =
+  const showMessageDock =
     displayedView === "messages" &&
     !chatWindowProps &&
     (runtimeActors.length > 0 || groupTerminalAvailable);
+  // Only the timeline and attachments reserve space at the end for a floating dock.
+  // The empty view's controls need a scroll area that ends above it.
+  const floatingMemberDock = showMessageDock && chatEmptyState === "ready";
   const memberDockHeight = useRuntimeDockHeight(
     floatingMemberDock ? memberDock : null,
     selectedGroupId,
@@ -1948,7 +1951,7 @@ export function ChatTab({
                         role="log"
                         aria-label={t("chatMessages")}
                       >
-                        <div className="flex h-full flex-col items-center justify-center text-center pb-20">
+                        <div className="flex min-h-full flex-col items-center justify-center text-center">
                           <div
                             className={classNames(
                               "w-full max-w-md",
@@ -2102,7 +2105,7 @@ export function ChatTab({
                     <div
                       className={classNames(
                         "shrink-0 px-3 sm:px-4",
-                        floatingMemberDock && chatCovered && "hidden",
+                        showMessageDock && chatCovered && "hidden",
                       )}
                       data-chat-bottom-row
                       data-floating={floatingMemberDock || undefined}
@@ -2112,7 +2115,7 @@ export function ChatTab({
                         data-chat-bottom-controls
                         data-read-only={readOnly || undefined}
                       >
-                        {floatingMemberDock && (
+                        {showMessageDock && (
                           <div
                             ref={setMemberDock}
                             className={classNames(
