@@ -7,8 +7,9 @@ import { useUIStore } from "../stores/useUIStore";
 import type { WebAccessSession } from "../types";
 import { isTransientApiFailure } from "../utils/transientApiFailure";
 import { AuthTokenLoginForm } from "./auth/AuthTokenLoginForm";
+import { FirstAdminSetup } from "./auth/FirstAdminSetup";
 
-type AuthStatus = "checking" | "authenticated" | "login";
+type AuthStatus = "checking" | "authenticated" | "login" | "setup";
 
 function needsTokenLogin(resp: api.ApiResponse<unknown>): boolean {
   return !resp.ok && api.isAuthRequiredErrorCode(resp.error?.code);
@@ -32,7 +33,8 @@ export function AuthGate({
   const forceLoginRef = useRef(initialForceLogin);
   const bootstrapRequiredRef = useRef(false);
   const admittedRef = useRef(false);
-  const [status, setStatus] = useState<AuthStatus>(initialForceLogin ? "login" : "checking");
+  const [status, setStatus] = useState<AuthStatus>("checking");
+  const [hasExistingTokens, setHasExistingTokens] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const { t } = useTranslation("layout");
@@ -42,40 +44,46 @@ export function AuthGate({
   useEffect(() => {
     if (forceLoginRef.current) {
       api.clearAuthToken();
-      return;
+      if (requireAdmin) {
+        setStatus("login");
+        return;
+      }
     }
     let cancelled = false;
     void api.fetchWebAccessSession().then(async (session) => {
-      const bootstrapRequired = Boolean(
-        session.ok && session.result?.web_access_session?.bootstrap_required,
-      );
+      if (cancelled) return;
+      const access = session.ok ? session.result?.web_access_session : undefined;
+      const bootstrapRequired = Boolean(access?.bootstrap_required);
+      // A local browser may already be an administrator without any stored tokens.
+      // An anonymous browser cannot list Groups until the first administrator is set up.
+      if (!requireAdmin && bootstrapRequired && access?.current_browser_signed_in === false) {
+        bootstrapRequiredRef.current = true;
+        setHasExistingTokens(access.login_active);
+        setStatus("setup");
+        return;
+      }
+      if (forceLoginRef.current) {
+        setStatus("login");
+        return;
+      }
       bootstrapRequiredRef.current = bootstrapRequired;
-      if (
-        requireAdmin &&
-        (!session.ok ||
-          !session.result?.web_access_session?.is_admin ||
-          !session.result?.web_access_session?.current_browser_signed_in)
-      ) {
-        if (!cancelled) {
-          if (admittedRef.current && !session.ok && isTransientApiFailure(session.error)) return;
-          api.clearAuthToken();
-          setStatus("login");
-          if (session.ok) setError(t("connect.adminRequired"));
-        }
+      if (requireAdmin && (!access?.is_admin || !access.current_browser_signed_in)) {
+        if (admittedRef.current && !session.ok && isTransientApiFailure(session.error)) return;
+        api.clearAuthToken();
+        setStatus("login");
+        if (session.ok) setError(t("connect.adminRequired"));
         return;
       }
       if (bootstrapRequired) {
-        if (!cancelled) {
-          admitCredential(session.ok ? session.result?.web_access_session : null);
-          setStatus("authenticated");
-        }
+        admitCredential(access);
+        setStatus("authenticated");
         return;
       }
       const resp = session.ok ? await api.fetchGroups() : session;
       if (cancelled) return;
       if (resp.ok) {
         admittedRef.current = true;
-        admitCredential(session.ok ? session.result?.web_access_session : null);
+        admitCredential(access);
         setStatus("authenticated");
       } else if (needsTokenLogin(resp)) {
         api.clearAuthToken();
@@ -127,12 +135,14 @@ export function AuthGate({
   }, [requireAdmin, status, t]);
 
   const handleSubmit = useCallback(
-    async (token: string) => {
-      const trimmed = token.trim();
-      if (!trimmed) return;
+    async (token: string | null) => {
+      // First-admin creation already set the cookie. Keep the new token out of storage.
+      const trimmed = token?.trim();
+      if (token !== null && !trimmed) return;
       setSubmitting(true);
       setError("");
-      api.setAuthToken(trimmed);
+      if (trimmed) api.setAuthToken(trimmed);
+      else api.clearAuthToken();
       const session = await api.fetchWebAccessSession();
       if (!session.ok) {
         setSubmitting(false);
@@ -146,13 +156,13 @@ export function AuthGate({
       }
 
       if (
-        requireAdmin &&
+        (requireAdmin || token === null) &&
         (!session.result.web_access_session?.is_admin ||
           !session.result.web_access_session?.current_browser_signed_in)
       ) {
         api.clearAuthToken();
         setSubmitting(false);
-        setError(t("connect.adminRequired"));
+        setError(t(requireAdmin ? "connect.adminRequired" : "connectionFailed"));
         return;
       }
 
@@ -161,12 +171,14 @@ export function AuthGate({
       const resp = await api.fetchGroups();
       setSubmitting(false);
       if (resp.ok) {
+        bootstrapRequiredRef.current = false;
+        forceLoginRef.current = false;
         admittedRef.current = true;
         api.clearForceTokenLogin();
         admitCredential(session.result.web_access_session);
         setStatus("authenticated");
       } else {
-        api.setAuthToken(trimmed);
+        if (trimmed) api.setAuthToken(trimmed);
         setError(
           needsTokenLogin(resp)
             ? t("connectionFailed")
@@ -187,6 +199,17 @@ export function AuthGate({
 
   if (status === "authenticated") {
     return <>{children}</>;
+  }
+
+  if (status === "setup") {
+    return (
+      <FirstAdminSetup
+        error={error}
+        submitting={submitting}
+        onContinue={() => handleSubmit(null)}
+        onSignIn={hasExistingTokens ? () => setStatus("login") : undefined}
+      />
+    );
   }
 
   return (

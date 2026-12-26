@@ -2307,10 +2307,13 @@ Before exposing the Web UI beyond localhost, first create an **Admin Access Toke
 account initializes an administrator Token if needed; completing that flow from
 the verified localhost Web page also signs that browser in. Enabling hosted Remote
 Access from that local page covers installations linked before this automatic
-setup existed. Existing Tokens are preserved. When first configuring through a
-remote address instead, read `web_bootstrap_token` inside the host's effective
-`CCCC_HOME` (default `~/.cccc`) and enter that one-time code. The file is mode
-`0600` on Unix and is removed once administrator setup completes.
+setup existed. Existing Tokens are preserved.
+
+If the Web UI asks you to set up access before showing your Groups, enter a user label
+and the one-time code from `web_bootstrap_token` in the host's `CCCC_HOME` (default `~/.cccc`).
+Choose **Create Access Token**, copy the new administrator token to a safe place for future
+sign-ins, then select **Open Groups**. The one-time code file is mode `0600` on Unix and
+is removed once administrator setup completes.
 
 The Web Access panel keeps LAN/public `Save`, `Apply now`, and remote-endpoint copying disabled until an Admin Access Token exists. The native daemon and Web boundary enforce the same rule at remote start, apply, and listener boundaries, so direct API calls and stale saved settings cannot bypass the panel. Group-scoped tokens do not satisfy this administrator recovery requirement. Switching back to localhost-only remains available so an incomplete remote setup can be recovered safely.
 

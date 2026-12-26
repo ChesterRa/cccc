@@ -51,6 +51,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- When a remote browser needs the first Admin Access Token, the Web UI now asks for the
+  host's one-time code instead of showing an empty Group list.
 - If an open Group page loses contact with CCCC and repeated checks fail, it now warns
   that the page is out of date. At a loopback address it also shows how to start CCCC.
 - Following a revised file's path in Messages could leave the previous text on screen.

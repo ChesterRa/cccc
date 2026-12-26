@@ -143,7 +143,10 @@ docker run -d \
   cccc
 ```
 
-Open `http://localhost:8848` in your browser. The sample command binds the host port to `127.0.0.1` on purpose, so you can safely create an **Admin Access Token** in **Settings > This instance > Web Access** before any broader exposure.
+Open `http://localhost:8848` in your browser. If the page asks for a one-time code, run
+`docker exec cccc cat /data/web_bootstrap_token` on the Docker host. Enter a user label
+and that code, create the **Admin Access Token**, and save it for future sign-ins.
+If the workbench opens directly, create the token in **Settings > This instance > Web Access**.
 
 The image includes Chromium, the required shared libraries, and `Xvfb` for
 projected browser surfaces such as NotebookLM sign-in and Presentation browser

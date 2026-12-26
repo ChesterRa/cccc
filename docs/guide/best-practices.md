@@ -354,7 +354,9 @@ If an agent keeps repeating:
 
 ### Remote Access
 
-- Create the first **Admin Access Token** with the one-time host-local code in `~/.cccc/web_bootstrap_token`; protected APIs remain locked while no administrator exists
+- Create the first **Admin Access Token** locally in **Settings > This instance > Web Access**.
+  If a remote browser asks for a one-time code, read `web_bootstrap_token` in the host's
+  `CCCC_HOME` (default `~/.cccc`).
 - Keep public Web access behind HTTPS; plain HTTP is intended for trusted LAN use and still requires an Admin Access Token
 - Prefer Cloudflare Access or Tailscale over raw exposure
 - Don't expose port 8848 directly to the internet
