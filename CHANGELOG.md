@@ -31,6 +31,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- If an agent's terminal was waiting for you while it started, for example to trust the
+  folder, the hint on the messages page guessed that it needed a sign-in, and disappeared
+  once you sent a message, although that message was still waiting. When the terminal
+  reports what it is waiting for, as Kimi Code's does, the hint now names it and stays
+  until the agent is ready.
 - A Group created elsewhere, for example by an agent or from the command line, could stay
   missing from the list on a page that was already open.
 - With CCCC open in two tabs of one browser, archiving or reordering Groups in one tab could be

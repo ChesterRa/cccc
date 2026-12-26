@@ -26,6 +26,7 @@ import {
 } from "../../types";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
 import { currentReplyAttention, sameTerminalNotice } from "../../utils/currentReplyErrors";
+import { reportedStartupWait } from "../../utils/terminalProgramStatus";
 import { hasPendingActorSwitch } from "../../features/runtimeSwitch/runtimeSwitchState";
 import { VirtualMessageList } from "../../components/VirtualMessageList";
 import type { MessageSearchProps } from "../../components/MessageSearch";
@@ -609,17 +610,37 @@ export function ChatTab({
     state.groupDoc?.runtime_switches?.length ? state.groupDoc : null,
   );
   const lifecycle = selectedGroupRuntimeStatus?.lifecycle_state;
+  // A program waiting for input during startup says nothing about which message it holds.
+  const terminalNotices = useMemo(() => {
+    const members: Actor[] = [];
+    const messages: Actor[] = [];
+    if (selectedGroupActorsSettled && !readOnly) {
+      for (const actor of runtimeActors) {
+        if (actor.runtime_confirmation_required) messages.push(actor);
+        else if (
+          lifecycle !== "paused" &&
+          lifecycle !== "stopped" &&
+          !hasPendingActorSwitch(switchingGroup, actor, selectedGroupId)
+        ) {
+          if (reportedStartupWait(actor)) members.push(actor);
+          else messages.push(actor);
+        }
+      }
+    }
+    return { members, messages };
+  }, [
+    selectedGroupActorsSettled,
+    readOnly,
+    runtimeActors,
+    lifecycle,
+    switchingGroup,
+    selectedGroupId,
+  ]);
   const replyAttentionByEventId = useMemo(
     () =>
       selectedGroupActorsSettled && !readOnly
         ? currentReplyAttention(selectedGroupId, liveWorkBucket?.events, actors, {
-            visible: runtimeActors.filter(
-              (actor) =>
-                actor.runtime_confirmation_required ||
-                (lifecycle !== "paused" &&
-                  lifecycle !== "stopped" &&
-                  !hasPendingActorSwitch(switchingGroup, actor, selectedGroupId)),
-            ),
+            visible: terminalNotices.messages,
             open: (actor) => {
               const group = useGroupStore.getState();
               const current = group.actors.find((a) => a.id === actor.id);
@@ -641,9 +662,7 @@ export function ChatTab({
       actors,
       liveWorkBucket?.events,
       readOnly,
-      runtimeActors,
-      lifecycle,
-      switchingGroup,
+      terminalNotices,
       jumpToRuntimeActor,
       selectedGroupActorsSettled,
       selectedGroupId,
@@ -1421,7 +1440,12 @@ export function ChatTab({
     displayedView === "messages" &&
     mobileSurface === "messages";
   const notificationOffer = useNotificationPromptOffer(
-    !!pending && !readOnly && !!selectedGroupId && (hasWaitingReplies || phoneChat),
+    !!pending &&
+      !readOnly &&
+      !!selectedGroupId &&
+      (hasWaitingReplies || phoneChat) &&
+      // In landscape the two prompts together can cover the whole message.
+      !(shortTouchViewport && terminalNotices.members.length > 0),
   );
   const messageFiltersRef = useRef<HTMLDivElement | null>(null);
   const restoreNotificationFocus = useCallback(() => {
@@ -2137,6 +2161,17 @@ export function ChatTab({
                             data-chat-member-dock
                             data-runtime-dock-keyboard-hidden={hideDockForKeyboard || undefined}
                           >
+                            {floatingMemberDock &&
+                              !attachmentsActive &&
+                              terminalNotices.members.length > 0 && (
+                                <div className="pointer-events-auto mx-auto mb-1 max-h-[20dvh] max-w-sm space-y-1 overflow-y-auto overscroll-contain break-words bg-[var(--color-bg-primary)]">
+                                  <MemberTerminalNotices
+                                    groupId={selectedGroupId}
+                                    actors={terminalNotices.members}
+                                    onOpen={jumpToRuntimeActor}
+                                  />
+                                </div>
+                              )}
                             <RuntimeDock
                               motionVisible={!hideMemberDock}
                               groupId={selectedGroupId}

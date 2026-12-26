@@ -25,6 +25,15 @@ export function getTerminalProgramReport(actor: ObservedTerminalActor) {
   return isUnmanagedTerminalRunning(actor) && status?.state ? status : undefined;
 }
 
+/** A restart can update the terminal report before the next member snapshot. */
+export function reportedStartupWait(actor: Actor) {
+  const generation = actor.runtime_startup_input?.generation;
+  const report = getTerminalProgramReport(actor);
+  return generation && report?.session_started_at === generation && report.state === "blocked"
+    ? report
+    : undefined;
+}
+
 export function terminalProgramStatusLabelKey(report: TerminalProgramStatus): string {
   return `terminalReported.${report.waiting_for ?? report.state}`;
 }

@@ -2,6 +2,14 @@ import { useTranslation } from "react-i18next";
 import { useStartupInputWaiting } from "../../hooks/useStartupInputWaiting";
 import type { Actor } from "../../types";
 import { runtimeConfirmationKeys } from "../../utils/runtimeConfirmationKeys";
+import { reportedStartupWait } from "../../utils/terminalProgramStatus";
+
+const waitLabels = {
+  permission: "memberTerminalPermission",
+  auth: "memberTerminalAuth",
+  question: "memberTerminalQuestion",
+  blocked: "memberTerminalInput",
+} as const;
 
 function Notice({
   groupId,
@@ -14,7 +22,8 @@ function Notice({
 }) {
   const { t } = useTranslation("chat");
   const starting = useStartupInputWaiting(groupId, actor);
-  if (!actor.running || (!actor.runtime_confirmation_required && !starting)) return null;
+  const report = reportedStartupWait(actor);
+  if (!actor.running || (!actor.runtime_confirmation_required && !report && !starting)) return null;
   const label = actor.title || actor.id;
   const keys = runtimeConfirmationKeys(actor.effective_runtime || actor.runtime);
   return (
@@ -27,13 +36,14 @@ function Notice({
     >
       {actor.runtime_confirmation_required
         ? t(`actors:${keys.required}`, { label })
-        : t("memberTerminalNotReady", { label })}
+        : t(report ? waitLabels[report.waiting_for ?? "blocked"] : "memberTerminalNotReady", {
+            label,
+          })}
     </button>
   );
 }
 
-/** Before the first message there is no message to mark, so a member that needs its terminal
- *  says so in the empty chat. */
+/** Used in the empty chat and, for reported startup waits, next to the members. */
 export function MemberTerminalNotices({
   groupId,
   actors,

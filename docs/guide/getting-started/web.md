@@ -35,9 +35,11 @@ For an independent review, press another. For example, Codex can check a change 
 Claude Code suggests. You can also press the same one again for a second Agent on the
 same CLI. The list goes away once the Group has two Agents or a message.
 
-A listed CLI is installed, but it may not be signed in. If an Agent's
-terminal still needs your input while it starts, a notice in the empty chat says so.
-Select it to open that terminal.
+A listed CLI is installed, but it may not be signed in. If an Agent's terminal still
+needs you while it starts, for example to trust the folder or to sign in, a notice in the
+empty chat says so. Select it to open that terminal. When the terminal itself reports what
+it is waiting for, the notice names it and stays after your first message until the Agent
+is ready.
 
 **More options…** opens the full form, where you can set the agent ID, the command or
 a saved profile, or choose a Web Model or an existing session. **+** in the Agent bar

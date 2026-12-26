@@ -36,3 +36,58 @@ it("names each member that needs its terminal, a slow start only after the usual
   await act(async () => root.unmount());
   vi.useRealTimers();
 });
+
+it("names only waits reported by the terminal that is starting", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const open = vi.fn();
+  const report = {
+    session_started_at: "pty-a",
+    revision: 1,
+    state: "blocked" as const,
+    waiting_for: "permission" as const,
+  };
+  const actor = {
+    id: "kimi",
+    running: true,
+    effective_working_reason: "pty_running_state_unknown",
+    runtime_startup_input: { generation: "pty-a" },
+    terminal_program_status: report,
+  } as Actor;
+  const render = async (patch: Partial<Actor>) => {
+    await act(async () =>
+      root.render(
+        <MemberTerminalNotices groupId="g" actors={[{ ...actor, ...patch }]} onOpen={open} />,
+      ),
+    );
+    return host.textContent;
+  };
+  try {
+    expect(await render({})).toBe("memberTerminalPermission kimi");
+    host.querySelector("button")!.click();
+    expect(open).toHaveBeenCalledExactlyOnceWith("kimi");
+    for (const [waiting_for, expected] of [
+      ["auth", "memberTerminalAuth"],
+      ["question", "memberTerminalQuestion"],
+      [null, "memberTerminalInput"],
+    ] as const) {
+      expect(await render({ terminal_program_status: { ...report, waiting_for } })).toBe(
+        expected + " kimi",
+      );
+    }
+    expect(await render({ runtime_confirmation_required: true, runtime: "claude" })).toBe(
+      "actors:runtimeConfirmationRequired kimi",
+    );
+    await act(async () => vi.advanceTimersByTime(8000));
+    expect(
+      await render({ terminal_program_status: { ...report, session_started_at: "old" } }),
+    ).toBe("memberTerminalNotReady kimi");
+    expect(await render({ runtime_startup_input: null })).toBe("");
+    expect(await render({ running: false })).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+  }
+});

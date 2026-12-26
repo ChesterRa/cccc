@@ -6,6 +6,7 @@ import type { Actor, PresentationMessageRef, VoiceDocumentMessageRef } from "../
 import type { useChatTab } from "../../hooks/useChatTab";
 import { PendingSummaryContext } from "../../features/pendingReplies/context";
 import type { Summary } from "../../features/pendingReplies/usePendingSummary";
+import type { ReplyAttention } from "../../utils/currentReplyErrors";
 
 const captured = vi.hoisted(() => ({
   onAttachPath: null as ((path: string) => void) | null,
@@ -19,6 +20,7 @@ const captured = vi.hoisted(() => ({
   setDestGroupId: vi.fn(),
   notificationOffer: vi.fn(() => ({ visible: false, dismiss: vi.fn() })),
   touch: false,
+  shortTouch: false,
   composerFiles: [] as File[],
   composerGroupSettled: true,
   emptyGroup: false,
@@ -27,7 +29,16 @@ const captured = vi.hoisted(() => ({
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("../../components/VirtualMessageList", () => ({ VirtualMessageList: () => null }));
+vi.mock("../../components/VirtualMessageList", () => ({
+  VirtualMessageList: ({
+    replyAttentionByEventId,
+  }: {
+    replyAttentionByEventId?: Map<string, ReplyAttention>;
+  }) =>
+    replyAttentionByEventId
+      ?.get("first")
+      ?.startup?.map(({ id }) => <span key={id} data-test-bubble={id} />),
+}));
 vi.mock("../../components/messageBubble/AttachmentLightbox", () => ({
   AttachmentLightbox: () => null,
 }));
@@ -267,7 +278,9 @@ vi.mock("../../features/pins/pinStore", () => ({ usePinnedIds: () => new Set<str
 vi.mock("../../features/quickReplies/templateStore", () => ({
   usePreloadQuickReplyTemplates: () => undefined,
 }));
-vi.mock("../../hooks/useShortTouchViewport", () => ({ useShortTouchViewport: () => false }));
+vi.mock("../../hooks/useShortTouchViewport", () => ({
+  useShortTouchViewport: () => captured.shortTouch,
+}));
 vi.mock("../../hooks/useMediaQuery", () => ({ useMediaQuery: () => captured.touch }));
 vi.mock("../../hooks/useMobileReadingChrome", () => ({
   useMobileReadingChrome: () => ({
@@ -313,6 +326,7 @@ describe("ChatTab returns from terminals view when external actions populate the
     captured.setDestGroupId.mockReset();
     captured.notificationOffer.mockClear();
     captured.touch = false;
+    captured.shortTouch = false;
     captured.composerFiles = [];
     captured.composerGroupSettled = true;
     captured.emptyGroup = false;
@@ -503,6 +517,70 @@ describe("ChatTab returns from terminals view when external actions populate the
     captured.emptyGroup = false;
     await renderChat(undefined, members);
     expect(dock()?.hasAttribute("data-floating")).toBe(true);
+  });
+
+  it("keeps a reported startup wait on the member alone, until this terminal is ready", async () => {
+    useUIStore.getState().setGroupWorkView("g1", "messages");
+    const actor: Actor = {
+      id: "worker",
+      created_at: "2026-01-01T00:00:00Z",
+      running: true,
+      effective_working_reason: "pty_running_state_unknown",
+      runtime_startup_input: { generation: "one" },
+      terminal_program_status: {
+        state: "blocked",
+        waiting_for: "permission",
+        session_started_at: "one",
+        revision: 1,
+      },
+    };
+    const notice = () =>
+      host.querySelector("[data-chat-member-dock] [data-member-terminal=worker]");
+    const bubble = () => host.querySelector("[data-test-bubble=worker]");
+    const receipt = {
+      replied: false,
+      reply_requested: false,
+      cancelled: false,
+      delivery_state: "failed",
+      waiting_reason: "not_submitted",
+    } as const;
+    const original = useGroupStore.getState().chatByGroup;
+    await act(async () => {
+      useGroupStore
+        .getState()
+        .setEvents(
+          [
+            {
+              id: "first",
+              ts: "2026-01-02T00:00:00Z",
+              kind: "chat.message",
+              group_id: "g1",
+              by: "user",
+              data: { text: "Check", message_mode: "send", to: ["worker"] },
+              _obligation_status: { worker: receipt },
+            },
+          ],
+          "g1",
+        );
+    });
+    await renderChat(undefined, [actor]);
+    expect(notice()?.textContent).toBe("memberTerminalPermission");
+    expect(bubble()).toBeNull();
+    captured.shortTouch = true;
+    await renderChat({}, [actor]);
+    expect(captured.notificationOffer).toHaveBeenLastCalledWith(false);
+    await renderChat(undefined, [actor], { isSmallScreen: true, readOnly: true });
+    expect(notice()).toBeNull();
+    await renderChat(undefined, [{ ...actor, terminal_program_status: undefined }]);
+    expect(notice()).toBeNull();
+    expect(bubble()).not.toBeNull();
+    await renderChat({}, [{ ...actor, runtime_startup_input: null }]);
+    expect(captured.notificationOffer).toHaveBeenLastCalledWith(true);
+    expect(notice()).toBeNull();
+    expect(bubble()).toBeNull();
+    await act(async () => {
+      useGroupStore.setState({ chatByGroup: original });
+    });
   });
 
   it("shows a member through the same reveal from the bar under the messages and the terminals", async () => {
