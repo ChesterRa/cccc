@@ -380,6 +380,8 @@ fn rust_remote_access_does_not_report_reach_running_without_a_live_helper() {
         state.result["remote_access"]["diagnostics"]["reach_helper_running"],
         false
     );
+    // The Web tells people inside WSL what only Windows can change.
+    assert!(state.result["remote_access"]["diagnostics"]["running_in_wsl"].is_boolean());
 }
 
 #[test]

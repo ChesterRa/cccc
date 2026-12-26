@@ -1748,7 +1748,7 @@
       "adminTokenRequired": "This installation is linked. Create an administrator access token to protect remote Web access, then enable Remote Access.",
       "createAdminToken": "Create Admin Token",
       "publicAddressLabel": "Public address",
-      "publicAddressHelp": "Safe to share. Visitors still need valid Web access credentials.",
+      "publicAddressHelp": "Safe to share. Visitors still need valid Web access credentials. It works only while this computer is on and awake. To use it at any time, you can change when the computer sleeps while plugged in, in the system's power settings.",
       "publicAddressMissing": "The account did not return a usable public address.",
       "phoneTitle": "Open on your phone",
       "phoneHelp": "Scan the code to open the public address. On an iPhone or iPad, add the page to the Home Screen and open it from there. If asked to sign in, use the administrator token under Access Tokens. Keep that token private: it gives full access.",

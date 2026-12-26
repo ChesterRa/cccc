@@ -20,7 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   usage limit, including in Groups you do not have open and on a phone. The note goes away
   when the agent starts working again.
 - The Account and Web Access pages now say, before you link a CCCC account, that it lets you
-  open CCCC on this computer from your phone.
+  open CCCC on this computer from your phone. Once it does, Web Access also says that the
+  computer has to stay on and awake.
 - On a phone, the messages page offers to set up notifications even before anyone asks
   for your reply. **Not now** hides the offer in that browser.
 
@@ -37,6 +38,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   appear until you reloaded the page.
 - The New, Chet and Voice buttons could disappear for some seconds when you came back to a page
   before its connection did.
+- On a computer without an administrator token, the **Web Access** page showed the default
+  address and port instead of the ones you had saved.
+- Inside WSL, choosing **Private network** on the **Web Access** page did not say that Windows
+  also has to let other devices in. The note is back.
 
 ## [0.4.91]
 

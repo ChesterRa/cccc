@@ -1,4 +1,5 @@
 use super::operation::{Operation, Policy::RemoteAccess};
+use cccc_contracts::host_status::HostEnvironment;
 use cccc_contracts::{DaemonRequest, utc_now};
 use cccc_core::access_tokens::AccessTokenStore;
 use cccc_core::{HomeLayout, settings};
@@ -352,7 +353,8 @@ fn payload(home: &HomeLayout, config: &Map<String, Value>) -> Value {
             "allow_unauthenticated_listener_override":allow_unauthenticated_listener,
             "effective_require_access_token":effective_require_token,
             "tailscale_installed":tailscale_installed,
-            "reach_helper_running":reach_helper_running
+            "reach_helper_running":reach_helper_running,
+            "running_in_wsl":cccc_host_stats::read_resources().environment == HostEnvironment::Wsl
             ,"desired_local_url":desired_local_url
             ,"desired_remote_url":desired_remote_url
             ,"live_runtime_present":live_runtime_present

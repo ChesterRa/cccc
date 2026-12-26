@@ -1745,7 +1745,7 @@
       "adminTokenRequired": "本机已关联账户。先创建管理员访问令牌以保护远程 Web 访问，然后开启远程访问。",
       "createAdminToken": "创建管理员令牌",
       "publicAddressLabel": "公网地址",
-      "publicAddressHelp": "这个地址可以分享；访客仍需有效的 Web 访问凭据。",
+      "publicAddressHelp": "这个地址可以分享；访客仍需有效的 Web 访问凭据。电脑关机或睡着时，它打不开；想随时能用，可以在系统的电源设置里调整插电时的睡眠。",
       "publicAddressMissing": "账户服务没有返回可用的公网地址。",
       "phoneTitle": "在手机上打开",
       "phoneHelp": "用手机扫码打开公网地址。iPhone 和 iPad 先把网页加到主屏幕，再从图标打开。提示登录时，用「访问令牌」里的管理员令牌。令牌请自己保管，拿到它就有全部权限。",

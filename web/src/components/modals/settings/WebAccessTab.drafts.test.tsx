@@ -411,6 +411,52 @@ describe("Web Access connection drafts", () => {
     );
   });
 
+  describe("before the first administrator token exists", () => {
+    const sessionOf = (browser: "local" | "token" | "anonymous") => ({
+      ok: true as const,
+      result: {
+        web_access_session: {
+          principal_kind: browser,
+          is_admin: browser === "local",
+          current_browser_signed_in: browser !== "anonymous",
+          login_active: browser === "token",
+          access_token_count: 0,
+          bootstrap_required: true,
+          can_access_global_settings: true,
+        },
+      },
+    });
+
+    it("shows a browser on this computer what is saved, not the defaults", async () => {
+      saved = {
+        ...privateState,
+        config: { ...privateState.config, web_port: 9123 },
+        diagnostics: { running_in_wsl: true },
+      };
+      vi.mocked(api.fetchAccessTokens).mockResolvedValue({
+        ok: true,
+        result: { access_tokens: [] },
+      });
+      vi.mocked(api.fetchWebAccessSession).mockResolvedValueOnce(sessionOf("local"));
+      await render();
+      const lan = button("webAccess.goals.lan.title");
+      expect(lan.querySelector("[data-settings-choice-saved]")).not.toBeNull();
+      expect([...host.querySelectorAll("input")].map((input) => input.value)).toContain("9123");
+      expect(host.textContent).toContain("webAccess.wslHintTitle");
+      expect(host.querySelector('[data-settings-notice="error"]')).toBeNull();
+    });
+
+    it.each(["token", "anonymous"] as const)(
+      "asks for nothing that a browser without administrator access may not read (%s)",
+      async (browser) => {
+        vi.mocked(api.fetchWebAccessSession).mockResolvedValueOnce(sessionOf(browser));
+        await render();
+        expect(api.fetchRemoteAccessState).not.toHaveBeenCalled();
+        expect(api.fetchAccessTokens).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it("shows the current-browser info button only when a help note applies", async () => {
     vi.mocked(api.fetchWebAccessSession).mockResolvedValueOnce({
       ok: true,

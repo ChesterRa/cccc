@@ -113,7 +113,9 @@ address you can open from other networks. This works on Linux, macOS and Windows
 5. To hear when an Agent needs your answer, select **Settings → This instance → Notifications →
    Enable notifications**.
 
-The computer must stay on. To connect without an account, or for the security details, see
+This works only while the computer is on and awake. You can change when it sleeps while
+plugged in, in the system's power settings; if CCCC runs in WSL, use the ones in Windows. To
+connect without an account, or for the security details, see
 [Remote Access](../web-ui.md#remote-access).
 
 ## Common controls

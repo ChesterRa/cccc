@@ -10699,6 +10699,7 @@ Result:
       mode_supported?: boolean
       tailscale_installed?: boolean | null
       tailscale_backend_state?: string | null
+      running_in_wsl?: boolean
       [k: string]: unknown
     }
     config?: {

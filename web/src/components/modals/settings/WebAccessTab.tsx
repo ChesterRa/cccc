@@ -269,7 +269,8 @@ export function WebAccessTab({
         setError(sessionResp.error?.message || t("webAccess.loadFailed"));
         return;
       }
-      if (sessionState.bootstrap_required) {
+      // Until the first administrator token exists, only a browser on this computer may read on.
+      if (sessionState.bootstrap_required && !sessionState.is_admin) {
         setAccessTokens([]);
         setGroups([]);
         setEditingTokenId(null);
@@ -340,7 +341,7 @@ export function WebAccessTab({
       const canAccessGlobal = Boolean(
         sessionState?.can_access_global_settings ?? !(sessionState?.login_active ?? false),
       );
-      if (canAccessGlobal && !sessionState?.bootstrap_required) {
+      if (canAccessGlobal) {
         const tokensResp = await api.fetchAccessTokens();
         if (!isCurrentLoad()) return;
         if (tokensResp.ok && tokensResp.result?.access_tokens) {
