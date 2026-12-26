@@ -388,6 +388,12 @@
     "failed": "Could not update {{group}}. Check the connection and try again.",
     "noActors": "Add an Agent to start this Group."
   },
+  "connectionLost": {
+    "here": "Can’t reach CCCC, so this page is from before the connection was lost. If CCCC is updating or restarting, wait for it to finish. If it isn’t running, run cccc in a terminal on this computer. The page then reconnects by itself.",
+    "elsewhere": "Can’t reach CCCC, so this page is from before the connection was lost. It reconnects by itself once the computer running CCCC can be reached.",
+    "copy": "Copy cccc",
+    "guide": "Start it at sign-in"
+  },
   "connectionInterruptedHint": "The page connection was interrupted. Reconnection is automatic; displayed information may be outdated.",
   "realtimeSocketUnreachable": "realtime connection unreachable",
   "realtimeSubscriptionClosed": "subscription closed by the server",

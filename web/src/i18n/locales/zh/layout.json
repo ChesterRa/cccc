@@ -388,6 +388,12 @@
     "failed": "无法更新 {{group}}，请检查连接后重试。",
     "noActors": "添加智能体后即可启动此工作组。"
   },
+  "connectionLost": {
+    "here": "连不上 CCCC，这一页是断开前的样子。如果它正在更新或重启，等它完成；如果没在运行，在这台电脑的终端里输入 cccc。连上后这一页会自己接上。",
+    "elsewhere": "连不上 CCCC，这一页是断开前的样子。等运行它的那台电脑能连上了，这一页会自己接上。",
+    "copy": "复制 cccc",
+    "guide": "登录后自动启动"
+  },
   "connectionInterruptedHint": "页面连接已中断，正在自动重连；当前显示的信息可能尚未更新。",
   "realtimeSocketUnreachable": "实时连接不可达",
   "realtimeSubscriptionClosed": "订阅被服务端关闭",

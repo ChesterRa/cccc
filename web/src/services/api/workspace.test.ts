@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   fetchWorkspaceListing,
+  fetchWorkspaceFile,
   workspaceContentUrl,
   uploadWorkspaceFile,
   changeWorkspaceEntry,
@@ -121,6 +122,7 @@ describe("workspace API", () => {
     await uploadWorkspaceFile("g", "scope", "/repo", "dir/name.txt", file, controller.signal);
     await changeWorkspaceEntry("g", "scope", "/repo", { operation: "delete", path: "name.txt" });
     await fetchWorkspaceChanges("g", "scope", "/repo", controller.signal);
+    await fetchWorkspaceFile("g", "dir/name.txt", "scope", "/repo");
     for (const [url] of fetchMock.mock.calls)
       expect(new URL(String(url), location).searchParams.get("connect_frame")).toBe("upload-frame");
     const [url, options] = fetchMock.mock.calls[0];
@@ -131,7 +133,7 @@ describe("workspace API", () => {
 });
 
 it("round-trips literal paths and the opened workspace identity through read and save", async () => {
-  const { fetchWorkspaceFile, saveWorkspaceFile } = await import("./workspace");
+  const { saveWorkspaceFile } = await import("./workspace");
   const scope = { scope_key: "scope-a", scope_url: "/project a" };
   const path = String.raw`foo\bar.txt`;
   const fetchMock = vi
@@ -146,6 +148,7 @@ it("round-trips literal paths and the opened workspace identity through read and
       ),
     );
   try {
+    vi.stubGlobal("window", { location: new URL("http://localhost") });
     const opened = await fetchWorkspaceFile("g", path, scope.scope_key, scope.scope_url);
     expect(opened.ok).toBe(true);
     const query = new URL(String(fetchMock.mock.calls[0][0]), "http://localhost").searchParams;
@@ -164,6 +167,7 @@ it("round-trips literal paths and the opened workspace identity through read and
       sha256: "old",
     });
   } finally {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   }
 });

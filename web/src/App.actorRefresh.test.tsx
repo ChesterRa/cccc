@@ -265,7 +265,11 @@ beforeEach(async () => {
   };
   groupViewCache.clear();
   useGroupStore.setState(useGroupStore.getInitialState(), true);
-  useUIStore.setState({ ...useUIStore.getInitialState(), canAccessGlobalSettings: true }, true);
+  // The mocked stream never opens by itself; a page that lost it also asks whether CCCC answers.
+  useUIStore.setState(
+    { ...useUIStore.getInitialState(), canAccessGlobalSettings: true, sseStatus: "connected" },
+    true,
+  );
   useModalStore.setState(useModalStore.getInitialState(), true);
   useComposerStore.setState(useComposerStore.getInitialState(), true);
   useObservabilityStore.setState({ loaded: true });

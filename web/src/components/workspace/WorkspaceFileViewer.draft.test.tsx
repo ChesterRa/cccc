@@ -10,11 +10,16 @@ vi.mock("react-i18next", () => ({
     t: (key: string, opts?: { defaultValue?: string }) => opts?.defaultValue || key,
   }),
 }));
-const { fetchWorkspaceFile, saveWorkspaceFile } = vi.hoisted(() => ({
+const { fetchWorkspaceFile, saveWorkspaceFile, resolveWorkspacePath } = vi.hoisted(() => ({
+  resolveWorkspacePath: vi.fn(),
   fetchWorkspaceFile: vi.fn(),
   saveWorkspaceFile: vi.fn(),
 }));
-vi.mock("../../services/api", () => ({ fetchWorkspaceFile, saveWorkspaceFile }));
+vi.mock("../../services/api", () => ({
+  fetchWorkspaceFile,
+  saveWorkspaceFile,
+  resolveWorkspacePath,
+}));
 let files: WorkspaceFilesController;
 let root: Root;
 let host: HTMLDivElement;
@@ -75,6 +80,10 @@ async function setup() {
       binary: false,
       truncated: false,
     },
+  });
+  resolveWorkspacePath.mockResolvedValue({
+    ok: true,
+    result: { path: "README.txt", is_dir: false },
   });
   await render();
   await act(async () => {
@@ -527,4 +536,125 @@ it("does not reload over an in-flight save", async () => {
     await pending;
   });
   expect(files.file?.content).toBe("submitted");
+});
+
+it("reads a clean file again on explicit path navigation, preserving dirty edits", async () => {
+  await setup();
+  const newDisk = { ...files.file!, content: "next", sha256: "new" };
+  fetchWorkspaceFile.mockResolvedValue({ ok: true, result: newDisk });
+  await act(async () => {
+    await files.locatePath("README.txt");
+  });
+  expect(files.draft).toBe("next");
+  await edit("mine");
+  await act(async () => {
+    await files.locatePath("README.txt");
+  });
+  expect(fetchWorkspaceFile).toHaveBeenCalledTimes(2);
+  expect(files.draft).toBe("mine");
+  expect(files.file?.sha256).toBe("new");
+});
+
+it.each(["typing", "saving", "saved", "another group"])(
+  "does not replace %s with a late same-path read",
+  async (action) => {
+    await setup();
+    const result = { ...files.file!, content: "late", sha256: "late" };
+    let finish!: (r: unknown) => void;
+    fetchWorkspaceFile.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    let read!: Promise<string | null>;
+    await act(async () => {
+      read = files.locatePath("README.txt");
+    });
+    expect(fetchWorkspaceFile).toHaveBeenCalledTimes(2);
+    if (action === "another group") await render(true, "group-2");
+    else await edit("typed");
+    let save!: Promise<boolean>, saved!: (r: unknown) => void;
+    if (action === "saving" || action === "saved") {
+      saveWorkspaceFile.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            saved = resolve;
+          }),
+      );
+      await act(async () => {
+        save = files.saveFile("typed");
+      });
+      if (action === "saving")
+        await act(async () => {
+          await files.locatePath("README.txt");
+        });
+      expect(fetchWorkspaceFile).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        saved({ ok: true, result: { sha256: "written" } });
+        await save;
+      });
+    }
+    await act(async () => {
+      finish({ ok: true, result });
+      await read;
+    });
+    expect(files.fileLoading).toBe(false);
+    if (action === "another group") expect(files.file).toBeNull();
+    else {
+      expect(files.draft).toBe("typed");
+      expect(files.file?.sha256).toBe(action === "typing" ? "old" : "written");
+    }
+  },
+);
+
+it("refuses a different version instead of following a raw download link", async () => {
+  await setup();
+  fetchWorkspaceFile.mockResolvedValue({
+    ok: true,
+    result: { ...files.file, content: "next", sha256: "new" },
+  });
+  const button = host.querySelector<HTMLButtonElement>('button[title="workspaceDownload"]');
+  expect(button).not.toBeNull();
+  await act(async () => button!.click());
+  expect(host.textContent).toContain("This file changed on disk");
+  expect(files.draft).toBe("disk");
+  expect(host.querySelector("a[download]")).toBeNull();
+});
+
+it("downloads the verified UTF-8 bytes once and never replaces an edit or a denied read", async () => {
+  await setup();
+  const content = "\uFEFF初稿\r\n第二行\r\n";
+  fetchWorkspaceFile.mockResolvedValue({
+    ok: true,
+    result: { ...files.file, content, sha256: "same" },
+  });
+  await act(async () => {
+    await files.locatePath("README.txt");
+  });
+  const download = () =>
+    host.querySelector<HTMLButtonElement>('button[title="workspaceDownload"]')!;
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    fetchWorkspaceFile.mockClear();
+    await act(async () => download().click());
+    expect(fetchWorkspaceFile).toHaveBeenCalledOnce();
+    expect(click).toHaveBeenCalledOnce();
+    const blob = create.mock.calls[0][0] as Blob;
+    expect(blob.type).toBe("application/octet-stream");
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new TextEncoder().encode(content));
+    fetchWorkspaceFile.mockResolvedValue({ ok: false, error: { code: "denied" } });
+    await act(async () => download().click());
+    expect(host.textContent).toContain("workspaceDownloadFailed");
+    await edit("unsaved");
+    await act(async () => download().click());
+    expect(host.textContent).toContain("workspaceDownloadUnsaved");
+    expect(click).toHaveBeenCalledOnce();
+    expect(saveWorkspaceFile).not.toHaveBeenCalled();
+    expect(files.draft).toBe("unsaved");
+  } finally {
+    click.mockRestore();
+    create.mockRestore();
+  }
 });

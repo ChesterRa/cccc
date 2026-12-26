@@ -2,6 +2,7 @@ import type { DirItem, DirSuggestion, RuntimeInfo } from "../../types";
 import {
   apiJson,
   asRecord,
+  NO_ANSWER_CODES,
   pingRequestKey,
   RECENT_BOOTSTRAP_READ_TTL_MS,
   reuseRecentReadRequest,
@@ -26,6 +27,14 @@ export async function fetchPing(options?: { includeHome?: boolean }) {
       };
     }>(`/api/v1/ping${suffix}`),
   );
+}
+
+/** Whether CCCC answers right now. A reply of its own counts, an error included. */
+export async function ccccAnswers(timeoutMs: number): Promise<boolean> {
+  const response = await apiJson<unknown>("/api/v1/ping", {
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return response.ok || !NO_ANSWER_CODES.has(response.error.code);
 }
 
 export async function fetchRuntimes() {

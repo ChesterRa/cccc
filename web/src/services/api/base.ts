@@ -49,6 +49,14 @@ const sharedReadRequests = new Map<string, SharedReadPromise>();
 const recentReadResponses = new Map<string, RecentReadEntry>();
 const recentReadGenerations = new Map<string, number>();
 
+/** Failures of the request itself: CCCC never answered, whatever stood in for it did. */
+export const NO_ANSWER_CODES: ReadonlySet<string> = new Set([
+  "NETWORK_ERROR",
+  "EMPTY_RESPONSE",
+  "HTTP_ERROR",
+  "PARSE_ERROR",
+]);
+
 export const RECENT_BOOTSTRAP_READ_TTL_MS = 1000;
 
 let globalReadEpoch = 0;

@@ -1097,6 +1097,8 @@
   "workspaceViewSource": "View source",
   "workspacePreview": "Preview",
   "workspaceDownload": "Download file",
+  "workspaceDownloadFailed": "Could not verify the file. Download canceled. Try again.",
+  "workspaceDownloadUnsaved": "Save your edits before downloading this file.",
   "workspaceVideoUnavailable": "This video could not be loaded or its format is not supported by your browser. Download the file to open it in another player.",
   "workspaceTooLarge": "This file is too large for the text viewer ({{size}}). You can download it.",
   "workspaceLoading": "Loading…",

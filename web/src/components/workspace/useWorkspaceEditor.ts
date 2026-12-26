@@ -3,7 +3,7 @@ import * as api from "../../services/api";
 import { finishWorkspaceNavigation, setWorkspaceDirty } from "../../stores/workspaceNavigation";
 import type { WorkspaceFile } from "../../types";
 
-export type WorkspaceOpenFileOptions = { reload?: boolean; fragment?: string };
+export type WorkspaceOpenFileOptions = { reload?: boolean; fragment?: string; recheck?: boolean };
 export type WorkspaceFileNavigation = { fragment: string };
 
 /** Scope keys and file names can themselves contain colons (for example on Windows). */
@@ -36,6 +36,7 @@ export function useWorkspaceEditor(
   const entryChange = useRef(false);
   const [changingEntries, setChangingEntries] = useState(false);
   const fileRequest = useRef(0);
+  const rechecking = useRef(-1);
   const groupGeneration = useRef(0);
   const currentGroup = useRef(groupId);
   const currentScope = useRef({ scopeKey, scopeUrl });
@@ -105,6 +106,11 @@ export function useWorkspaceEditor(
         return;
       updateDraft(value);
       if (file) {
+        // Typing wins even if it is saved before the older disk read comes back.
+        if (fileRequest.current === rechecking.current) {
+          fileRequest.current += 1;
+          setFileLoading(false);
+        }
         const key = scopeFileKey(file.scope_key, file.scope_url, file.path);
         // The old disk content is still an edit if a pending save is replacing it.
         if (value === file.content && !pendingSaves.current.has(key)) drafts.current.delete(key);
@@ -122,12 +128,13 @@ export function useWorkspaceEditor(
       setPathLoading(false);
       setPathFailure(null);
       const destination = options?.fragment ? { fragment: options.fragment } : null;
-      if (
-        !options?.reload &&
-        file?.path === path &&
-        file.scope_key === scopeKey &&
-        file.scope_url === scopeUrl
-      ) {
+      const same =
+        file?.path === path && file.scope_key === scopeKey && file.scope_url === scopeUrl;
+      // A path in a new message can refer to a revision of the file already on screen.
+      // Unlike a confirmed reload, following it never discards edits.
+      const recheck =
+        same && options?.recheck && !drafts.current.has(key) && !pendingSaves.current.has(key);
+      if (!options?.reload && same && !recheck) {
         if (pathLoading || selectedPath !== path || destination) {
           fileRequest.current += 1;
           setSelectedPath(path);
@@ -138,6 +145,7 @@ export function useWorkspaceEditor(
         return path;
       }
       const request = ++fileRequest.current;
+      if (recheck) rechecking.current = request;
       setNavigation(null);
       setFileLoading(true);
       setFileError("");
@@ -177,7 +185,7 @@ export function useWorkspaceEditor(
       setNavigation(destination);
       updateDraft(targetDraft ? targetDraft.draft : response.result.content);
       setSaving(pendingSaves.current.has(resolvedKey));
-      if (options?.reload) setReloadVersion((version) => version + 1);
+      if (options?.reload || recheck) setReloadVersion((version) => version + 1);
       return response.result.path;
     },
     [groupId, scopeKey, scopeUrl, file, selectedPath, pathLoading, onOpenPath, publishDirty],
@@ -208,7 +216,7 @@ export function useWorkspaceEditor(
         onLocatePath(response.result.path, true);
         return null;
       }
-      const opened = await openFile(response.result.path);
+      const opened = await openFile(response.result.path, { recheck: true });
       if (opened !== null) onLocatePath(opened, false);
       return opened;
     },

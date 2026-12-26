@@ -7,6 +7,8 @@ const AppModals = lazy(() =>
   import("./components/AppModals").then((m) => ({ default: m.AppModals })),
 );
 import { ReleaseUpdateNotice, WebUpdateNotice } from "./components/app/WebUpdateNotice";
+import { ConnectionNotice } from "./components/app/ConnectionNotice";
+import { useCcccUnreachable } from "./hooks/useCcccUnreachable";
 import { AppFeedback } from "./components/app/AppFeedback";
 import { DaemonVersionNotice } from "./components/app/DaemonVersionNotice";
 import { useCodexVoiceShell } from "./features/codexVoice/useCodexVoiceShell";
@@ -536,7 +538,13 @@ export default function App({
     sseStatus,
     showError,
   );
-  const hasNotice = Boolean(daemonVersionMismatch || webUpdateAvailable || releaseUpdate.notice);
+  // An embedded workbench has its own reconnecting page around it.
+  const ccccUnreachable = useCcccUnreachable(
+    !connectEmbedded && !!selectedGroupId && sseStatus !== "connected",
+  );
+  const hasNotice = Boolean(
+    ccccUnreachable || daemonVersionMismatch || webUpdateAvailable || releaseUpdate.notice,
+  );
   const topNoticeRef = React.useRef<HTMLDivElement>(null);
   const [topNoticeHeight, setTopNoticeHeight] = React.useState(0);
 
@@ -587,7 +595,9 @@ export default function App({
             maxHeight: "max(4.5rem, min(14rem, calc(var(--app-viewport-height, 100dvh) - 200px)))",
           }}
         >
-          {daemonVersionMismatch ? (
+          {ccccUnreachable ? (
+            <ConnectionNotice />
+          ) : daemonVersionMismatch ? (
             <DaemonVersionNotice
               difference={daemonVersionMismatch}
               onDismiss={dismissDaemonVersionMismatch}

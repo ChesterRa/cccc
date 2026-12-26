@@ -1,5 +1,5 @@
 import { toolbarIconKey } from "../ui/toolbarKey";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Code, Download, Eye, ExternalLink, Paperclip, RotateCcw, Save, X } from "lucide-react";
 import { LcdIcon } from "../Icons";
@@ -9,6 +9,8 @@ import type { WorkspaceFile } from "../../types";
 import { baseName } from "./workspaceTreeModel";
 import { applyEditorText, editorText, formatBytes } from "./workspaceText";
 import { workspaceContentUrl } from "../../services/api/workspace";
+import { fetchWorkspaceFile } from "../../services/api";
+import { frameAccessPaused } from "../../features/connect/frameAccess";
 import { WorkspaceFilePreview } from "./WorkspaceFilePreview";
 import { workspacePreviewKind } from "./workspacePreview";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
@@ -88,6 +90,55 @@ function FileViewer({
   const preview = kind !== "text" && !showSource;
   const dirty = draft !== file.content;
   const editable = !readOnly && !preview && !file.binary && !file.truncated;
+  const [download, setDownload] = useState<"" | "checking" | "changed" | "failed" | "unsaved">("");
+  const check = useRef(0);
+  useLayoutEffect(() => {
+    setDownload("");
+    return () => {
+      check.current += 1;
+    };
+  }, [file, dirty, loading, saving, visible]);
+  const downloadText = async () => {
+    if (dirty) return setDownload("unsaved");
+    const request = ++check.current;
+    setDownload("checking");
+    try {
+      const response = await fetchWorkspaceFile(groupId, file.path, file.scope_key, file.scope_url);
+      if (request !== check.current) return;
+      if (!response.ok || frameAccessPaused()) return setDownload("failed");
+      const current = response.result;
+      if (
+        current.path !== file.path ||
+        current.truncated ||
+        current.binary ||
+        !current.sha256 ||
+        current.sha256 !== file.sha256 ||
+        current.content !== file.content
+      )
+        return setDownload("changed");
+      // A second request by path could download a later revision than the one just checked.
+      const url = URL.createObjectURL(
+        new Blob([current.content], { type: "application/octet-stream" }),
+      );
+      const link = document.createElement("a");
+      link.download = baseName(file.path);
+      link.href = url;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setDownload("");
+    } catch {
+      if (check.current === request) setDownload("failed");
+    }
+  };
+  const downloadError =
+    download === "failed"
+      ? t("workspaceDownloadFailed")
+      : download === "unsaved"
+        ? t("workspaceDownloadUnsaved")
+        : "";
+  const changed = conflict || download === "changed";
   const contentUrl =
     workspaceContentUrl(groupId, file) +
     (reloadVersion ? `&reload=${reloadVersion}` : "") +
@@ -170,16 +221,30 @@ function FileViewer({
             <LcdIcon icon={ExternalLink} glyph="external-link" className="h-3.5 w-3.5" />
           </a>
         )}
-        <a
-          href={workspaceContentUrl(groupId, file, true)}
-          download={baseName(file.path)}
-          title={t("workspaceDownload")}
-          aria-label={t("workspaceDownload")}
-          className={fileActionClass}
-          data-lcd-key
-        >
-          <LcdIcon icon={Download} glyph="download" className="h-3.5 w-3.5" />
-        </a>
+        {!file.truncated && !file.binary ? (
+          <button
+            type="button"
+            title={t("workspaceDownload")}
+            aria-label={t("workspaceDownload")}
+            className={fileActionClass}
+            data-lcd-key
+            disabled={loading || saving || download === "checking"}
+            onClick={() => void downloadText()}
+          >
+            <LcdIcon icon={Download} glyph="download" className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <a
+            href={workspaceContentUrl(groupId, file, true)}
+            download={baseName(file.path)}
+            title={t("workspaceDownload")}
+            aria-label={t("workspaceDownload")}
+            className={fileActionClass}
+            data-lcd-key
+          >
+            <LcdIcon icon={Download} glyph="download" className="h-3.5 w-3.5" />
+          </a>
+        )}
         <button
           type="button"
           onClick={onAttach}
@@ -224,7 +289,7 @@ function FileViewer({
         )}
       </div>
 
-      {error ? (
+      {error || downloadError || changed ? (
         <div
           className={classNames(
             "flex items-center gap-2 px-3 py-2 text-xs",
@@ -233,14 +298,14 @@ function FileViewer({
           data-status-tone="error"
         >
           <span className="min-w-0 flex-1">
-            {conflict
+            {changed
               ? t("workspaceConflict", {
                   defaultValue:
                     "This file changed on disk since you opened it. Reload to see the latest version.",
                 })
-              : error}
+              : error || downloadError}
           </span>
-          {conflict ? (
+          {changed ? (
             <button
               type="button"
               onClick={requestReload}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import * as api from "../../../services/api";
+import { NO_ANSWER_CODES } from "../../../services/api/base";
 import type {
   KeepRefusal,
   LastUpdate,
@@ -31,10 +32,6 @@ import { primaryButtonClass, secondaryButtonClass } from "./types";
 // CCCC answers with this update's result.
 const RETURN_POLL_MS = 2000;
 const RETURN_PATIENCE_MS = 5 * 60 * 1000;
-
-// Failures of the request itself. CCCC never answered them, so the update may
-// or may not have started; only CCCC's own error says it did not.
-const NO_ANSWER = new Set(["NETWORK_ERROR", "EMPTY_RESPONSE", "HTTP_ERROR", "PARSE_ERROR"]);
 
 // What ends the wait: this update's own transaction or, when the answer to
 // the start was lost, a result for this version recorded after the one CCCC
@@ -242,7 +239,8 @@ export function UpdateTab({
     const transaction = response.ok ? response.result?.transaction : undefined;
     if (response.ok && response.result?.accepted === true && transaction) {
       setPhase({ ...waiting, awaiting: { transaction }, lost: false });
-    } else if (!response.ok && !NO_ANSWER.has(response.error.code)) {
+    } else if (!response.ok && !NO_ANSWER_CODES.has(response.error.code)) {
+      // Only CCCC's own error says the update did not start.
       setPhase({ kind: "rejected", target, reason: response.error.message });
     } else if (
       target.source === "local" &&

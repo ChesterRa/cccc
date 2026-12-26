@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchWorkspaceFile, workspaceContentUrl } from "../../../services/api/workspace";
 import type { WorkspaceResource } from "../../../stores/useResourcePanelStore";
@@ -20,6 +20,7 @@ type Loaded = { key: string; file: WorkspaceFile } | { key: string; error: strin
 export function WorkspaceResourceView({
   groupId,
   resource,
+  editorFile,
   draft,
   isDark,
   onOpenFile,
@@ -28,6 +29,7 @@ export function WorkspaceResourceView({
 }: {
   groupId: string;
   resource: WorkspaceResource;
+  editorFile: WorkspaceFile | null;
   draft: string | null;
   isDark: boolean;
   /** On screen; a hidden player is paused. */
@@ -40,6 +42,7 @@ export function WorkspaceResourceView({
   const { path, scopeKey, scopeUrl } = resource;
   const key = JSON.stringify([groupId, scopeKey, scopeUrl, path]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const initialFile = useRef(editorFile);
   // A link's page in a PDF stays in its address, as in the file view: dropping it later would
   // load the PDF again from the first page.
   const [fragment, setFragment] = useState({ key, value: navigation?.fragment ?? "" });
@@ -47,6 +50,17 @@ export function WorkspaceResourceView({
     if (navigation) setFragment({ key, value: navigation.fragment });
   }, [key, navigation]);
   useEffect(() => {
+    // Read independently on entry. A later read in the editor (e.g. from a new message)
+    // supersedes this side's copy, including any request still in flight.
+    if (
+      editorFile &&
+      editorFile !== initialFile.current &&
+      editorFile.scope_key === scopeKey &&
+      editorFile.scope_url === scopeUrl
+    ) {
+      setLoaded({ key, file: editorFile });
+      return;
+    }
     let live = true;
     void fetchWorkspaceFile(groupId, path, scopeKey, scopeUrl).then(
       (response) => {
@@ -64,7 +78,7 @@ export function WorkspaceResourceView({
     return () => {
       live = false;
     };
-  }, [groupId, key, path, scopeKey, scopeUrl, t]);
+  }, [groupId, key, path, scopeKey, scopeUrl, t, editorFile]);
 
   if (!loaded || loaded.key !== key)
     return (

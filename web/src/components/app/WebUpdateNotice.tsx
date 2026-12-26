@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next";
 import type { ReleaseNotice } from "../../services/api/update";
 import { useNoticeFocusRestore } from "./useNoticeFocusRestore";
 
-const actionFocusClass =
+export const noticeFocusClass =
   "focus-visible:outline-2 focus-visible:outline-[var(--color-border-focus)]";
-const actionClass = `min-h-9 rounded-md border border-[var(--color-border-primary)] px-3 ${actionFocusClass}`;
+export const noticeActionClass = `min-h-9 rounded-md border border-[var(--color-border-primary)] px-3 ${noticeFocusClass}`;
 
-function UpdateNotice({ message, children }: { message: string; children: ReactNode }) {
+/** One line across the top of the page, with what can be done about it. */
+export function TopNotice({ message, children }: { message: string; children?: ReactNode }) {
   const { rootRef, onFocusCapture } = useNoticeFocusRestore();
 
   return (
@@ -36,21 +37,21 @@ export function WebUpdateNotice({
   const { t } = useTranslation("layout");
 
   return (
-    <UpdateNotice message={t("webUpdateAvailable")}>
+    <TopNotice message={t("webUpdateAvailable")}>
       <button
         type="button"
         data-lcd-key
-        className={actionClass}
+        className={noticeActionClass}
         onClick={() => {
           if (window.confirm(t("webUpdateReloadConfirm"))) onReload();
         }}
       >
         {t("webUpdateReload")}
       </button>
-      <button type="button" data-lcd-key className={actionClass} onClick={onDismiss}>
+      <button type="button" data-lcd-key className={noticeActionClass} onClick={onDismiss}>
         {t("webUpdateLater")}
       </button>
-    </UpdateNotice>
+    </TopNotice>
   );
 }
 
@@ -65,21 +66,21 @@ export function ReleaseUpdateNotice({
 }) {
   const { t } = useTranslation(["layout", "settings", "common"]);
   return (
-    <UpdateNotice message={t("releaseUpdateAvailable", { version: notice.version })}>
+    <TopNotice message={t("releaseUpdateAvailable", { version: notice.version })}>
       <a
         href={notice.release_notes_url}
         target="_blank"
         rel="noreferrer"
-        className={`inline-flex min-h-9 items-center px-2 underline ${actionFocusClass}`}
+        className={`inline-flex min-h-9 items-center px-2 underline ${noticeFocusClass}`}
       >
         {t("settings:update.releaseNotes")}
       </a>
-      <button type="button" data-lcd-key className={actionClass} onClick={onOpenUpdate}>
+      <button type="button" data-lcd-key className={noticeActionClass} onClick={onOpenUpdate}>
         {t("releaseUpdateView")}
       </button>
-      <button type="button" data-lcd-key className={actionClass} onClick={onDismiss}>
+      <button type="button" data-lcd-key className={noticeActionClass} onClick={onDismiss}>
         {t("common:dismiss")}
       </button>
-    </UpdateNotice>
+    </TopNotice>
   );
 }

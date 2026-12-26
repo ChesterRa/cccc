@@ -1097,6 +1097,8 @@
   "workspaceViewSource": "ソースを表示",
   "workspacePreview": "プレビュー",
   "workspaceDownload": "ファイルをダウンロード",
+  "workspaceDownloadFailed": "ファイルを確認できず、ダウンロードを中止しました。もう一度お試しください。",
+  "workspaceDownloadUnsaved": "未保存の編集があります。保存してからダウンロードしてください。",
   "workspaceVideoUnavailable": "動画を読み込めないか、ブラウザーが形式に対応していません。ファイルをダウンロードして別のプレーヤーで開いてください。",
   "workspaceTooLarge": "テキスト表示にはファイルが大きすぎます（{{size}}）。ダウンロードして確認できます。",
   "workspaceLoading": "読み込み中…",

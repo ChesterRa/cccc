@@ -1097,6 +1097,8 @@
   "workspaceViewSource": "查看源码",
   "workspacePreview": "预览",
   "workspaceDownload": "下载文件",
+  "workspaceDownloadFailed": "未能核对文件，下载已取消。请重试。",
+  "workspaceDownloadUnsaved": "文件有未保存的编辑。请先保存，再下载。",
   "workspaceVideoUnavailable": "无法加载此视频，或浏览器不支持其编码格式。你可以下载文件，用其他播放器打开。",
   "workspaceTooLarge": "文件太大，无法预览文本（{{size}}）。你可以下载文件查看。",
   "workspaceLoading": "加载中…",

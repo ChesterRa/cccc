@@ -106,7 +106,9 @@ export async function fetchWorkspaceFile(
   scopeUrl: string,
 ): Promise<ApiResponse<WorkspaceFile>> {
   const response = await apiJson<unknown>(
-    `${groupPath(groupId, "file")}?${new URLSearchParams({ path, scope_key: scopeKey, scope_url: scopeUrl })}`,
+    withAuthToken(
+      `${groupPath(groupId, "file")}?${new URLSearchParams({ path, scope_key: scopeKey, scope_url: scopeUrl })}`,
+    ),
   );
   if (!response.ok) return response;
   const result = asRecord(response.result);
@@ -115,6 +117,7 @@ export async function fetchWorkspaceFile(
     result.scope_key !== scopeKey ||
     result.scope_url !== scopeUrl ||
     typeof result.path !== "string" ||
+    typeof result.content !== "string" ||
     typeof result.sha256 !== "string"
   ) {
     return invalidResponse<WorkspaceFile>("Invalid workspace file response");
@@ -125,7 +128,7 @@ export async function fetchWorkspaceFile(
       scope_key: scopeKey,
       scope_url: scopeUrl,
       path: result.path,
-      content: typeof result.content === "string" ? result.content : "",
+      content: result.content,
       bytes: typeof result.bytes === "number" ? result.bytes : 0,
       mime_type: typeof result.mime_type === "string" ? result.mime_type : "",
       binary: result.binary === true,

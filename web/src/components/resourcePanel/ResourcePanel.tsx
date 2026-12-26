@@ -1201,6 +1201,7 @@ export function ResourcePanel({
                     <WorkspaceResourceView
                       groupId={groupId}
                       resource={tab}
+                      editorFile={files.file?.path === tab.path ? files.file : null}
                       draft={files.getFileDraft(tab.path, tab.scopeKey, tab.scopeUrl)}
                       isDark={isDark}
                       // Following a link makes this side current, since a click inside a

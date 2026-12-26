@@ -144,6 +144,12 @@ the normal Group lifecycle color. The badge text still describes the Group's
 runtime state (for example, Idle); hover or focus exposes connection details.
 No separate connection subtitle or extra dot is shown on desktop or mobile.
 
+If CCCC itself stops answering for several seconds while the page is in view, a line across
+the top says that the page is from before the connection was lost. When opened through
+localhost or a loopback address, it also gives the command that starts CCCC. The line goes
+away when the page reconnects, and unsent text stays in the message box. A dropped connection
+alone does not bring it up while CCCC still answers.
+
 Opening a Group or message link selects that Group. Otherwise, the browser
 restores its last selected Group. If that Group is no longer available, the UI
 opens the first unarchived Group in sidebar order, or the first Group in that
@@ -644,6 +650,15 @@ including updated media at the same path. With unsaved edits, it asks before dis
 canceling or a failed read keeps the draft. Edits made while the reload is waiting are also
 retained. Reload is unavailable during a save. This check does not lock out external editors
 or agents.
+
+Following a file path in a message or using **Go to file or folder** checks the saved
+file again even when it is already open. Unsaved edits and saves in progress stay in
+place. To keep the copy you reviewed, send it as an attachment.
+
+For a text file that fits in the viewer, **Download file** checks the saved version
+against the one you opened. If it changed, reload and review it first. Save any edits
+before downloading. The file tree's download action and downloads of binary or oversized
+files still read directly from disk.
 
 The tree shows workspace files by default, including untracked and Git-ignored files.
 Git's own root metadata directory remains hidden. Use **File browser options → Hide

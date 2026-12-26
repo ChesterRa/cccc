@@ -51,6 +51,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- If an open Group page loses contact with CCCC and repeated checks fail, it now warns
+  that the page is out of date. At a loopback address it also shows how to start CCCC.
+- Following a revised file's path in Messages could leave the previous text on screen.
+  The viewer now reads it again and checks a complete text file before downloading, so
+  you can review a change on disk before taking the file.
 - On a phone, the sidebar now closes when the Group you just created opens.
 - In CCCC Connect, the open remote instance now has its own **Waiting for you**
   list where you can answer requests. The sidebar identifies the instance its list covers.
