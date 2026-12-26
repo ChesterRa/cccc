@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   through a Windows batch file.
 - The coordination brief's form puts the goal and constraints first and folds the optional
   current focus and project background. It says "Unsaved" only after you change something.
+- After you change the constraints in the coordination brief, agents that CCCC starts now
+  get one line with a later message, telling them to read the current ones. Before, only
+  sessions you opened yourself on this computer did. It does not wake an agent or stop work
+  in progress, and Web models and sessions on other computers do not get it.
 - The summary agents read when they start or resume work now lists all of the Group's
   constraints if they all fit, instead of at most six.
 

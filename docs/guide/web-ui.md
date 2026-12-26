@@ -1874,7 +1874,10 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   Expand **Coordination brief** for the constraints and project background, or
   use Edit directly. The disclosure stays open while editing. The form puts the
   goal and constraints first; current focus and project background are optional
-  and stay folded until they hold text.
+  and stay folded until they hold text. After you change the constraints,
+  terminal, managed and ACP agents that CCCC starts and sessions you opened on
+  this computer get one line with a later message, telling them to read the
+  current ones. It does not stop work in progress.
   While there are tasks to show, Planned, Active and Done stay as columns, empty
   ones included, so each remains a drop target; when there are none, or none
   match the search and attention filters, the board says so instead. Dragging a

@@ -2692,6 +2692,8 @@ mod tests {
             "owner without source_id uses untargeted observation"
         );
 
+        // A change between Start and the very first message must be visible.
+        crate::ops::team_rules::changed(&home, &group.group_id);
         let ledger_path = store.ledger_path(&group.group_id).expect("ledger");
         let mut event = Event::new("chat.message", &group.group_id);
         event.by = "user".into();
@@ -2730,7 +2732,9 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
             let received = std::fs::read_to_string(&output).unwrap_or_default();
-            if received.contains("untargeted-owner-payload") {
+            if received.contains("untargeted-owner-payload")
+                && received.contains(&crate::ops::team_rules::delivery_line(&group.group_id))
+            {
                 break;
             }
             assert!(

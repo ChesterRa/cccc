@@ -7,6 +7,7 @@ use super::protocol::{
 };
 use super::receipt::{AgentIdentity, ShutdownMode, ShutdownReport};
 use super::transport::Paths;
+use crate::ops::team_rules;
 use cccc_core::HomeLayout;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +48,7 @@ struct MemberRegistration {
     start: Option<OperationId>,
     start_pending: bool,
     waiter: Weak<StartWaiter>,
+    rules_told: AtomicU64,
     terminal_exited: AtomicBool,
     confirmed_exit: ExitConfirmation,
 }
@@ -98,6 +100,7 @@ impl Controller {
             actor: actor.clone(),
             start: Some(operation.clone()),
             start_pending: true,
+            rules_told: AtomicU64::new(team_rules::generation(&self.home, &actor.group_id)),
             waiter,
             terminal_exited: AtomicBool::new(false),
             confirmed_exit: Default::default(),
@@ -191,6 +194,7 @@ pub(super) fn initialize(home: &HomeLayout) -> io::Result<super::StartupRetained
                 key,
                 Arc::new(MemberRegistration {
                     client: client.clone(),
+                    rules_told: AtomicU64::new(team_rules::generation(home, &actor.group_id)),
                     actor,
                     start: None,
                     start_pending: false,
@@ -1327,6 +1331,7 @@ fn replace_start(
                 key,
                 Arc::new(MemberRegistration {
                     client: previous.client.clone(),
+                    rules_told: AtomicU64::new(previous.rules_told.load(Ordering::Acquire)),
                     actor,
                     start: previous.start.clone(),
                     start_pending: false,
@@ -1622,6 +1627,40 @@ fn readable_by_host(
     (group, actor)
 }
 
+// Only the daemon sees committed brief changes. Include the pointer in the
+// existing input and digest, so a retained, older owner can carry it too.
+fn try_rules_line(mutation: &mut Mutation, limit: usize) -> bool {
+    let Mutation::Submit { text, source, .. } = mutation else {
+        return false;
+    };
+    let original = text.len();
+    text.push_str("\n\n");
+    text.push_str(&team_rules::delivery_line(&source.actor.group_id));
+    // Reserve the JSON envelope (op, two u64s and mutation) and final newline.
+    // The digest is fixed-width. Only a pending change pays this size check.
+    let fits = serde_json::to_vec(&*mutation).is_ok_and(|frame| frame.len() + 128 <= limit);
+    if let Mutation::Submit { text, source, .. } = mutation {
+        if fits {
+            source.input_sha256 = format!("{:x}", Sha256::digest(text.as_bytes()));
+        } else {
+            text.truncate(original);
+        }
+    }
+    fits
+}
+
+fn rules_accepted(result: &serde_json::Value) -> bool {
+    use crate::ops::local_headless::BatchSubmission;
+    match result["backend"].as_str() {
+        Some("pty") => result["outcome"] == "accepted",
+        Some("managed" | "deepseek") => matches!(
+            BatchSubmission::from_owner_result(result),
+            Some(BatchSubmission::Accepted(_))
+        ),
+        _ => false,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn submit(
     home: &HomeLayout,
@@ -1666,10 +1705,40 @@ pub(super) fn submit(
         event_ids: events.iter().map(|event| event.id.clone()).collect(),
         input_sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
     };
-    let source_key = source.clone();
+    let member = controller
+        .registration(&group.group_id, &actor.id)?
+        .filter(|entry| {
+            // A setup terminal can acquire a managed generation without another Start.
+            Arc::ptr_eq(&entry.client, &client)
+                && same_member(&entry.actor, &snapshot.actor)
+                && (entry.actor.generation.is_none()
+                    || entry.actor.generation == snapshot.actor.generation)
+        });
+    // A retry can follow a rule change or an accepted notice. Both forms of
+    // this exact input must resolve the original operation, never another write.
+    let same_input = |old: &OperationSource| {
+        old == &source
+            || (old.actor == source.actor
+                && old.event_ids == source.event_ids
+                && old.input_sha256
+                    == format!(
+                        "{:x}",
+                        Sha256::digest(
+                            format!("{text}\n\n{}", team_rules::delivery_line(&group.group_id))
+                                .as_bytes()
+                        )
+                    ))
+    };
+    let mut source_key = source.clone();
     let known = {
         let deliveries = controller.deliveries.lock().map_err(poisoned)?;
-        let known = deliveries.get(&source_key).cloned();
+        let known = deliveries
+            .iter()
+            .find(|(key, _)| same_input(key))
+            .map(|(key, operation)| {
+                source_key.clone_from(key);
+                operation.clone()
+            });
         if target.is_some()
             && ((known
                 .as_ref()
@@ -1690,13 +1759,29 @@ pub(super) fn submit(
         }
         known
     };
+    let mut sent_rules = None;
     let operation = match known {
         Some(operation) => {
             started.store(true, Ordering::Release);
             operation
         }
         None => {
-            let existing = client.find(&source)?;
+            let existing = if member.as_ref().is_some_and(|entry| entry.start.is_none())
+                && let Some(first) = source.event_ids.first()
+            {
+                // After takeover only the owner still knows the exact input.
+                client
+                    .find_event(&group.group_id, &actor.id, &actor.created_at, first)?
+                    .into_iter()
+                    .filter(|fact| same_input(&fact.source))
+                    .map(|fact| {
+                        source_key = fact.source;
+                        fact.operation
+                    })
+                    .collect()
+            } else {
+                client.find(&source)?
+            };
             if existing.len() > 1 {
                 return Err(io::Error::other(
                     "multiple executions match the same delivery",
@@ -1733,13 +1818,22 @@ pub(super) fn submit(
                     ));
                 }
                 let (group, actor) = readable_by_host(group, actor, snapshot.structured.as_ref());
-                let mutation = Mutation::Submit {
+                let mut mutation = Mutation::Submit {
                     source,
                     group: Box::new(group),
                     actor: Box::new(actor),
                     events: events.to_vec(),
                     text: text.into(),
                 };
+                if let Some(member) = &member {
+                    let generation = team_rules::generation(home, &member.actor.group_id);
+                    if generation > member.rules_told.load(Ordering::Acquire)
+                        && try_rules_line(&mut mutation, super::protocol::MAX_FRAME_BYTES)
+                    {
+                        source_key.clone_from(mutation.source().expect("delivery source"));
+                        sent_rules = Some((&member.rules_told, generation));
+                    }
+                }
                 let admitted = client.mutate_tracked(mutation, |operation| {
                     let mut deliveries = controller.deliveries.lock().map_err(poisoned)?;
                     if deliveries.len() >= 4096 {
@@ -1778,6 +1872,11 @@ pub(super) fn submit(
         match client.query(&operation)? {
             OperationState::Finished { result } => {
                 let result = result.map_err(io::Error::other)?;
+                if let Some((told, generation)) = sent_rules
+                    && rules_accepted(&result)
+                {
+                    told.fetch_max(generation, Ordering::AcqRel);
+                }
                 let not_started = result.get("started").and_then(serde_json::Value::as_bool)
                     == Some(false)
                     && matches!(
@@ -2613,6 +2712,58 @@ mod tests {
         // A terminal's launched runtime is already in the member it is given.
         let (_, terminal) = readable_by_host(&group, &kept, None);
         assert_eq!(terminal.runtime, kept.runtime);
+    }
+
+    #[test]
+    fn a_rules_notice_needs_room_in_the_owner_request_and_a_positive_receipt() {
+        use crate::ops::local_headless::BatchSubmission;
+        use serde_json::json;
+        let temp = tempfile::tempdir().expect("fixture directory");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let group = cccc_core::GroupStore::new(home)
+            .expect("store")
+            .create("Team", "")
+            .expect("group");
+        let actor = cccc_contracts::Actor::new("test");
+        let mut request = Mutation::Submit {
+            source: OperationSource {
+                actor: ActorRef {
+                    group_id: group.group_id.clone(),
+                    actor_id: actor.id.clone(),
+                    actor_created_at: actor.created_at.clone(),
+                    generation: Some("session".into()),
+                },
+                event_ids: vec!["event".into()],
+                input_sha256: format!("{:x}", Sha256::digest(b"original")),
+            },
+            group: Box::new(group),
+            actor: Box::new(actor),
+            events: vec![],
+            text: "original".into(),
+        };
+        let before = serde_json::to_vec(&request).expect("original");
+        assert!(!try_rules_line(&mut request, before.len() + 128));
+        assert_eq!(serde_json::to_vec(&request).expect("unchanged"), before);
+        assert!(try_rules_line(
+            &mut request,
+            super::super::protocol::MAX_FRAME_BYTES
+        ));
+        for outcome in [
+            BatchSubmission::Deferred,
+            BatchSubmission::Withheld,
+            BatchSubmission::Unconfirmed,
+        ] {
+            assert!(!rules_accepted(&outcome.owner_result(false)));
+        }
+        assert!(rules_accepted(
+            &BatchSubmission::Accepted(None).owner_result(true)
+        ));
+        assert!(rules_accepted(
+            &json!({"backend":"deepseek","outcome":"Completed"})
+        ));
+        for outcome in ["not_written", "uncertain", "withheld"] {
+            assert!(!rules_accepted(&json!({"backend":"pty","outcome":outcome})));
+        }
     }
 
     #[test]

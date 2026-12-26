@@ -100,7 +100,8 @@ Permission: `foreman` or `user`.
 
 Notes:
 - Partial patch: only provided fields are updated. A provided `constraints` replaces the whole list.
-- A committed change to `constraints` is announced to running local native sessions on their next delivery
+- A committed change to `constraints` is announced to running local native sessions and
+  daemon-launched PTY, managed and ACP members on their next delivery
   that has room for it, as a pointer to the current rules (see "Team-rules notice" in
   `CCCC_DAEMON_IPC_V1.md`). Writing the same list again announces nothing. An absent list and an
   empty list are equivalent for the notice. Clearing a nonempty list still announces a change.

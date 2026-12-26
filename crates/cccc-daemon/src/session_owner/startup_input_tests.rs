@@ -96,6 +96,8 @@ def read_submission():
 Path('first').write_bytes(read_submission())
 os.write(1, b'\x1b[2J\x1b[HWorking')
 Path('second').write_bytes(read_submission())
+Path('third').write_bytes(read_submission())
+Path('fourth').write_bytes(read_submission())
 import time
 time.sleep(30)
 "#,
@@ -158,6 +160,9 @@ time.sleep(30)
     let waiting = keep();
     assert_eq!(waiting.started_at, terminal.started_at);
     assert!(waiting.running && waiting.startup_input_pending);
+    // The retained session is already monitored even before the first input.
+    let changed = || crate::ops::team_rules::changed(&home, &group.group_id);
+    changed();
     assert_eq!(send(&first, "first")["outcome"], "not_written");
     assert!(!temp.path().join("choice").exists());
     super::runtime::write(&group.group_id, &actor.id, b"a")
@@ -173,9 +178,18 @@ time.sleep(30)
         crate::ops::runtime_delivery::DeliveryOutcome::Accepted(None),
     )
     .expect("durable accepted delivery");
-    wait_until(|| {
-        std::fs::read_to_string(temp.path().join("first")).is_ok_and(|text| text == "first")
-    });
+    let check_input = |name: &str, notice: bool| {
+        wait_until(|| std::fs::metadata(temp.path().join(name)).is_ok_and(|meta| meta.len() > 0));
+        let text = std::fs::read_to_string(temp.path().join(name)).expect("input");
+        let line = crate::ops::team_rules::delivery_line(&group.group_id);
+        let expected = if notice {
+            format!("{name}\n\n{line}")
+        } else {
+            name.to_owned()
+        };
+        assert_eq!(text.replace('\r', "\n"), expected);
+    };
+    check_input("first", true);
     assert_eq!(
         std::fs::read_to_string(temp.path().join("choice")).expect("choice"),
         "a"
@@ -189,9 +203,22 @@ time.sleep(30)
     );
     let second = Event::new("chat.message", &group.group_id);
     assert_eq!(send(&second, "second")["outcome"], "accepted");
-    wait_until(|| {
-        std::fs::read_to_string(temp.path().join("second")).is_ok_and(|text| text == "second")
-    });
+    check_input("second", false);
+    // Replaying a plain input cannot send it again or claim the new notice.
+    changed();
+    assert_eq!(send(&second, "second")["outcome"], "accepted");
+    let third = Event::new("chat.message", &group.group_id);
+    assert_eq!(send(&third, "third")["outcome"], "accepted");
+    check_input("third", true);
+    // After takeover the daemon has no local receipt or pending notice.
+    // Recover the input with its original suffix, even when retrying without it.
+    keep();
+    assert_eq!(send(&third, "third")["outcome"], "accepted");
+    changed();
+    assert_eq!(send(&third, "third")["outcome"], "accepted");
+    let fourth = Event::new("chat.message", &group.group_id);
+    assert_eq!(send(&fourth, "fourth")["outcome"], "accepted");
+    check_input("fourth", true);
     super::runtime::stop(&group.group_id, &actor.id).expect("stop ready terminal");
     let closed = start("raise SystemExit(0)");
     wait_until(|| {

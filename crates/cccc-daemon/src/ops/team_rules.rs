@@ -67,6 +67,11 @@ fn session_of(actor: &Actor, session: &str) -> String {
     )
 }
 
+/// Current baseline for a daemon-launched member, including a retained one.
+pub(crate) fn generation(home: &HomeLayout, group_id: &str) -> u64 {
+    state().generation(home, group_id)
+}
+
 /// A committed context write changed the Group's team rules.
 pub(crate) fn changed(home: &HomeLayout, group_id: &str) {
     let mut state = state();
@@ -136,29 +141,31 @@ pub(crate) fn check(
     }
 }
 
-impl Pending {
-    /// The call that reads this Group's rules. Naming the Group spares a member
-    /// of several Groups from inferring which one changed.
-    fn read_call(&self) -> String {
-        format!(
-            "cccc_coordination({})",
-            serde_json::json!({"action": "get", "group_id": self.key.1})
-        )
-    }
+fn read_call(group_id: &str) -> String {
+    format!(
+        "cccc_coordination({})",
+        serde_json::json!({"action": "get", "group_id": group_id})
+    )
+}
 
+pub(crate) fn delivery_line(group_id: &str) -> String {
+    format!(
+        "[cccc] TEAM RULES CHANGED since CCCC began monitoring them for this session. Read the current team rules with {} before acting.",
+        read_call(group_id)
+    )
+}
+
+impl Pending {
     /// Appended to a delivery that carries the message text.
     pub(crate) fn delivery_line(&self) -> String {
-        format!(
-            "[cccc] TEAM RULES CHANGED since CCCC began monitoring them for this session. Read the current team rules with {} before acting.",
-            self.read_call()
-        )
+        delivery_line(&self.key.1)
     }
 
     /// The form for a notification with a small size budget.
     pub(crate) fn short_line(&self) -> String {
         format!(
             "[CCCC] Team rules changed; read them with {} before acting.",
-            self.read_call()
+            read_call(&self.key.1)
         )
     }
 
