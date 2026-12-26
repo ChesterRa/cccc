@@ -85,6 +85,7 @@ import { clearPresentationSlot } from "../../services/api";
 import { formatDaemonError } from "../../utils/daemonErrorText";
 import { ResizableSidePanel } from "../../components/layout/ResizableSidePanel";
 import { MOBILE_APP_HEADER_HEIGHT_PX } from "../../utils/responsiveLayout";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useShortTouchViewport } from "../../hooks/useShortTouchViewport";
 import { useMobileReadingChrome } from "../../hooks/useMobileReadingChrome";
 import { useKeepInlineReplyVisible } from "../../hooks/useKeepInlineReplyVisible";
@@ -1414,11 +1415,19 @@ export function ChatTab({
       useUIStore.getState().revealTerminal(selectedGroupId, nativeResumeActorId);
     });
   }, [nativeResumeActorId, selectedGroupId]);
-  const notificationOffer = useNotificationPromptOffer(hasWaitingReplies);
+  const touch = useMediaQuery("(pointer: coarse)");
+  const phoneChat =
+    ((isSmallScreen && touch) || shortTouchViewport) &&
+    displayedView === "messages" &&
+    mobileSurface === "messages";
+  const notificationOffer = useNotificationPromptOffer(
+    !!pending && !readOnly && !!selectedGroupId && (hasWaitingReplies || phoneChat),
+  );
   const messageFiltersRef = useRef<HTMLDivElement | null>(null);
-  const focusActiveFilter = useCallback(() => {
-    messageFiltersRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
-  }, []);
+  const restoreNotificationFocus = useCallback(() => {
+    const filter = messageFiltersRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    (filter ?? scrollRef.current)?.focus();
+  }, [scrollRef]);
   // Where the reader was when search opened, so closing it after opening results returns
   // there, whichever control closed it (the header key, the close key or Escape): the place
   // saved in the view they were reading, or the context they had open.
@@ -1951,6 +1960,7 @@ export function ChatTab({
                         ref={scrollRef}
                         className="flex-1 min-h-0 overflow-auto px-4 py-4 relative"
                         role="log"
+                        tabIndex={-1}
                         aria-label={t("chatMessages")}
                       >
                         <div className="flex min-h-full flex-col items-center justify-center text-center">
@@ -2257,7 +2267,7 @@ export function ChatTab({
                   {notificationOffer.visible && !hideDockForKeyboard ? (
                     <NotificationPrompt
                       onDismiss={notificationOffer.dismiss}
-                      restoreFocus={focusActiveFilter}
+                      restoreFocus={restoreNotificationFocus}
                     />
                   ) : null}
                   {selectedGroupId ? (

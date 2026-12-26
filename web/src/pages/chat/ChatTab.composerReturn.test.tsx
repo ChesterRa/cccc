@@ -18,6 +18,7 @@ const captured = vi.hoisted(() => ({
   setQuotedVoiceDocumentRef: vi.fn(),
   setDestGroupId: vi.fn(),
   notificationOffer: vi.fn(() => ({ visible: false, dismiss: vi.fn() })),
+  touch: false,
   composerFiles: [] as File[],
   composerGroupSettled: true,
   emptyGroup: false,
@@ -267,6 +268,7 @@ vi.mock("../../features/quickReplies/templateStore", () => ({
   usePreloadQuickReplyTemplates: () => undefined,
 }));
 vi.mock("../../hooks/useShortTouchViewport", () => ({ useShortTouchViewport: () => false }));
+vi.mock("../../hooks/useMediaQuery", () => ({ useMediaQuery: () => captured.touch }));
 vi.mock("../../hooks/useMobileReadingChrome", () => ({
   useMobileReadingChrome: () => ({
     hidden: false,
@@ -294,7 +296,11 @@ describe("ChatTab returns from terminals view when external actions populate the
   let root: Root;
   let composerRef: RefObject<HTMLTextAreaElement | null>;
   let header: HTMLElement;
-  let renderChat: (summaries?: Record<string, Summary>, runtimeActors?: Actor[]) => Promise<void>;
+  let renderChat: (
+    summaries?: Record<string, Summary>,
+    runtimeActors?: Actor[],
+    screen?: { isSmallScreen: boolean; readOnly?: boolean },
+  ) => Promise<void>;
 
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -306,6 +312,7 @@ describe("ChatTab returns from terminals view when external actions populate the
     captured.setQuotedVoiceDocumentRef.mockReset();
     captured.setDestGroupId.mockReset();
     captured.notificationOffer.mockClear();
+    captured.touch = false;
     captured.composerFiles = [];
     captured.composerGroupSettled = true;
     captured.emptyGroup = false;
@@ -347,7 +354,7 @@ describe("ChatTab returns from terminals view when external actions populate the
     useUIStore.getState().setGroupWorkView("g1", "terminals");
     useResourcePanelStore.getState().setOpen("g1", true);
 
-    renderChat = async (summaries, runtimeActors = []) => {
+    renderChat = async (summaries, runtimeActors = [], screen = { isSmallScreen: false }) => {
       await act(async () => {
         root.render(
           <PendingSummaryContext.Provider
@@ -355,7 +362,7 @@ describe("ChatTab returns from terminals view when external actions populate the
           >
             <ChatTab
               isDark={false}
-              isSmallScreen={false}
+              {...screen}
               selectedGroupId="g1"
               selectedGroupRunning={true}
               selectedGroupActorsHydrating={false}
@@ -467,6 +474,21 @@ describe("ChatTab returns from terminals view when external actions populate the
     } finally {
       await act(async () => useUIStore.setState({ showPendingPrompts: previous }));
     }
+  });
+
+  it("offers early in a phone chat but not on a narrow desktop, a terminal or a read-only page", async () => {
+    const phone = { isSmallScreen: true };
+    useUIStore.getState().setGroupWorkView("g1", "messages");
+    await renderChat({}, [], phone);
+    expect(captured.notificationOffer).toHaveBeenLastCalledWith(false);
+    captured.touch = true;
+    await renderChat({}, [], phone);
+    expect(captured.notificationOffer).toHaveBeenLastCalledWith(true);
+    await renderChat({}, [], { ...phone, readOnly: true });
+    expect(captured.notificationOffer).toHaveBeenLastCalledWith(false);
+    useUIStore.getState().setGroupWorkView("g1", "terminals");
+    await renderChat({}, [], phone);
+    expect(captured.notificationOffer).toHaveBeenLastCalledWith(false);
   });
 
   it("keeps the dock below the empty Group's actions, then floats it over the timeline", async () => {

@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   when the agent starts working again.
 - The Account and Web Access pages now say, before you link a CCCC account, that it lets you
   open CCCC on this computer from your phone.
+- On a phone, the messages page offers to set up notifications even before anyone asks
+  for your reply. **Not now** hides the offer in that browser.
 
 ### Fixed
 

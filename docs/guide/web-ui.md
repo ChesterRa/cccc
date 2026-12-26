@@ -2026,13 +2026,15 @@ Open settings from **Settings and more** in the header:
 Use **Settings → This instance → Notifications** to enable notifications in
 each browser or installed app where you want them. This is available in the
 private Web UI, not exhibit mode. Keep the CCCC Web service running; closing
-the CCCC page does not stop the service on your server. While requests wait
-for you in a Group, and this browser could show notifications for your account
-but they are not on yet, its messages page also offers them above the message
-box: **Turn on…** opens this settings page, and **Not now** hides the offer in
-that browser. No offer appears when the browser cannot use notifications, when
-they are blocked, when the server cannot send them, or when their state cannot
-be confirmed.
+the CCCC page does not stop the service on your server.
+
+On a phone, the messages page offers notifications even before anyone asks
+for your reply. On a computer, the offer appears while a request waits for
+you in that Group. **Turn on…** above the message box opens these settings.
+**Not now** hides the offer in that browser. No offer appears when notifications
+are already on, blocked or unsupported, when the server cannot send them, or
+when their state cannot be confirmed. For a Group viewed through Connect,
+open its instance directly to set up notifications.
 
 1. Open CCCC over HTTPS, or use localhost on the same computer. On iPhone or
    iPad, first add CCCC to the Home Screen and open it from there; Web Push

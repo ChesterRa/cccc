@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isConnectFramePath } from "../connect/protocol";
 import { PUSH_STATUS_EVENT, pushSupported, readPushSetupStatus } from "./subscription";
 
 const DISMISSED_KEY = "cccc.notificationPrompt.dismissed";
@@ -12,15 +13,12 @@ function readDismissed(): boolean {
   }
 }
 
-/**
- * Offers system notifications when they would help: requests are waiting
- * here, this browser can receive them, and they are not on for this account.
- * The caller renders the offer, so its layout can make room for the row.
- */
-export function useNotificationPromptOffer(waiting: boolean) {
+/** The caller decides when to offer. Connect embeds have no notification settings. */
+export function useNotificationPromptOffer(eligible: boolean) {
   const [dismissed, setDismissed] = useState(readDismissed);
   const [offer, setOffer] = useState(false);
-  const active = waiting && !dismissed && pushSupported();
+  const active =
+    eligible && !dismissed && !isConnectFramePath(window.location.pathname) && pushSupported();
 
   useEffect(() => {
     if (!active) {

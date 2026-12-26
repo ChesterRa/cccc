@@ -54,7 +54,7 @@ function Offer({
   ) : null;
 }
 
-it("offers notifications only while requests wait and they are off for this account", async () => {
+it("offers notifications only when eligible and they are off for this account", async () => {
   for (const status of ["disabled", "unbound", "keyMismatch"]) {
     mocks.status.mockResolvedValueOnce(status);
     await act(async () => root.render(<Offer waiting key={status} />));
@@ -76,6 +76,19 @@ it("offers notifications only while requests wait and they are off for this acco
   await act(async () => root.render(<Offer waiting key="unsupported" />));
   expect(host.innerHTML).toBe("");
   expect(mocks.status).not.toHaveBeenCalled();
+});
+
+it("does not offer a settings page that is unavailable inside Connect", async () => {
+  const original = window.location.href;
+  try {
+    window.history.replaceState(null, "", "/ui/connect/");
+    mocks.status.mockResolvedValue("disabled");
+    await act(async () => root.render(<Offer waiting />));
+    expect(mocks.status).not.toHaveBeenCalled();
+    expect(buttons()).toHaveLength(0);
+  } finally {
+    window.history.replaceState(null, "", original);
+  }
 });
 
 it("opens notification settings, and Not now keeps it hidden in this browser", async () => {
