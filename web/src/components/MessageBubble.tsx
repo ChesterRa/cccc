@@ -1,3 +1,4 @@
+import type { ReplyAttention } from "../utils/currentReplyErrors";
 import { memo, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { FloatingPortal, autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react";
 import { useTranslation } from "react-i18next";
@@ -98,7 +99,7 @@ export interface MessageBubbleProps {
   readOnly?: boolean;
   groupId: string;
   groupLabelById: Record<string, string>;
-  replyErrorIds?: readonly string[];
+  replyAttention?: ReplyAttention;
   webModelDeliveryStatus?: WebModelDeliveryStatus;
   isHighlighted?: boolean;
   collapseHeader?: boolean;
@@ -136,7 +137,7 @@ export const MessageBubble = memo(
     readOnly,
     groupId,
     groupLabelById,
-    replyErrorIds,
+    replyAttention,
     webModelDeliveryStatus,
     isHighlighted,
     collapseHeader,
@@ -833,7 +834,7 @@ export const MessageBubble = memo(
         obligationSummary={obligationSummary}
         visibleReadStatusEntries={visibleReadStatusEntries}
         browserRecipientIds={browserGroupRecipientIds(ev, actors)}
-        replyErrorIds={replyErrorIds}
+        replyAttention={replyAttention}
         webModelDeliveryStatus={webModelDeliveryStatus}
         readPreviewEntries={readPreviewEntries}
         readPreviewOverflow={readPreviewOverflow}
@@ -976,7 +977,7 @@ export const MessageBubble = memo(
       prevProps.readOnly === nextProps.readOnly &&
       prevProps.groupId === nextProps.groupId &&
       prevProps.groupLabelById === nextProps.groupLabelById &&
-      prevProps.replyErrorIds === nextProps.replyErrorIds &&
+      prevProps.replyAttention === nextProps.replyAttention &&
       prevProps.webModelDeliveryStatus === nextProps.webModelDeliveryStatus &&
       prevProps.isHighlighted === nextProps.isHighlighted &&
       prevProps.collapseHeader === nextProps.collapseHeader &&

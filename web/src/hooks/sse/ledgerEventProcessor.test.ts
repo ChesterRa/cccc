@@ -59,6 +59,27 @@ function processorDeps() {
 }
 
 describe("processLedgerEvent actor activity", () => {
+  it("fetches the live confirmation flag once when a handoff wakes a managed member", () => {
+    const groupId = "g_confirmation";
+    const { deps, refreshActors } = processorDeps();
+    const stopped: Actor = { id: "reviewer", runtime: "claude", running: false };
+    const waiting: Actor = {
+      ...stopped,
+      running: true,
+      effective_working_state: "waiting",
+      effective_working_reason: "managed_agent_session_pending",
+    };
+    const event = { kind: "actor.activity", data: { actors: [waiting] } } as LedgerEvent;
+    useGroupStore.setState({ selectedGroupId: groupId, actors: [stopped] });
+    processLedgerEvent("other", event, deps);
+    expect(refreshActors).not.toHaveBeenCalled();
+    processLedgerEvent(groupId, event, deps);
+    expect(refreshActors).toHaveBeenCalledWith(groupId, { includeUnread: false });
+    useGroupStore.setState({ actors: [waiting] });
+    processLedgerEvent(groupId, event, deps);
+    expect(refreshActors).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the source group id on actor activity updates", () => {
     const { deps, updateActorActivity } = processorDeps();
     const actors = [{ id: "peer1", running: false }];

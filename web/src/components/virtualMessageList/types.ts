@@ -1,3 +1,4 @@
+import type { ReplyAttention } from "../../utils/currentReplyErrors";
 import type { MutableRefObject } from "react";
 import type { ChatScrollSnapshot } from "../../stores/useUIStore";
 import type {
@@ -20,7 +21,7 @@ export interface VirtualMessageListProps {
   readOnly?: boolean;
   groupId: string;
   groupLabelById: Record<string, string>;
-  replyErrorsByEventId?: ReadonlyMap<string, readonly string[]>;
+  replyAttentionByEventId?: ReadonlyMap<string, ReplyAttention>;
   webModelDeliveryStatusByEventId?: Record<string, WebModelDeliveryStatus>;
   viewKey?: string;
   followOnViewChangeKey?: string;

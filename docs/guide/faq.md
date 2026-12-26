@@ -294,9 +294,14 @@ again.
 1. Check if the agent is running (green indicator in Web UI)
 2. If you sent Mail, [check the Inbox summary](best-practices.md#messages-not-delivered).
    Running `cccc inbox` marks the returned Mail as read for the agent.
-3. Open **! Member error**, or the **!** next to the reply count, to see any available
-   details. Also check the terminal tab, since some programs don't report errors to CCCC
-4. Try restarting the agent
+3. If a message is waiting for you to confirm a Claude Code prompt or finish Hermes setup,
+   select the notice below it to open the terminal. Answer the prompt there. Look under your
+   own message first. If another member sent the request, check that message too.
+4. Open **! Member error** or the **!** next to the reply count for details. This mark can
+   also appear when one member sends work to another in the same Group. It shows the
+   recipient's current error. The error may concern a different request.
+5. Check the terminal even if there is no mark. Some programs don't report errors to CCCC.
+   If you need to restart the agent, check how far the work got first.
 
 ### How do read receipts work?
 

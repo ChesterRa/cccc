@@ -3,7 +3,7 @@ import type { Actor, LedgerEvent } from "../types";
 import {
   currentErrorDetail,
   currentRecipientErrors,
-  currentReplyErrors,
+  currentReplyAttention,
 } from "./currentReplyErrors";
 
 const error: Actor = {
@@ -31,6 +31,74 @@ const request: LedgerEvent = {
 };
 
 describe("current member errors beside reply requests", () => {
+  it("marks a local handoff once and gives the same recipient in the detail", () => {
+    const lead: Actor = { ...error, id: "lead", effective_working_state: "working" };
+    const review = {
+      ...request,
+      by: "lead",
+      id: "review",
+      data: { text: "Review it", to: ["builder"], message_mode: "send" },
+      _obligation_status: { builder: { ...pending, reply_requested: false } },
+    } as LedgerEvent;
+    const actors = [lead, error];
+    expect(currentRecipientErrors("g", review, actors)).toEqual([error]);
+    expect(currentReplyAttention("g", [request, review], actors)).toEqual(
+      new Map([["review", { errors: ["builder"] }]]),
+    );
+    for (const change of [{ src_group_id: "g2" }, { hidden: true }, { message_mode: "mail" }]) {
+      const other = { ...review, data: { ...review.data, ...change } } as LedgerEvent;
+      expect(currentRecipientErrors("g", other, actors)).toEqual([]);
+      expect(currentReplyAttention("g", [other], actors).size).toBe(0);
+    }
+  });
+
+  it("shows a held handoff once, preferring a held user message and tracking changes", () => {
+    const lead: Actor = { id: "lead" };
+    const waiting = { ...error, runtime_confirmation_required: true, runtime: "claude" };
+    const held = {
+      ...request,
+      _obligation_status: { builder: { ...pending, delivery_state: "claimed" } },
+    };
+    const handoff = { ...held, id: "review", by: "lead" };
+    const actors = [lead, waiting];
+    const opened: string[] = [];
+    const terminals = { visible: actors, open: (a: Actor) => opened.push(a.id) };
+    const notices = currentReplyAttention("g", [held, handoff], actors, terminals);
+    expect([...notices.keys()]).toEqual(["first"]);
+    expect(notices.get("first")?.errors).toBeUndefined();
+    notices.get("first")?.confirmations?.[0]?.open();
+    expect(opened).toEqual(["builder"]);
+    const alone = currentReplyAttention("g", [handoff], actors, terminals);
+    expect(alone.get("review")?.confirmations?.map((entry) => entry.id)).toEqual(["builder"]);
+    const failed = { ...waiting, runtime_confirmation_required: false };
+    expect(
+      currentReplyAttention("g", [handoff], [lead, failed], { ...terminals, visible: [failed] }),
+    ).toEqual(new Map([["review", { errors: ["builder"] }]]));
+    expect(currentReplyAttention("g", [held], actors, { ...terminals, visible: [] }).size).toBe(0);
+    for (const change of [
+      { replied: true },
+      { cancelled: true },
+      { delivery_state: "accepted" },
+      { delivery_state: "ambiguous" },
+    ]) {
+      const next = {
+        ...held,
+        id: "later",
+        _obligation_status: { builder: { ...held._obligation_status.builder, ...change } },
+      };
+      expect(currentReplyAttention("g", [held, next], actors, terminals).size).toBe(0);
+    }
+    const starting = {
+      ...waiting,
+      runtime_confirmation_required: false,
+      effective_working_state: "waiting" as const,
+      runtime_startup_input: { generation: "1" },
+    };
+    expect(
+      currentReplyAttention("g", [held], [starting], { ...terminals, visible: [starting] }).size,
+    ).toBe(0);
+  });
+
   it("marks the latest open request for each affected member independently", () => {
     const second = {
       ...request,
@@ -48,12 +116,15 @@ describe("current member errors beside reply requests", () => {
       { ...error, id: "reviewer", effective_working_state: "idle" },
       { ...error, id: "helper", effective_working_state: "working" },
     ];
-    expect(currentReplyErrors("g", [request, second], members)).toEqual(
-      new Map([["second", ["builder"]]]),
+    expect(currentReplyAttention("g", [request, second], members)).toEqual(
+      new Map([["second", { errors: ["builder"] }]]),
     );
     expect(
-      currentReplyErrors("g", [request, second, cancelled], [error, { ...error, id: "reviewer" }])
-        .size,
+      currentReplyAttention(
+        "g",
+        [request, second, cancelled],
+        [error, { ...error, id: "reviewer" }],
+      ).size,
     ).toBe(0);
     expect(currentRecipientErrors("g", request, members)).toEqual([error]);
     expect(currentRecipientErrors("g", cancelled, members)).toEqual([]);
@@ -74,10 +145,10 @@ describe("current member errors beside reply requests", () => {
     const members = [error, { ...error, id: "reviewer" }];
     const events = [request, sent];
     const expected = new Map([
-      ["ordinary", ["builder"]],
-      ["first", ["reviewer"]],
+      ["ordinary", { errors: ["builder"] }],
+      ["first", { errors: ["reviewer"] }],
     ]);
-    expect(currentReplyErrors("g", events, members)).toEqual(expected);
+    expect(currentReplyAttention("g", events, members)).toEqual(expected);
     expect(currentRecipientErrors("g", sent, members)).toEqual([error]);
     for (const change of [
       { _streaming: true },
@@ -86,16 +157,18 @@ describe("current member errors beside reply requests", () => {
       { data: { message_mode: "mail", text: "draft" } },
       { group_id: "elsewhere" },
     ]) {
-      expect(currentReplyErrors("g", [...events, { ...answer, ...change }], members)).toEqual(
+      expect(currentReplyAttention("g", [...events, { ...answer, ...change }], members)).toEqual(
         expected,
       );
     }
-    expect(currentReplyErrors("g", [...events, answer], members)).toEqual(
-      new Map([["first", ["reviewer"]]]),
+    expect(currentReplyAttention("g", [...events, answer], members)).toEqual(
+      new Map([["first", { errors: ["reviewer"] }]]),
     );
-    expect(currentReplyErrors("g", [request, answer], [error]).get("first")).toEqual(["builder"]);
+    expect(currentReplyAttention("g", [request, answer], [error]).get("first")).toEqual({
+      errors: ["builder"],
+    });
   });
-  it("never borrows a local error for a remote request, another sender or a replacement member", () => {
+  it("never borrows a local error for other groups, unknown senders or replacement members", () => {
     for (const change of [
       { dst_group_id: "g2" },
       { dst_instance_id: "i2" },
@@ -104,7 +177,7 @@ describe("current member errors beside reply requests", () => {
       { message_mode: "mail" },
     ]) {
       expect(
-        currentReplyErrors("g", [{ ...request, data: { ...request.data, ...change } }], [error])
+        currentReplyAttention("g", [{ ...request, data: { ...request.data, ...change } }], [error])
           .size,
       ).toBe(0);
     }
@@ -114,7 +187,7 @@ describe("current member errors beside reply requests", () => {
       { ts: undefined },
       { ts: error.created_at },
     ]) {
-      expect(currentReplyErrors("g", [{ ...request, ...change }], [error]).size).toBe(0);
+      expect(currentReplyAttention("g", [{ ...request, ...change }], [error]).size).toBe(0);
     }
     for (const change of [
       { created_at: "2026-01-04T00:00:00Z" },
@@ -125,7 +198,7 @@ describe("current member errors beside reply requests", () => {
       { effective_runtime: "grok_web_model" },
       { effective_working_state: "unknown" },
     ]) {
-      expect(currentReplyErrors("g", [request], [{ ...error, ...change }]).size).toBe(0);
+      expect(currentReplyAttention("g", [request], [{ ...error, ...change }]).size).toBe(0);
     }
   });
   it("honors explicit terminal reports and clears without displaying internal status codes", () => {
@@ -140,10 +213,12 @@ describe("current member errors beside reply requests", () => {
         waiting_for: null,
       },
     };
-    expect(currentReplyErrors("g", [request], [term]).get("first")).toEqual(["builder"]);
+    expect(currentReplyAttention("g", [request], [term]).get("first")).toEqual({
+      errors: ["builder"],
+    });
     expect(currentErrorDetail(term)).toBeUndefined();
     expect(
-      currentReplyErrors("g", [request], [{ ...term, terminal_program_status: undefined }]).size,
+      currentReplyAttention("g", [request], [{ ...term, terminal_program_status: undefined }]).size,
     ).toBe(0);
     expect(
       currentErrorDetail({ ...error, effective_working_reason: "headless_turn_failed" }),

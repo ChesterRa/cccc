@@ -1,22 +1,28 @@
 import { isWebModelRuntime, type Actor, type ChatMessageData, type LedgerEvent } from "../types";
+import { shouldShowInConversation } from "../hooks/chat/chatTabBasics";
 import { isConnectMessage, isCrossInstanceInboundMessage } from "./crossInstanceMessages";
 import { isFormalChatMessageEvent } from "./chatSend";
 import { hasRenderableChatMessageContent } from "./ledgerEventHandlers";
 import { getTerminalProgramReport } from "./terminalProgramStatus";
 
-function reportsError(actor: Actor): boolean {
-  if (
-    actor.running !== true ||
-    actor.internal_kind ||
-    actor.external_session_id ||
-    actor.external_session_kind ||
-    actor.runtime_state_source === "external_session" ||
-    isWebModelRuntime(actor.runtime) ||
-    isWebModelRuntime(actor.effective_runtime)
-  )
-    return false;
+function localRuntime(actor: Actor): boolean {
   return (
-    actor.effective_working_state === "error" || getTerminalProgramReport(actor)?.state === "error"
+    actor.running === true &&
+    !actor.internal_kind &&
+    !actor.external_session_id &&
+    !actor.external_session_kind &&
+    actor.runtime_state_source !== "external_session" &&
+    !isWebModelRuntime(actor.runtime) &&
+    !isWebModelRuntime(actor.effective_runtime)
+  );
+}
+
+function reportsError(actor: Actor): boolean {
+  return (
+    localRuntime(actor) &&
+    !actor.runtime_confirmation_required &&
+    (actor.effective_working_state === "error" ||
+      getTerminalProgramReport(actor)?.state === "error")
   );
 }
 
@@ -28,12 +34,24 @@ function localMessage(groupId: string, ev: LedgerEvent): boolean {
     isFormalChatMessageEvent(ev) &&
     !data?.pending_placeholder &&
     data?.message_mode !== "mail" &&
+    shouldShowInConversation(ev) &&
+    !data?.src_group_id &&
     !data?.dst_group_id &&
     !data?.connect_message &&
     !ev._connect_delivery &&
     !isConnectMessage(data) &&
     !isCrossInstanceInboundMessage(ev.by, data) &&
     !data?.client_id?.startsWith("cross_group:")
+  );
+}
+
+// A local handoff is another member's new send, not a relay or a reply.
+function localHandoff(ev: LedgerEvent, actors: readonly Actor[]): boolean {
+  const data = ev.data as ChatMessageData | undefined;
+  return (
+    !data?.reply_to &&
+    (data?.message_mode === "send" || data?.message_mode === "request_reply") &&
+    actors.some((actor) => actor.id === ev.by && !actor.internal_kind)
   );
 }
 
@@ -51,37 +69,66 @@ function stillWaiting(ev: LedgerEvent, actor: Actor) {
 // A person can open an older, unanswered request explicitly. The detail is the
 // recipient's current report, separate from that particular message's receipt.
 export function currentRecipientErrors(groupId: string, ev: LedgerEvent, actors: readonly Actor[]) {
-  if (ev.by !== "user" || !localMessage(groupId, ev)) return [];
+  if (!localMessage(groupId, ev) || (ev.by !== "user" && !localHandoff(ev, actors))) return [];
   return actors.filter((actor) => reportsError(actor) && stillWaiting(ev, actor));
 }
 
+export type ReplyAttention = {
+  errors?: string[];
+  confirmations?: { id: string; runtime?: string; open: () => void }[];
+};
+
 // Each member gets at most one mark in the unfiltered live history. For plain
 // sends a later chat message is enough to withdraw it, even without a reply link.
-export function currentReplyErrors(
+export function currentReplyAttention(
   groupId: string,
   events: readonly LedgerEvent[] | undefined,
   actors: readonly Actor[],
-): Map<string, string[]> {
-  const result = new Map<string, string[]>();
+  terminals?: { visible: readonly Actor[]; open: (actor: Actor) => void },
+): Map<string, ReplyAttention> {
+  const result = new Map<string, ReplyAttention>();
   if (!events?.length) return result;
   const remaining = new Set(actors.filter(reportsError));
+  for (const actor of terminals?.visible ?? []) {
+    if (actor.runtime_confirmation_required && localRuntime(actor)) remaining.add(actor);
+  }
+  const held = new Map<Actor, string>();
   const spoke = new Set<string>();
   for (let i = events.length - 1; i >= 0 && remaining.size; i--) {
     const ev = events[i];
     if (!ev.id || !localMessage(groupId, ev)) continue;
     if (ev.by !== "user") {
       if (ev.by && hasRenderableChatMessageContent(ev)) spoke.add(ev.by);
-      continue;
+      if (!localHandoff(ev, actors)) continue;
     }
     if (!ev._obligation_status) continue;
     for (const actor of remaining) {
       const status = ev._obligation_status[actor.id];
-      if (!status) continue;
+      if (!status || ev.by === actor.id) continue;
+      const pending = stillWaiting(ev, actor) && (status.reply_requested || !spoke.has(actor.id));
+      if (actor.runtime_confirmation_required) {
+        // Prefer the user's own held message. A handoff may be the only one.
+        if (pending && status.delivery_state === "claimed") {
+          if (ev.by === "user" || !held.has(actor)) held.set(actor, ev.id);
+          if (ev.by !== "user") continue;
+        }
+      }
       remaining.delete(actor);
-      if (!stillWaiting(ev, actor) || (!status.reply_requested && spoke.has(actor.id))) continue;
-      const ids = result.get(ev.id) ?? [];
-      ids.push(actor.id);
-      result.set(ev.id, ids);
+      if (!pending || actor.runtime_confirmation_required) continue;
+      const attention = result.get(ev.id) ?? {};
+      (attention.errors ??= []).push(actor.id);
+      result.set(ev.id, attention);
+    }
+  }
+  if (terminals) {
+    for (const [actor, id] of held) {
+      const attention = result.get(id) ?? {};
+      (attention.confirmations ??= []).push({
+        id: actor.id,
+        runtime: actor.effective_runtime || actor.runtime,
+        open: () => terminals.open(actor),
+      });
+      result.set(id, attention);
     }
   }
   return result;

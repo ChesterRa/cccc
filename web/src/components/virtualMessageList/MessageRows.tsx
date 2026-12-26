@@ -14,7 +14,7 @@ type MessageRowsProps = Pick<
   | "readOnly"
   | "groupId"
   | "groupLabelById"
-  | "replyErrorsByEventId"
+  | "replyAttentionByEventId"
   | "webModelDeliveryStatusByEventId"
   | "onReply"
   | "onShowRecipients"
@@ -60,7 +60,7 @@ export function MessageRows({
   readOnly,
   groupId,
   groupLabelById,
-  replyErrorsByEventId,
+  replyAttentionByEventId,
   webModelDeliveryStatusByEventId,
   effectiveHighlightEventId,
   onReply,
@@ -127,7 +127,7 @@ export function MessageRows({
               compactSpacing={grouping.compactSpacing}
               sameSender={grouping.sameSender}
               agentState={agentStateById.get(String(message.by || "")) || null}
-              replyErrorIds={replyErrorsByEventId?.get(message.id || "")}
+              replyAttention={replyAttentionByEventId?.get(message.id || "")}
               webModelDeliveryStatus={deliveryStatus(message)}
               highlightEventId={effectiveHighlightEventId}
               onReply={onReply}
@@ -173,7 +173,7 @@ export function MessageRows({
               event={message}
               resolvedReplyQuoteText={getReplyQuoteText(message, messageTextById)}
               agentState={agentStateById.get(String(message.by || "")) || null}
-              replyErrorIds={replyErrorsByEventId?.get(message.id || "")}
+              replyAttention={replyAttentionByEventId?.get(message.id || "")}
               webModelDeliveryStatus={deliveryStatus(message)}
               isHighlighted={
                 !!effectiveHighlightEventId &&

@@ -1,3 +1,4 @@
+import type { ReplyAttention } from "../../utils/currentReplyErrors";
 import { memo, useCallback } from "react";
 import type {
   Actor,
@@ -26,7 +27,7 @@ type VirtualMessageRowProps = {
   readOnly?: boolean;
   groupId: string;
   groupLabelById: Record<string, string>;
-  replyErrorIds?: readonly string[];
+  replyAttention?: ReplyAttention;
   webModelDeliveryStatus?: WebModelDeliveryStatus;
   highlightEventId?: string;
   onReply: (event: LedgerEvent) => void;

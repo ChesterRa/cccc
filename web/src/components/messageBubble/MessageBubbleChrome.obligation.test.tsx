@@ -40,7 +40,7 @@ function renderSummary(
         taskById={new Map()}
         isDark={false}
         readOnly={readOnly}
-        replyErrorIds={replyErrorIds}
+        replyAttention={replyErrorIds ? { errors: replyErrorIds } : undefined}
         groupId="g"
         groupLabelById={{}}
         onReply={vi.fn()}
@@ -148,7 +148,7 @@ describe("undelivered message", () => {
           taskById={new Map()}
           isDark={false}
           readOnly={options.readOnly}
-          replyErrorIds={options.memberError ? ["peer1"] : undefined}
+          replyAttention={options.memberError ? { errors: ["peer1"] } : undefined}
           groupId="g"
           groupLabelById={{}}
           onReply={vi.fn()}

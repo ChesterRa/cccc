@@ -186,12 +186,15 @@ export function processLedgerEvent(
           const incoming = row.terminal_program_status;
           const currentReport = shown?.terminal_program_status;
           return (
-            // The member can be observed again. Its list row carries what an activity row does
-            // not, such as a refusal or a manual-start hint.
+            // Only the list row can confirm whether a managed member that just woke
+            // for a message needs the user's terminal. A pending start alone cannot.
             (!terminalProgramOnly &&
               shown !== undefined &&
-              isRuntimeUnobservable(shown) &&
-              !isRuntimeUnobservable(row)) ||
+              ((isRuntimeUnobservable(shown) && !isRuntimeUnobservable(row)) ||
+                (row.running &&
+                  row.effective_working_reason === "managed_agent_session_pending" &&
+                  (!shown.running ||
+                    shown.effective_working_reason !== row.effective_working_reason)))) ||
             ((incoming?.state || currentReport?.state) &&
               incoming?.session_started_at !== currentReport?.session_started_at)
           );

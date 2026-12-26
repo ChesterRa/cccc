@@ -1,3 +1,5 @@
+import { runtimeConfirmationKeys } from "../../utils/runtimeConfirmationKeys";
+import type { ReplyAttention } from "../../utils/currentReplyErrors";
 import { useTranslation } from "react-i18next";
 import type { ChatMessageData, LedgerEvent } from "../../types";
 import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
@@ -24,7 +26,7 @@ export function MessageFooter({
   readOnly,
   obligationSummary,
   visibleReadStatusEntries,
-  replyErrorIds,
+  replyAttention,
   webModelDeliveryStatus,
   browserRecipientIds = [],
   readPreviewEntries,
@@ -37,7 +39,7 @@ export function MessageFooter({
   readOnly?: boolean;
   obligationSummary: { replied: number; cancelled: number; total: number } | null;
   visibleReadStatusEntries: readonly (readonly [string, boolean])[];
-  replyErrorIds?: readonly string[];
+  replyAttention?: ReplyAttention;
   webModelDeliveryStatus?: WebModelDeliveryStatus;
   /** The message's browser Web Model recipients in recipient order; from two on, each
    *  Web Model result names its member. */
@@ -187,12 +189,13 @@ export function MessageFooter({
         ? "closed"
         : "open"
     : null;
-  const currentError =
-    !statusStatic && (!obligationState || obligationState === "open") && replyErrorIds?.length
-      ? t("replyMemberError", {
-          names: replyErrorIds.map((id) => displayNameMap.get(id) || id).join(", "),
-        })
-      : undefined;
+  const attention =
+    !statusStatic && (!obligationState || obligationState === "open") ? replyAttention : undefined;
+  const currentError = attention?.errors?.length
+    ? t("replyMemberError", {
+        names: attention.errors.map((id) => displayNameMap.get(id) || id).join(", "),
+      })
+    : undefined;
   const errorMark = currentError ? (
     <span
       aria-hidden="true"
@@ -217,6 +220,7 @@ export function MessageFooter({
     deliveryShown ||
     unverified.length > 0 ||
     undelivered.length > 0 ||
+    attention?.confirmations?.length ||
     currentError ||
     obligationSummary ||
     visibleReadStatusEntries.length > 0,
@@ -327,6 +331,22 @@ export function MessageFooter({
             </button>
           )
         ) : null}
+        {attention?.confirmations?.map(({ id, runtime, open }) => {
+          const keys = runtimeConfirmationKeys(runtime);
+          const label = displayNameMap.get(id) || id;
+          return (
+            <button
+              key={id}
+              type="button"
+              className={classNames("touch-target-sm", STATUS_LABEL_CLASS)}
+              data-status-tone="warning"
+              onClick={open}
+              title={t(`actors:${keys.openTerminal}`)}
+            >
+              <span className={NAMED_TEXT_CLASS}>{t(`actors:${keys.required}`, { label })}</span>
+            </button>
+          );
+        })}
         {obligationSummary ? (
           statusStatic ? (
             <div

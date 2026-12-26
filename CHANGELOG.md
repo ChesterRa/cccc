@@ -37,6 +37,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   in progress, and Web models and sessions on other computers do not get it.
 - The summary agents read when they start or resume work now lists all of the Group's
   constraints if they all fit, instead of at most six.
+- In Messages, a message waiting for Claude Code confirmation or Hermes setup can now
+  take you straight to the member's terminal. A member's current error can also appear
+  under a message another member sent them in the same Group.
 
 ### Fixed
 

@@ -24,7 +24,8 @@ import {
   VoiceDocumentMessageRef,
   isBrowserWebModelRuntime,
 } from "../../types";
-import { currentReplyErrors } from "../../utils/currentReplyErrors";
+import { actorGenerationIdentity } from "../../utils/actorIdentity";
+import { currentReplyAttention } from "../../utils/currentReplyErrors";
 import { VirtualMessageList } from "../../components/VirtualMessageList";
 import type { MessageSearchProps } from "../../components/MessageSearch";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
@@ -63,7 +64,13 @@ import { starterFits, startersReachForeman } from "../../hooks/chat/chatStarters
 import { useChatTab } from "../../hooks/useChatTab";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { useComposerStore, useGroupStore, useModalStore, useUIStore } from "../../stores";
+import {
+  useComposerStore,
+  useGroupStore,
+  useModalStore,
+  useObservabilityStore,
+  useUIStore,
+} from "../../stores";
 import { type ChatScrollSnapshot, getChatSession } from "../../stores/useUIStore";
 import { requestWorkspaceNavigation } from "../../stores/workspaceNavigation";
 import { selectChatBucketState, type ChatWindowMode } from "../../stores/groupStoreCore";
@@ -593,12 +600,36 @@ export function ChatTab({
       ? state.presentationAttention[selectedGroupId] || EMPTY_PRESENTATION_ATTENTION
       : EMPTY_PRESENTATION_ATTENTION,
   );
-  const replyErrorsByEventId = useMemo(
+  const replyAttentionByEventId = useMemo(
     () =>
       selectedGroupActorsSettled && !readOnly
-        ? currentReplyErrors(selectedGroupId, liveWorkBucket?.events, actors)
+        ? currentReplyAttention(selectedGroupId, liveWorkBucket?.events, actors, {
+            visible: runtimeActors,
+            open: (actor) => {
+              const group = useGroupStore.getState();
+              const current = group.actors.find((a) => a.id === actor.id);
+              if (
+                group.selectedGroupId === selectedGroupId &&
+                !group.selectedGroupActorsHydrating &&
+                !group.selectedGroupActorStatusProvisional &&
+                !useUIStore.getState().webReadOnly &&
+                useObservabilityStore.getState().peerRuntimeVisibility === "visible" &&
+                current?.runtime_confirmation_required &&
+                actorGenerationIdentity(current) === actorGenerationIdentity(actor)
+              )
+                jumpToRuntimeActor(actor.id);
+            },
+          })
         : undefined,
-    [actors, liveWorkBucket?.events, readOnly, selectedGroupActorsSettled, selectedGroupId],
+    [
+      actors,
+      liveWorkBucket?.events,
+      readOnly,
+      runtimeActors,
+      jumpToRuntimeActor,
+      selectedGroupActorsSettled,
+      selectedGroupId,
+    ],
   );
   const webModelDeliveryStatuses = useMemo(
     () =>
@@ -1945,7 +1976,7 @@ export function ChatTab({
                               groupId={selectedGroupId}
                               groupLabelById={messageGroupLabelById}
                               webModelDeliveryStatusByEventId={webModelDeliveryStatuses.rows}
-                              replyErrorsByEventId={replyErrorsByEventId}
+                              replyAttentionByEventId={replyAttentionByEventId}
                               viewKey={chatViewKey}
                               topInsetPx={overlayMobileChrome ? MOBILE_READING_CHROME_HEIGHT_PX : 0}
                               bottomInsetPx={memberDockHeight}
