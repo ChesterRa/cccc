@@ -381,7 +381,7 @@ describe("useGroupStore selection and archive persistence", () => {
     expect(mod.useGroupStore.getState().archivedGroupIds).toEqual(["g-2", "g-3"]);
   });
 
-  it("cleans stale archived ids when the group list refreshes", async () => {
+  it("leaves archived ids alone when the group list refreshes", async () => {
     localStorageMock.setItem(ARCHIVED_GROUP_IDS_KEY, JSON.stringify(["g-2", "g-missing"]));
     vi.mocked(api.fetchGroups).mockResolvedValue({
       ok: true,
@@ -395,8 +395,10 @@ describe("useGroupStore selection and archive persistence", () => {
 
     const mod = await importFreshStore();
     await mod.useGroupStore.getState().refreshGroups();
-    expect(mod.useGroupStore.getState().archivedGroupIds).toEqual(["g-2"]);
-    expect(localStorageMock.getItem(ARCHIVED_GROUP_IDS_KEY)).toBe(JSON.stringify(["g-2"]));
+    expect(mod.useGroupStore.getState().archivedGroupIds).toEqual(["g-2", "g-missing"]);
+    expect(localStorageMock.getItem(ARCHIVED_GROUP_IDS_KEY)).toBe(
+      JSON.stringify(["g-2", "g-missing"]),
+    );
   });
 
   it("persists archive and restore actions", async () => {

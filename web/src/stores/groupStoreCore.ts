@@ -125,8 +125,8 @@ export const EMPTY_CHAT_BUCKET: GroupChatBucket = {
 export const INITIAL_LEDGER_TAIL_LIMIT = 120;
 export const CACHED_TAIL_REFRESH_DELAY_MS = 1200;
 export const MAX_UI_EVENTS = 800;
-const GROUP_ORDER_KEY = "cccc-group-order";
-const ARCHIVED_GROUP_IDS_KEY = "cccc-archived-group-ids";
+export const GROUP_ORDER_KEY = "cccc-group-order";
+export const ARCHIVED_GROUP_IDS_KEY = "cccc-archived-group-ids";
 const SELECTED_GROUP_ID_KEY = "cccc-selected-group-id";
 const RUNTIME_ONLY_UI_EVENT_KINDS = new Set(["actor.activity", "context.sync"]);
 export const HEADLESS_RAW_EVENT_LIMIT = 400;
@@ -255,19 +255,17 @@ export function saveSelectedGroupId(groupId: string): void {
   }
 }
 
+/** The saved order, then the Groups it does not have, oldest first. */
 export function mergeGroupOrder(storedOrder: string[], groups: GroupMeta[]): string[] {
   const currentIds = new Set(groups.map((g) => String(g.group_id || "")));
   const validOrder = storedOrder.filter((id) => currentIds.has(id));
   const orderedSet = new Set(validOrder);
   const newIds = groups
+    .slice()
+    .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))
     .map((g) => String(g.group_id || ""))
     .filter((id) => id && !orderedSet.has(id));
   return [...validOrder, ...newIds];
-}
-
-export function mergeArchivedGroupIds(storedIds: string[], groups: GroupMeta[]): string[] {
-  const currentIds = new Set(groups.map((g) => String(g.group_id || "").trim()).filter(Boolean));
-  return normalizeGroupIdList(storedIds).filter((id) => currentIds.has(id));
 }
 
 export function reorderGroupSubset(

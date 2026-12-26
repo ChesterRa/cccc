@@ -22,6 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 - A Group created elsewhere, for example by an agent or from the command line, could stay
   missing from the list on a page that was already open.
+- With CCCC open in two tabs of one browser, archiving or reordering Groups in one tab could be
+  undone by the other.
 
 ## [0.4.91]
 

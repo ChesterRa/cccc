@@ -10,17 +10,18 @@ import type {
 } from "../types";
 import { normalizeReplySessionTimestamp, upsertReplySession } from "./chatStreamingSessions";
 import {
+  ARCHIVED_GROUP_IDS_KEY,
   buildChatBucketPatch,
   buildPrimedGroupState,
   ensureGroupChatBucket,
   getCachedGroupActors,
   getGroupChatBucket,
+  GROUP_ORDER_KEY,
   GroupChatBucket,
   HEADLESS_RAW_EVENT_LIMIT,
   loadArchivedGroupIds,
   loadGroupOrder,
   loadSelectedGroupId,
-  mergeArchivedGroupIds,
   mergeGroupOrder,
   mergeLedgerEventStatuses,
   normalizeGroupIdList,
@@ -187,14 +188,12 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   selectedGroupActorStatusProvisional: false,
 
   // Sync actions
+  // Reading the list saves nothing, so it cannot undo what the user archived or arranged here or
+  // in another tab.
   setGroups: (groups) => {
-    const storedOrder = get().groupOrder;
-    const storedArchived = get().archivedGroupIds;
-    const mergedOrder = mergeGroupOrder(storedOrder, groups);
-    const mergedArchived = mergeArchivedGroupIds(storedArchived, groups);
-    saveGroupOrder(mergedOrder);
-    saveArchivedGroupIds(mergedArchived);
-    set({ groups, groupsLoaded: true, groupOrder: mergedOrder, archivedGroupIds: mergedArchived });
+    const saved = loadGroupOrder();
+    const groupOrder = mergeGroupOrder(saved.length ? saved : get().groupOrder, groups);
+    set({ groups, groupsLoaded: true, groupOrder });
   },
   setGroupOrder: (order) => {
     saveGroupOrder(order);
@@ -988,3 +987,13 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     ),
   ...createGroupStoreAsyncActions(set, get),
 }));
+
+// Another tab of this browser saved a choice.
+globalThis.window?.addEventListener?.("storage", ({ key }) => {
+  if (key === GROUP_ORDER_KEY)
+    useGroupStore.setState(({ groups }) => ({
+      groupOrder: mergeGroupOrder(loadGroupOrder(), groups),
+    }));
+  if (key === ARCHIVED_GROUP_IDS_KEY)
+    useGroupStore.setState({ archivedGroupIds: loadArchivedGroupIds() });
+});
