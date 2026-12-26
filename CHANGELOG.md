@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.91]
+
 ### Added
 
 - Managed Remote Access, the public address that comes with a CCCC account, can now be
@@ -28,8 +30,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - Agents are now told to chat like a text message and deliver like a contract:
   short, direct messages, with rigor kept for code, tests, figures, permissions and
   anything you will run. Message receipts repeat the reminder.
-- The `insight` agents attach to messages for each other is now one sharp line that
-  points at a choice, instead of a longer higher-level comment.
+- Agents are now asked to write the `insight` on messages to each other as one sharp line
+  that points at a choice, instead of a longer higher-level comment.
 - The instructions, tool descriptions and help agents receive have been edited so that
   each rule has one main place. Repeated guidance is shorter, and a few unclear points
   are now stated, such as a linked task being created even when its message is not sent.
@@ -72,7 +74,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   and small windows.
 - On Linux, Chet running on Grok now stays up while CCCC is stopped for a restart or
   update that keeps agents. Its Grok process ended about ten seconds after CCCC stopped,
-  which also cancelled an answer in progress.
+  which also cancelled an answer in progress. Restart Chet after updating to pick up this
+  fix.
 - When Chet cannot start because its Claude Code is too old, the Web now gives its version
   and the one Chet needs. A missing program no longer offers to replace the saved
   conversation. For other failures the Web no longer points to host logs, which may not
@@ -88,6 +91,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   default recipient to everyone. CCCC now refuses the message.
 - When an agent's first direct message is refused because it names no other conversation, or
   because `insight` is missing or invalid, CCCC no longer leaves an empty Group behind.
+- When a Codex session still looks offline after you resume it, the Web now says to send
+  one message there and then refresh the status.
 
 ## [0.4.90]
 
