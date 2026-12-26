@@ -28,6 +28,7 @@ pub mod history;
 pub mod manual;
 mod resource;
 pub mod terminal;
+pub use crate::ops::codex_voice_analyst::ProgramProblem;
 pub(crate) use client::Remote;
 pub use client::{LaunchRejection, OwnerUnavailable};
 pub(crate) use resource::Holder;

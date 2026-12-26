@@ -3,7 +3,7 @@ import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { microphoneNeedsSecureContext } from "./codexVoiceMedia";
 import { formatCodexVoiceName } from "./codexVoicePreferences";
-import { chetHermesFailureText, chetHermesProblemText } from "../chet/chetHermesProblemText";
+import { chetHermesProblemText, chetStartFailureText } from "../chet/chetStartProblemText";
 import { isHermesStartProblemCode } from "../../services/api/chet";
 
 /** Active-call metadata takes precedence over the next-call selection. */
@@ -116,8 +116,8 @@ export function codexVoiceSettingsErrorText(
   if (code === "codex_voice_call_active") return t("codexVoiceAnalystSettingsCallActive");
   if (code === "codex_voice_settings_busy") return t("codexVoiceAnalystSettingsWorkActive");
   if (code === "codex_voice_settings_unavailable") return t("codexVoiceAnalystSettingsUnavailable");
-  const hermes = chetHermesFailureText(t, code, details);
-  if (hermes) return hermes;
+  const known = chetStartFailureText(t, code, details);
+  if (known) return known;
   if (isAcpAuthenticationCode(code)) {
     const guidance = codexVoiceErrorText(t, code);
     return (details as { previous_runtime_stopped?: unknown } | null | undefined)

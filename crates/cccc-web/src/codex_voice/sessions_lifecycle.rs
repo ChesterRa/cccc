@@ -186,6 +186,13 @@ impl CodexVoiceSessions {
                 )
                 .await
                 .map_err(|error| {
+                    if cccc_daemon::session_owner::chet::ProgramProblem::from_error(&error)
+                        .is_some()
+                    {
+                        // This launch was rejected before creating a replacement.
+                        sessions.cancel_prepared_restart();
+                        return error.context(start_error::PreviousRuntime::Stopped);
+                    }
                     if start_error::authentication_refused(&error).is_some()
                         || error.is::<cccc_daemon::experimental_codex_voice::HermesLaunchFailure>()
                         || start_error::retired_runtime(&error).is_some()

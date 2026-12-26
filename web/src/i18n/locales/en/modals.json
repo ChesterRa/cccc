@@ -981,7 +981,11 @@
     "writeFailed": "Some records may not have been saved.",
     "startUntrusted": "Claude Code hasn't trusted Chet's working folder {{workspace}}. Open Claude once in that folder, with the same Claude installation and settings folder, accept the trust prompt, then send again.",
     "startTimeout": "Chet timed out while starting. Check the configured runtime and try again.",
-    "startFailed": "Chet couldn't start. Check the configured runtime, sign-in status, and host logs, then try again.",
+    "startFailed": "Chet couldn't start. On the computer running CCCC, open the configured runtime in a terminal to check that it works and is signed in, then try again.",
+    "program": {
+      "command_not_found": "Chet couldn't start because its program wasn't found. On the computer running CCCC, check that it is installed and that Chet's command is correct, then try again.",
+      "claude_outdated": "The Claude Code that Chet uses is {{installed}}, but Chet needs {{required}} or newer. On the computer running CCCC, update it or point Chet's command to a newer one, then try again."
+    },
     "callHoldsChet": "A call is using Chet. End the call before restarting Chet or starting a new session.",
     "newSessionWorking": "Chet is working. Stop its current work before starting a new session.",
     "restartConfirm": "Restart Chet? If its settings changed, it may start a new session.",
@@ -1016,7 +1020,7 @@
       "hermes_gateway_unavailable": "The Hermes Gateway isn't ready, so Chet can't reach Hermes. Check in a terminal on the host that Hermes opens normally, then try again.",
       "hermes_start_failed": "Hermes didn't start. Run Hermes once in a terminal on the host to check that it opens normally, then try again."
     },
-    "hermesFailure": "{{previous}}\n{{problem}}",
+    "previousAndProblem": "{{previous}}\n{{problem}}",
     "previousRuntime": {
       "unchanged": "The Chet that was running is unaffected and still runs.",
       "restored": "The previous settings and Chet were restored.",

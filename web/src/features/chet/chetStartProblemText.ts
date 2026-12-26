@@ -1,4 +1,9 @@
-import { isHermesStartProblemCode, type HermesStartProblemCode } from "../../services/api/chet";
+import {
+  chetProgramProblem,
+  isHermesStartProblemCode,
+  type ChetProgramProblem,
+  type HermesStartProblemCode,
+} from "../../services/api/chet";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -20,16 +25,25 @@ export function chetHermesProblemText(t: Translate, code: HermesStartProblemCode
   return t(`modals:chet.hermes.${code}`);
 }
 
+/** What is wrong with the program Chet starts and what the user can do next. */
+export function chetProgramProblemText(t: Translate, problem: ChetProgramProblem): string {
+  const { code, ...versions } = problem;
+  return t(`modals:chet.program.${code}`, versions);
+}
+
 /**
- * A failed settings save or restart whose code names a Hermes case: what runs now first, then
- * the case on its own line. Null for any other code.
+ * A failed settings save or restart whose code names a known start problem: what runs now first,
+ * then the problem on its own line. Null for any other code.
  */
-export function chetHermesFailureText(t: Translate, code: string, details: unknown): string | null {
-  if (!isHermesStartProblemCode(code)) return null;
+export function chetStartFailureText(t: Translate, code: string, details: unknown): string | null {
+  const program = chetProgramProblem(code, details);
+  const problem = isHermesStartProblemCode(code)
+    ? chetHermesProblemText(t, code)
+    : program && chetProgramProblemText(t, program);
+  if (!problem) return null;
   const status = previousRuntimeStatus(details);
-  const problem = chetHermesProblemText(t, code);
   return status && status !== "none"
-    ? t("modals:chet.hermesFailure", {
+    ? t("modals:chet.previousAndProblem", {
         problem,
         previous: t(`modals:chet.previousRuntime.${status}`),
       })

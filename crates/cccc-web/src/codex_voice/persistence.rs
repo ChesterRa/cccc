@@ -137,7 +137,9 @@ pub(super) async fn launch_for(home: &HomeLayout, managed: bool) -> Result<Analy
             Ok(analyst) => return Ok(analyst),
             Err(error)
                 if error.is::<cccc_daemon::session_owner::chet::OwnerUnavailable>()
-                    || error.is::<chet_lifecycle::ChetAdmissionGate>() =>
+                    || error.is::<chet_lifecycle::ChetAdmissionGate>()
+                    // Replacing the conversation cannot repair a missing or outdated CLI.
+                    || cccc_daemon::session_owner::chet::ProgramProblem::from_error(&error).is_some() =>
             {
                 return Err(error);
             }

@@ -234,6 +234,32 @@ it("rejects a malformed status rather than guessing live work", async () => {
     ok: true,
     result: { start_problem: { code: "start_failed" } },
   });
+  for (const [sent, read] of [
+    [{ code: "command_not_found", path: "/w/claude" }, { code: "command_not_found" }],
+    [
+      { code: "claude_outdated", installed: "2.1.200", required: "2.1.259", path: "/w/claude" },
+      { code: "claude_outdated", installed: "2.1.200", required: "2.1.259" },
+    ],
+    [
+      { code: "claude_outdated", installed: "unknown", required: "2.1.259" },
+      { code: "start_failed" },
+    ],
+  ]) {
+    respond({
+      ok: true,
+      result: {
+        generation: null,
+        preparing: [],
+        queued: [],
+        working: [],
+        history_write_failed: false,
+        manually_stopped: false,
+        start_problem: sent,
+      },
+    });
+    const status = await fetchChetStatus();
+    expect(status.ok && status.result.start_problem).toEqual(read);
+  }
   respond({
     ok: true,
     result: {

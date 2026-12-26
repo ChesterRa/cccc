@@ -3,7 +3,9 @@ use cccc_core::voice_recording_lease::LeaseError;
 use cccc_daemon::experimental_codex_voice::{
     AcpAuthenticationRequired, HermesLaunchFailure, RealtimeCallError,
 };
+use cccc_daemon::session_owner::chet::ProgramProblem;
 use serde::Serialize;
+use serde_json::{Value, json};
 use std::io;
 
 use crate::api::ApiError;
@@ -72,6 +74,26 @@ impl std::fmt::Display for GenerationChanged {
 
 impl std::error::Error for GenerationChanged {}
 
+/// Both start status and a rejected settings change use the same safe fields.
+fn program_fields(problem: ProgramProblem) -> (&'static str, Value) {
+    match problem {
+        ProgramProblem::CommandNotFound => ("command_not_found", json!({})),
+        ProgramProblem::ClaudeOutdated {
+            installed: (a, b, c),
+            required: (x, y, z),
+        } => (
+            "claude_outdated",
+            json!({"installed":format!("{a}.{b}.{c}"), "required":format!("{x}.{y}.{z}")}),
+        ),
+    }
+}
+
+pub(super) fn program_start_problem(error: &Error) -> Option<Value> {
+    let (code, mut fields) = program_fields(ProgramProblem::from_error(error)?);
+    fields["code"] = json!(code);
+    Some(fields)
+}
+
 pub(crate) fn replacement_api_error(error: &Error) -> Option<ApiError> {
     if let Some(gate) = super::chet_lifecycle::api_error(error) {
         return Some(gate);
@@ -83,18 +105,22 @@ pub(crate) fn replacement_api_error(error: &Error) -> Option<ApiError> {
             serde_json::json!({}),
         ));
     }
-    let problem = error.downcast_ref::<HermesLaunchFailure>()?;
+    let (code, message, mut details) =
+        if let Some(problem) = error.downcast_ref::<HermesLaunchFailure>() {
+            (problem.code(), problem.to_string(), json!({}))
+        } else {
+            let problem = ProgramProblem::from_error(error)?;
+            let (code, fields) = program_fields(problem);
+            (code, problem.to_string(), fields)
+        };
     let previous = match error.downcast_ref::<PreviousRuntime>() {
         Some(PreviousRuntime::Unchanged) => "unchanged",
         Some(PreviousRuntime::Restored) => "restored",
         Some(PreviousRuntime::Stopped) => "stopped",
         Some(PreviousRuntime::None) | None => "none",
     };
-    Some(ApiError::bad_code(
-        problem.code(),
-        problem.to_string(),
-        serde_json::json!({"previous_runtime_status":previous}),
-    ))
+    details["previous_runtime_status"] = json!(previous);
+    Some(ApiError::bad_code(code, message, details))
 }
 
 pub(crate) fn authentication_refused(error: &Error) -> Option<AcpAuthenticationRequired> {

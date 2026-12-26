@@ -56,6 +56,7 @@ impl std::fmt::Display for LaunchRejection {
 impl std::error::Error for LaunchRejection {}
 
 async fn call(home: &HomeLayout, request: Request) -> Result<Value> {
+    let launch = matches!(request, Request::Launch { .. });
     let response = DaemonClient::new(home.clone())
         .without_voice_origin()
         .with_timeout(Duration::from_secs(125))
@@ -82,6 +83,9 @@ async fn call(home: &HomeLayout, request: Request) -> Result<Value> {
         .cloned()
         .context(OwnerUnavailable)?;
     if let Some(code) = reply.get("failure").and_then(Value::as_str) {
+        if launch && let Ok(problem) = serde_json::from_value::<ProgramProblem>(reply.clone()) {
+            return Err(problem.into());
+        }
         if let Some(reason) = AcpAuthenticationRequired::from_code(code) {
             return Err(reason.into_io().into());
         }

@@ -1209,6 +1209,9 @@ fn chet_start_problem(error: &anyhow::Error) -> Option<serde_json::Value> {
     if let Some(problem) = error.downcast_ref::<HermesLaunchFailure>() {
         return Some(serde_json::json!({"code": problem.code()}));
     }
+    if let Some(problem) = super::start_error::program_start_problem(error) {
+        return Some(problem);
+    }
     if let Some(workspace) = error.chain().find_map(|cause| {
         use cccc_daemon::session_owner::chet::LaunchRejection;
         if let Some(LaunchRejection::UntrustedWorkspace(path)) =

@@ -518,6 +518,23 @@ it("names an unconfirmed reset and refreshes the Voice status instead of retryin
   expect(fixture.active.mock.calls.length).toBeGreaterThan(reads);
 });
 
+it("says why a new session could not start and that the earlier one has stopped", async () => {
+  fixture.active.mockResolvedValue(snapshot("last result", false, "ready"));
+  fixture.reset.mockResolvedValue({
+    ok: false,
+    error: {
+      code: "claude_outdated",
+      message: "raw",
+      details: { installed: "2.1.200", required: "2.1.259", previous_runtime_status: "stopped" },
+    },
+  });
+  await mount();
+  await act(async () => {
+    await current.startNewAnalyst();
+  });
+  expect(current.analystError).toBe("modals:chet.previousAndProblem");
+});
+
 it("keeps another window's member call current without a Chet session until that call ends", async () => {
   const memberCall = (actor: string) => ({
     ...snapshot(),

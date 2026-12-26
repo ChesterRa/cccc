@@ -4,7 +4,7 @@ import ja from "../../i18n/locales/ja/modals.json";
 import zh from "../../i18n/locales/zh/modals.json";
 import { HERMES_START_PROBLEM_CODES } from "../../services/api/chet";
 import { codexVoiceSettingsErrorText } from "../codexVoice/codexVoiceControllerText";
-import { chetHermesFailureText } from "./chetHermesProblemText";
+import { chetStartFailureText } from "./chetStartProblemText";
 import { chetWarningNeedsUser } from "./chetWarnings";
 
 type Locale = typeof en;
@@ -28,11 +28,11 @@ describe("Chet's Hermes failures", () => {
     const t = translator(locale);
     for (const code of HERMES_START_PROBLEM_CODES) {
       const problem = t(`chet.hermes.${code}`);
-      expect(chetHermesFailureText(t, code, {})).toBe(problem);
-      expect(chetHermesFailureText(t, code, { previous_runtime_status: "none" })).toBe(problem);
+      expect(chetStartFailureText(t, code, {})).toBe(problem);
+      expect(chetStartFailureText(t, code, { previous_runtime_status: "none" })).toBe(problem);
       for (const status of ["unchanged", "restored", "stopped"] as const) {
         const previous = t(`chet.previousRuntime.${status}`);
-        expect(chetHermesFailureText(t, code, { previous_runtime_status: status })).toBe(
+        expect(chetStartFailureText(t, code, { previous_runtime_status: status })).toBe(
           `${previous}\n${problem}`,
         );
       }
@@ -55,6 +55,37 @@ describe("Chet's Hermes failures", () => {
         previous_runtime_status: "unchanged",
       }),
     ).toBe(`${t("chet.previousRuntime.unchanged")}\n${t("chet.hermes.hermes_mcp_entry_conflict")}`);
+  });
+});
+
+describe("Chet's missing or outdated program", () => {
+  const versions = { installed: "2.1.200", required: "2.1.259" };
+
+  it.each([
+    ["en", en],
+    ["zh", zh],
+    ["ja", ja],
+  ] as const)("says what to fix and what runs now in %s", (_language, locale) => {
+    const t = translator(locale);
+    const outdated = codexVoiceSettingsErrorText(t, "claude_outdated", "raw", {
+      ...versions,
+      previous_runtime_status: "restored",
+    });
+    expect(outdated.startsWith(`${t("chet.previousRuntime.restored")}\n`)).toBe(true);
+    expect(outdated).toContain(versions.installed);
+    expect(outdated).toContain(versions.required);
+    expect(chetStartFailureText(t, "command_not_found", {})).toBe(
+      t("chet.program.command_not_found"),
+    );
+    // Nothing is known to be in the host's logs.
+    expect(t("chet.startFailed")).not.toMatch(/\blogs?\b|日志|ログ/i);
+  });
+
+  it("shows only plain version numbers", () => {
+    const t = translator(en);
+    for (const installed of [undefined, 2, "2.1", "2.1.200 /home/u/.claude"]) {
+      expect(chetStartFailureText(t, "claude_outdated", { ...versions, installed })).toBeNull();
+    }
   });
 });
 

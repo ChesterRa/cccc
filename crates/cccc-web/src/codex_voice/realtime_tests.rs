@@ -274,7 +274,7 @@ async fn formal_chet_start_rejection_records_its_own_start_problem() {
         .expect("Chet status response");
     assert_eq!(
         status["result"]["start_problem"],
-        json!({"code":"start_failed"})
+        json!({"code":"command_not_found"})
     );
     send(&mut socket, json!({"type":"stop"})).await;
 }

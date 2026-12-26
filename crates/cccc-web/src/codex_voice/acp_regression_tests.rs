@@ -993,6 +993,22 @@ async fn chet_fresh_start_requires_the_failed_resume_and_explicit_confirmation()
             .clone()
     };
     let start = |body| fixture.request("POST", "/api/v1/chet/start", body);
+
+    // Removing the executable does not invalidate the saved conversation.
+    // Put it back and a genuine refusal to load still offers a fresh start.
+    let program = fixture._temp.path().join("devin");
+    let away = fixture._temp.path().join("away");
+    std::fs::rename(&program, &away).expect("hide executable");
+    let (_, missing) = start(json!({})).await;
+    let problem = json!({"code":"command_not_found"});
+    assert_eq!(missing["error"]["details"]["start_problem"], problem);
+    let current = status().await;
+    assert_eq!(current["start_problem"], problem);
+    assert_eq!(current["manually_stopped"], true);
+    assert!(current.get("fresh_start_token").is_none());
+    assert_eq!(std::fs::read(&receipt).expect("receipt"), original);
+    std::fs::rename(away, program).expect("restore executable");
+
     let retry = || async {
         let (_, failed) = start(json!({})).await;
         assert_eq!(failed["error"]["code"], "chet_start_failed");
@@ -1247,14 +1263,62 @@ async fn chet_http_reports_a_known_pre_admission_failure() {
         .request("GET", "/api/v1/chet/status", json!(null))
         .await;
     assert_eq!(status, axum::http::StatusCode::OK);
-    // A cause CCCC does not recognize by type shows only the generic code, never provider text.
     assert_eq!(
         live["result"]["start_problem"],
-        json!({"code":"start_failed"})
+        json!({"code":"command_not_found"})
     );
     assert!(!live.to_string().contains("devin"));
     let (_, retry) = fixture.request("POST", "/api/v1/chet/inputs", body).await;
     assert_eq!(retry["result"]["registration"], "existing");
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn chet_start_reports_only_verified_claude_versions() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::chet_start_reports_only_verified_claude_versions",
+    ) {
+        return;
+    }
+    let fixture = ChetHttpFixture::new().await;
+    let program = fixture._temp.path().join("claude");
+    cccc_core::codex_voice_settings::save(
+        &fixture.home,
+        &AgentRuntimeSettings {
+            runtime: ActorRuntime::Claude,
+            command: vec![program.to_string_lossy().into_owned()],
+            ..Default::default()
+        },
+    )
+    .expect("settings");
+    for (line, expected) in [
+        (
+            "2.1.200 (Claude Code)",
+            json!({"code":"claude_outdated","installed":"2.1.200","required":"2.1.259"}),
+        ),
+        ("proxy 1.2.3.4", json!({"code":"start_failed"})),
+        ("not a version", json!({"code":"start_failed"})),
+    ] {
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\necho '{line}'\necho '/private/API_SECRET' >&2\n"),
+        )
+        .expect("fixture");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700))
+            .expect("executable");
+        let (_, start) = fixture
+            .request("POST", "/api/v1/chet/start", json!({}))
+            .await;
+        assert_eq!(start["error"]["details"]["start_problem"], expected);
+        let (_, status) = fixture
+            .request("GET", "/api/v1/chet/status", json!(null))
+            .await;
+        assert_eq!(status["result"]["start_problem"], expected);
+        for response in [&start, &status] {
+            let text = response.to_string();
+            assert!(!text.contains("API_SECRET") && !text.contains(&*program.to_string_lossy()));
+        }
+    }
     fixture.stop().await;
 }
 
@@ -2995,7 +3059,10 @@ async fn reset_replacement_failures_report_pending_and_keep_owners_recoverable()
             std::fs::remove_file(&state_path).expect("remove fixture receipt");
             std::fs::create_dir(&state_path).expect("block fixture receipt write");
         } else {
-            std::fs::remove_file(temp.path().join("devin")).expect("remove fake executable");
+            // The launcher runs but its outcome is unconfirmed. A known missing
+            // executable is rejected earlier and does not require cleanup.
+            std::fs::write(temp.path().join("devin"), "#!/bin/sh\nexit 1\n")
+                .expect("failing launcher");
         }
         let result = sessions.reset_analyst(&home, &generation).await;
         let pending = match result {
@@ -3030,6 +3097,43 @@ async fn reset_replacement_failures_report_pending_and_keep_owners_recoverable()
             next.analyst.shutdown().await.expect("stop new owner");
         }
     }
+}
+
+#[tokio::test]
+async fn missing_program_during_reset_keeps_the_receipt_and_reopens_admission() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::missing_program_during_reset_keeps_the_receipt_and_reopens_admission",
+    ) {
+        return;
+    }
+    let (temp, home, sessions, _, _) = fixture().await;
+    let sessions = Arc::new(sessions);
+    let generation = sessions
+        .state
+        .lock()
+        .await
+        .analyst
+        .as_ref()
+        .expect("Analyst")
+        .analyst
+        .generation()
+        .to_owned();
+    let file = home.daemon_dir().join(persistence::TEST_ANALYST_STATE_FILE);
+    let original = std::fs::read(&file).expect("receipt");
+    std::fs::remove_file(temp.path().join("devin")).expect("remove fixture");
+    let error = sessions
+        .reset_analyst(&home, &generation)
+        .await
+        .expect_err("rejected");
+    assert_eq!(
+        super::start_error::replacement_api_error(&error)
+            .expect("problem")
+            .code(),
+        "command_not_found"
+    );
+    sessions.ensure_open().expect("no uncertain replacement");
+    assert!(sessions.state.lock().await.analyst.is_none());
+    assert_eq!(std::fs::read(file).expect("receipt remains"), original);
 }
 
 #[tokio::test(flavor = "current_thread")]

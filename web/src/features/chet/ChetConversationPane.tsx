@@ -13,7 +13,11 @@ import { chetLifecycleNoteKey, chetPause } from "./chetLifecycle";
 import { ChetTimeline } from "./ChetTimelineView";
 import { savedTurnsNotYetLoaded } from "./chetTimeline";
 import type { ChetConversation, ChetLifecycleFailure } from "./useChetConversation";
-import { chetHermesFailureText, chetHermesProblemText } from "./chetHermesProblemText";
+import {
+  chetHermesProblemText,
+  chetProgramProblemText,
+  chetStartFailureText,
+} from "./chetStartProblemText";
 
 /** Keep cancellation by the work, even when the Activity pane is out of sight. */
 export function ChetConversationPane({
@@ -59,6 +63,13 @@ export function ChetConversationPane({
       case "hermes_gateway_unavailable":
       case "hermes_start_failed":
         return chetHermesProblemText(t, problem.code);
+      case "command_not_found":
+        // The readiness row above says the same, with the controls to fix it.
+        return controller.readiness?.analyst_runtime_available === false
+          ? ""
+          : chetProgramProblemText(t, problem);
+      case "claude_outdated":
+        return chetProgramProblemText(t, problem);
       case "runtime_retired":
         return t(`common:daemonErrors.${problem.code}`);
       case "start_timeout":
@@ -220,8 +231,8 @@ function lifecycleFailureText(t: Translate, failure: ChetLifecycleFailure): stri
     return t("chet.newSessionStale");
   }
   if (failure.action === "restart") {
-    const hermes = chetHermesFailureText(t, failure.code, failure.details);
-    if (hermes) return hermes;
+    const known = chetStartFailureText(t, failure.code, failure.details);
+    if (known) return known;
     if (failure.code === "chet_generation_changed") return t("chet.restartGenerationChanged");
     if (failure.code === "codex_voice_call_active") return t("chet.callHoldsChet");
     if (failure.code === "codex_voice_settings_busy") {

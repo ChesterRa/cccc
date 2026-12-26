@@ -982,6 +982,17 @@ cannot confirm retirement, `chet_stop_failed` preserves the pause and the
 same owner for retry. An interrupted HTTP caller does not cancel an admitted
 start or stop. Read-only Web and exhibit cannot perform these actions.
 
+When CCCC confirms that the selected runtime program was not found, the
+start problem is `{"code":"command_not_found"}`. A verified Claude Code
+launcher version below the minimum gives `{"code":"claude_outdated",
+"installed":"2.1.200","required":"2.1.259"}` (example). Both versions
+are numeric triples rendered as dotted strings. Neither problem exposes
+paths, command arguments, provider output or private configuration.
+Save, Restart and New Session report the same error code, with any versions
+in `details` alongside `previous_runtime_status` as for Hermes below.
+Neither condition justifies replacing a saved conversation or offering
+a fresh start. Unclassified launch failures keep their existing behavior.
+
 After a failed launch while resuming a materialized ACP or Pi session,
 status MAY offer an opaque `fresh_start_token` when there is no owner or
 active call. The offer MUST NOT disclose a provider session ID, authorize

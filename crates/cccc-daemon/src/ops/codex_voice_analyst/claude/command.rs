@@ -283,6 +283,21 @@ fn remove_file_if_present(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Claude Code's own version line. Warnings around it can hold an address or
+/// another program's version.
+fn launcher_version(output: &[u8]) -> Option<Version> {
+    String::from_utf8_lossy(output).lines().find_map(|line| {
+        let line = line.trim();
+        let raw = line
+            .strip_suffix(" (Claude Code)")
+            .or_else(|| line.strip_prefix("Claude Code "))
+            .unwrap_or(line);
+        let number = raw.strip_prefix('v').unwrap_or(raw);
+        let (a, b, c) = parse_version(number)?;
+        (number == format!("{a}.{b}.{c}")).then_some((a, b, c))
+    })
+}
+
 pub(super) async fn require_supported_version(
     executable: &str,
     cwd: &Path,
@@ -300,7 +315,10 @@ pub(super) async fn require_supported_version(
     if !output.status.success() {
         return invalid("Claude Code version could not be verified for an Agent View session");
     }
-    let version = parse_version(&String::from_utf8_lossy(&output.stdout))
+    let own = launcher_version(&output.stdout).or_else(|| launcher_version(&output.stderr));
+    // A launcher that words its version differently may still start.
+    let version = own
+        .or_else(|| parse_version(&String::from_utf8_lossy(&output.stdout)))
         .or_else(|| parse_version(&String::from_utf8_lossy(&output.stderr)))
         .ok_or_else(|| {
             io::Error::new(
@@ -309,10 +327,14 @@ pub(super) async fn require_supported_version(
             )
         })?;
     if version < MIN_VERSION {
-        return invalid(format!(
-            "Claude Code {}.{}.{} cannot host the verified managed session; upgrade to 2.1.259 or newer",
-            version.0, version.1, version.2
-        ));
+        let problem = super::super::ProgramProblem::ClaudeOutdated {
+            installed: version,
+            required: MIN_VERSION,
+        };
+        if own.is_none() {
+            return invalid(problem.to_string());
+        }
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, problem));
     }
     Ok(version)
 }
@@ -982,6 +1004,17 @@ mod tests {
         assert_eq!(parse_version("2.1.259 (Claude Code)"), Some(MIN_VERSION));
         assert_eq!(parse_version("Claude Code v2.2.0"), Some((2, 2, 0)));
         assert_eq!(parse_version("unknown"), None);
+        assert_eq!(
+            launcher_version(b"Claude Code v2.1.200\r\n"),
+            Some((2, 1, 200))
+        );
+        assert_eq!(launcher_version(b"2.1.259"), Some(MIN_VERSION));
+        assert_eq!(
+            launcher_version(b"proxy 127.0.0.1\n2.1.200 (Claude Code)\n"),
+            Some((2, 1, 200))
+        );
+        assert_eq!(launcher_version(b"127.0.0.1"), None);
+        assert_eq!(launcher_version(b"Error /private/2.1.200"), None);
     }
 
     #[test]
@@ -1227,24 +1260,33 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn rejects_an_outdated_agent_view_before_session_launch() {
+    async fn an_outdated_agent_view_is_refused_and_an_unusual_version_line_is_not() {
+        use super::super::super::ProgramProblem;
         use std::os::unix::fs::PermissionsExt;
 
         let temp = tempfile::tempdir().expect("tempdir");
         let executable = temp.path().join("claude");
-        std::fs::write(
-            &executable,
-            "#!/bin/sh\nprintf '2.1.258 (Claude Code)\\n'\n",
-        )
-        .expect("fake Claude");
-        let mut permissions = executable.metadata().expect("metadata").permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&executable, permissions).expect("permissions");
-
-        let error =
-            require_supported_version(&executable.to_string_lossy(), temp.path(), &BTreeMap::new())
-                .await
-                .expect_err("outdated Agent View must fail closed");
-        assert!(error.to_string().contains("upgrade to 2.1.259 or newer"));
+        for (line, named, accepted) in [
+            ("shim: claude 2.1.259 ready", false, true),
+            ("2.1.259 (Claude Code, managed)", false, true),
+            ("2.1.258 (Claude Code)", true, false),
+            ("shim: claude 2.1.258 ready", false, false),
+        ] {
+            std::fs::write(&executable, format!("#!/bin/sh\necho '{line}'\n"))
+                .expect("fake Claude");
+            std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+                .expect("permissions");
+            let result = require_supported_version(
+                &executable.to_string_lossy(),
+                temp.path(),
+                &BTreeMap::new(),
+            )
+            .await;
+            assert_eq!(result.is_ok(), accepted, "{line}");
+            let Err(error) = result else { continue };
+            assert!(error.to_string().contains("upgrade to 2.1.259 or newer"));
+            let problem = ProgramProblem::from_error(&error.into());
+            assert_eq!(problem.is_some(), named, "{line}");
+        }
     }
 }

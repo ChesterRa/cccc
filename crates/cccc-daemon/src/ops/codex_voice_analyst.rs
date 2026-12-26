@@ -62,6 +62,51 @@ mod protocol;
 mod tests;
 mod turns;
 
+/// Only positive evidence about the selected program may cross the Chet owner
+/// boundary. No provider output, command line or filesystem path is carried.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "failure", rename_all = "snake_case")]
+pub enum ProgramProblem {
+    CommandNotFound,
+    ClaudeOutdated {
+        installed: (u64, u64, u64),
+        required: (u64, u64, u64),
+    },
+}
+
+impl ProgramProblem {
+    /// The Web can host the launch itself or receive the owner's typed reply.
+    pub fn from_error(error: &anyhow::Error) -> Option<Self> {
+        if let Some(problem) = error.downcast_ref::<Self>() {
+            return Some(*problem);
+        }
+        let cause = error.downcast_ref::<io::Error>()?;
+        if super::not_started::from_io(cause) == Some(cccc_contracts::NotStarted::Command) {
+            return Some(Self::CommandNotFound);
+        }
+        cause.get_ref()?.downcast_ref::<Self>().copied()
+    }
+}
+
+impl std::fmt::Display for ProgramProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CommandNotFound => {
+                f.write_str("The configured runtime command could not be found.")
+            }
+            Self::ClaudeOutdated {
+                installed: (a, b, c),
+                required: (x, y, z),
+            } => write!(
+                f,
+                "Claude Code {a}.{b}.{c} cannot host the verified managed session; upgrade to {x}.{y}.{z} or newer"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ProgramProblem {}
+
 pub(crate) fn managed_runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {

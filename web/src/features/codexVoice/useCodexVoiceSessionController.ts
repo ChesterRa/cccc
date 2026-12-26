@@ -20,6 +20,7 @@ import {
   codexVoiceErrorText,
   codexVoiceWarningText,
 } from "./codexVoiceControllerText";
+import { chetStartFailureText } from "../chet/chetStartProblemText";
 import { useCodexVoicePolling } from "./useCodexVoicePolling";
 import { useCodexVoicePreferencesState } from "./useCodexVoicePreferencesState";
 import { voiceAudioSnapshot } from "../../stores/useVoiceAudioStore";
@@ -459,13 +460,13 @@ export function useCodexVoiceSessionController(enabled = true) {
     if (!mountedRef.current) return false;
     if (!response.ok) {
       // A failed reset may still have stopped the old session, so read the state again.
+      const { code, details } = response.error;
       setAnalystError(
-        codexVoiceErrorText(
-          t,
-          response.error.code === "codex_voice_recovery_pending"
-            ? "codex_voice_reset_recovery_pending"
-            : response.error.code,
-        ),
+        chetStartFailureText(t, code, details) ??
+          codexVoiceErrorText(
+            t,
+            code === "codex_voice_recovery_pending" ? "codex_voice_reset_recovery_pending" : code,
+          ),
       );
       void refresh();
       return false;

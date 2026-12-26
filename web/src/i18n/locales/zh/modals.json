@@ -981,7 +981,11 @@
     "writeFailed": "部分记录可能未保存。",
     "startUntrusted": "Claude Code 还没有信任 Chet 的工作目录 {{workspace}}。请用同一个 Claude 安装和设置目录，在该目录里打开一次 Claude，接受信任提示，然后重新发送。",
     "startTimeout": "Chet 启动超时。请检查所选运行时状态后重试。",
-    "startFailed": "Chet 启动失败。请检查所选运行时、登录状态或主机日志后重试。",
+    "startFailed": "Chet 启动失败。请在运行 CCCC 的电脑上打开终端，运行一次所选运行时，确认它能正常打开并已登录，然后重试。",
+    "program": {
+      "command_not_found": "没找到 Chet 要用的程序，所以没能启动。请在运行 CCCC 的电脑上确认它已安装、Chet 的启动命令没有写错，然后重试。",
+      "claude_outdated": "Chet 选用的 Claude Code 是 {{installed}}，需要 {{required}} 或更新的版本。请在运行 CCCC 的电脑上更新它，或把 Chet 的启动命令指向新版，然后重试。"
+    },
     "callHoldsChet": "通话正在使用 Chet，结束通话后才能重启或新建会话。",
     "newSessionWorking": "Chet 正在工作。先停止当前工作，再新建会话。",
     "restartConfirm": "重启 Chet？设置有变化时，可能会新建会话。",
@@ -1016,7 +1020,7 @@
       "hermes_gateway_unavailable": "Hermes Gateway 没有就绪，Chet 连不上 Hermes。请在主机终端确认 Hermes 能正常打开后重试。",
       "hermes_start_failed": "Hermes 没能启动。请在主机终端运行一次 Hermes，确认它能正常打开后重试。"
     },
-    "hermesFailure": "{{previous}}\n{{problem}}",
+    "previousAndProblem": "{{previous}}\n{{problem}}",
     "previousRuntime": {
       "unchanged": "原来的 Chet 没有受影响，仍在运行。",
       "restored": "已恢复原来的设置和 Chet。",

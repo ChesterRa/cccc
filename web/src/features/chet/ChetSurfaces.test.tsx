@@ -239,6 +239,7 @@ it.each([
   ["hermes_setup_required", "modals:chet.hermes.hermes_setup_required"],
   ["hermes_mcp_entry_conflict", "modals:chet.hermes.hermes_mcp_entry_conflict"],
   ["hermes_gateway_unavailable", "modals:chet.hermes.hermes_gateway_unavailable"],
+  ["command_not_found", "modals:chet.program.command_not_found"],
   ["start_timeout", "chet.startTimeout"],
   ["start_failed", "chet.startFailed"],
 ] as const)("explains recognized start problem %s in the conversation pane", (code, key) => {
@@ -292,6 +293,20 @@ it.each([
     ),
   );
   expect(host.textContent).toContain(key);
+  if (code !== "command_not_found") return;
+  const unavailable = { ...controller, readiness: { analyst_runtime_available: false } };
+  act(() =>
+    root.render(
+      <ChetConversationPane
+        controller={unavailable as unknown as CodexVoiceSessionController}
+        chet={chet}
+        isDark={false}
+        visible
+        onReviewRecovery={vi.fn()}
+      />,
+    ),
+  );
+  expect(host.textContent).not.toContain(key);
 });
 
 function timeline(

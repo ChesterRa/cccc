@@ -99,12 +99,14 @@ impl Holder {
     }
 
     pub(crate) fn execute(&self, home: &HomeLayout, command: Value) -> io::Result<Value> {
-        let result = self.run(home, command);
-        Ok(match result {
+        let launch = is_launch(&command);
+        Ok(match self.run(home, command) {
             Ok(value) => json!({"value":value}),
-            Err(e) => {
-                json!({"failure":if e.is::<OwnerUnavailable>(){"owner_unavailable"}else{error_code(&e)}})
-            }
+            Err(e) if e.is::<OwnerUnavailable>() => json!({"failure":"owner_unavailable"}),
+            Err(e) => match ProgramProblem::from_error(&e).filter(|_| launch) {
+                Some(problem) => json!(problem),
+                None => json!({"failure":error_code(&e)}),
+            },
         })
     }
     fn run(&self, home: &HomeLayout, mut command: Value) -> Result<Value> {

@@ -981,7 +981,11 @@
     "writeFailed": "一部の記録が保存されていない可能性があります。",
     "startUntrusted": "Claude Code が Chet の作業フォルダ {{workspace}} をまだ信頼していません。同じ Claude のインストールと設定フォルダで、そのフォルダで一度 Claude を開き、信頼の確認を承認してから、もう一度送信してください。",
     "startTimeout": "Chet の起動がタイムアウトしました。設定されたランタイムを確認してから、もう一度お試しください。",
-    "startFailed": "Chet を起動できませんでした。設定されたランタイム、サインイン状態、ホストのログを確認してから、もう一度お試しください。",
+    "startFailed": "Chet を起動できませんでした。CCCC を実行しているコンピューターのターミナルで、設定されたランタイムを一度開き、正常に動作してサインイン済みであることを確認してから、もう一度お試しください。",
+    "program": {
+      "command_not_found": "Chet が使うプログラムが見つからないため、起動できませんでした。CCCC を実行しているコンピューターで、インストールされていることと、Chet の起動コマンドが正しいことを確認してから、もう一度お試しください。",
+      "claude_outdated": "Chet が使う Claude Code は {{installed}} ですが、{{required}} 以降が必要です。CCCC を実行しているコンピューターで更新するか、Chet の起動コマンドを新しいバージョンに変更してから、もう一度お試しください。"
+    },
     "callHoldsChet": "通話で Chet を使用中です。再起動や新しいセッションは通話を終えてからにしてください。",
     "newSessionWorking": "Chet は作業中です。現在の作業を止めてから新しいセッションを始めてください。",
     "restartConfirm": "Chet を再起動しますか？設定が変わっている場合は、新しいセッションになることがあります。",
@@ -1016,7 +1020,7 @@
       "hermes_gateway_unavailable": "Hermes Gateway の準備ができていないため、Chet が Hermes に接続できません。ホストのターミナルで Hermes が正常に開くことを確認してから、もう一度お試しください。",
       "hermes_start_failed": "Hermes を起動できませんでした。ホストのターミナルで一度 Hermes を実行し、正常に開くことを確認してから、もう一度お試しください。"
     },
-    "hermesFailure": "{{previous}}\n{{problem}}",
+    "previousAndProblem": "{{previous}}\n{{problem}}",
     "previousRuntime": {
       "unchanged": "実行中だった Chet には影響がなく、そのまま動いています。",
       "restored": "以前の設定と Chet を元に戻しました。",

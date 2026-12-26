@@ -107,8 +107,28 @@ export function isHermesStartProblemCode(code: unknown): code is HermesStartProb
   return (HERMES_START_PROBLEM_CODES as readonly unknown[]).includes(code);
 }
 
+/** Chet's program is missing, or the installed Claude Code is older than CCCC can use. */
+export type ChetProgramProblem =
+  | { code: "command_not_found" }
+  | { code: "claude_outdated"; installed: string; required: string };
+
+/** `fields` holds the versions: the start problem itself, or a failed switch's details. */
+export function chetProgramProblem(code: unknown, fields: unknown): ChetProgramProblem | null {
+  if (code === "command_not_found") return { code };
+  if (code !== "claude_outdated" || !isObject(fields)) return null;
+  const { installed, required } = fields;
+  const version = /^\d+\.\d+\.\d+$/;
+  return isString(installed) &&
+    isString(required) &&
+    version.test(installed) &&
+    version.test(required)
+    ? { code, installed, required }
+    : null;
+}
+
 /** A recognized reason the last Chet start failed. */
 export type ChetStartProblem =
+  | ChetProgramProblem
   | { code: "claude_workspace_untrusted"; workspace: string }
   | { code: HermesStartProblemCode }
   | { code: AcpAuthenticationCode }
@@ -121,6 +141,8 @@ function startProblem(value: unknown): ChetStartProblem | null | undefined {
   if (!isObject(value) || !isString(value.code)) return undefined;
   if (isAcpAuthenticationCode(value.code)) return { code: value.code };
   if (isHermesStartProblemCode(value.code)) return { code: value.code };
+  const program = chetProgramProblem(value.code, value);
+  if (program) return program;
   switch (value.code) {
     case "claude_workspace_untrusted":
       return isString(value.workspace)

@@ -29,6 +29,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - On Linux, Chet running on Grok now stays up while CCCC is stopped for a restart or
   update that keeps agents. Its Grok process ended about ten seconds after CCCC stopped,
   which also cancelled an answer in progress.
+- When Chet cannot start because its Claude Code is too old, the Web now gives its version
+  and the one Chet needs. A missing program no longer offers to replace the saved
+  conversation. For other failures the Web no longer points to host logs, which may not
+  hold the reason.
 - On Windows, when Claude Code starts through a batch file, as an npm installation does,
   Chet and the voice secretary now get their instructions in a file. A batch command
   line cannot reliably carry line breaks.
