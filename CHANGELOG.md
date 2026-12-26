@@ -39,6 +39,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 - In CCCC Connect, the open remote instance now has its own **Waiting for you**
   list where you can answer requests. The sidebar identifies the instance its list covers.
+- When the connection drops as you send, the "could not confirm" warning and the restored
+  draft now go away once your message appears in the Group. A draft you have edited stays.
+- On a phone, the number of requests waiting for you now also shows while a file, the file
+  list or a diff covers the screen.
 - On Linux, Chet running on Grok now stays up while CCCC is stopped for a restart or
   update that keeps agents. Its Grok process ended about ten seconds after CCCC stopped,
   which also cancelled an answer in progress.

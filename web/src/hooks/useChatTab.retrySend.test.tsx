@@ -5,6 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { useTaskViewStore } from "../features/taskView/taskViewStore";
 import * as api from "../services/api";
 import { useComposerStore, useGroupStore, useUIStore } from "../stores";
+import { useChatOutboxStore } from "../stores/chatOutboxStore";
+import {
+  completeCanonicalOutboxReconciliation,
+  reconcileCanonicalOutboxEvent,
+} from "../utils/chatOutboxReconciliation";
 import { useChatTab } from "./useChatTab";
 import type { Actor } from "../types";
 
@@ -54,6 +59,11 @@ const accepted = (clientId: string) => ({
   },
 });
 const clientIds = () => vi.mocked(api.sendMessage).mock.calls.map((call) => call[5]);
+function confirm(clientId: string, group = "g-a", by = "user") {
+  const event = { ...accepted(clientId).result.event, group_id: group, by };
+  useGroupStore.getState().appendEvent(event, group);
+  completeCanonicalOutboxReconciliation(group, reconcileCanonicalOutboxEvent(event, group));
+}
 async function send(text?: string) {
   if (text !== undefined) await act(async () => useComposerStore.getState().setComposerText(text));
   await act(async () => {
@@ -81,7 +91,13 @@ beforeEach(async () => {
     groupContext: null,
     chatByGroup: {},
   });
-  useUIStore.setState({ chatSessions: {}, busy: "", errorMsg: "", notice: null });
+  useUIStore.setState({
+    chatSessions: {},
+    busy: "",
+    errorMsg: "",
+    notice: null,
+    errorOrigin: null,
+  });
   useComposerStore.getState().switchGroup(null, "g-a");
   host = document.createElement("div");
   document.body.append(host);
@@ -114,6 +130,104 @@ const acceptedText =
         },
       },
     });
+
+it.each(["before", "after", "hidden"])(
+  "accepts the ledger %s a lost send response",
+  async (order) => {
+    vi.mocked(api.sendMessage).mockImplementationOnce(async (...args) => {
+      if (order === "hidden") useChatOutboxStore.getState().clearAll();
+      if (order !== "after") confirm(String(args[5]));
+      return lost;
+    });
+    await send("ship it");
+    if (order === "after") {
+      const id = String(clientIds()[0]);
+      act(() => {
+        confirm(id, "g-b");
+        confirm(id, "g-a", "codex-1");
+        confirm("another");
+      });
+      expect(useUIStore.getState().errorMsg).toBe("sendResultUnknown");
+      expect(useComposerStore.getState().composerText).toBe("ship it");
+      act(() => confirm(id));
+    }
+    expect(useUIStore.getState().errorMsg).toBe("");
+    expect(useComposerStore.getState().composerText).toBe("");
+    expect(useComposerStore.getState().retryCandidate).toBeNull();
+  },
+);
+
+it.each([
+  ["HTTP_ERROR", 504, true],
+  ["permission_denied", 403, false],
+] as const)(
+  "reconciles an ambiguous gateway failure but respects a refusal (%s)",
+  async (code, httpStatus, confirmed) => {
+    const failed = { ok: false as const, error: { code, httpStatus, message: "failed" } };
+    vi.mocked(api.sendMessage).mockResolvedValueOnce(failed);
+    await send("ship it");
+    act(() => confirm(String(clientIds()[0])));
+    expect(useComposerStore.getState().composerText).toBe(confirmed ? "" : "ship it");
+    expect(!!useUIStore.getState().errorMsg).toBe(!confirmed);
+  },
+);
+
+it("keeps an offline draft when the page hides and the outbox empties", async () => {
+  vi.mocked(api.sendMessage).mockImplementationOnce(async () => {
+    useChatOutboxStore.getState().clearAll();
+    return lost;
+  });
+  await send("ship it");
+  expect(useUIStore.getState().errorMsg).toBe("sendResultUnknown");
+  expect(useComposerStore.getState().composerText).toBe("ship it");
+});
+
+it.each(["body", "recipient"])(
+  "keeps a changed %s and an unrelated later warning",
+  async (edit) => {
+    vi.mocked(api.sendMessage).mockResolvedValueOnce(lost);
+    await send("ship it");
+    act(() => {
+      const composer = useComposerStore.getState();
+      composer.switchGroup("g-a", "g-b");
+      composer.switchGroup("g-b", "g-a");
+      if (edit === "body") composer.setComposerText("draft B");
+      else composer.setToText("codex-1");
+      useUIStore.getState().showError("sendResultUnknown");
+      confirm(String(clientIds()[0]));
+    });
+    const current = useComposerStore.getState();
+    expect(current.composerText).toBe(edit === "body" ? "draft B" : "ship it");
+    if (edit === "recipient") expect(current.toText).toBe("codex-1");
+    expect(current.retryCandidate).toBeNull();
+    expect(useUIStore.getState().errorMsg).toBe("sendResultUnknown");
+  },
+);
+
+it("settles an untouched saved draft without clearing the current Group", async () => {
+  vi.mocked(api.sendMessage).mockResolvedValueOnce(lost);
+  await send("ship it");
+  act(() => {
+    useComposerStore.getState().switchGroup("g-a", "g-b");
+    useComposerStore.getState().setComposerText("draft B");
+    confirm(String(clientIds()[0]));
+  });
+  expect(useComposerStore.getState().composerText).toBe("draft B");
+  expect(useComposerStore.getState().drafts["g-a"]).toBeUndefined();
+  expect(useUIStore.getState().errorMsg).toBe("");
+});
+
+it("removes only the confirmed send from the failed queue behind a new draft", async () => {
+  vi.mocked(api.sendMessage).mockImplementationOnce(async () => {
+    useComposerStore.getState().setComposerText("draft B");
+    return lost;
+  });
+  await send("ship it");
+  expect(useComposerStore.getState().failedSendsByGroup["g-a"]).toHaveLength(1);
+  act(() => confirm(String(clientIds()[0])));
+  expect(useComposerStore.getState().failedSendsByGroup["g-a"]).toBeUndefined();
+  expect(useComposerStore.getState().composerText).toBe("draft B");
+});
 
 it("sends from a task's view without adding a task reference, then starts the next draft", async () => {
   vi.mocked(api.sendMessage).mockImplementation(acceptedText("T7 from the task"));

@@ -1,4 +1,5 @@
-import { useVisiblePendingSummary } from "./useVisiblePendingSummary";
+import { usePendingTotal, useVisiblePendingSummary } from "./useVisiblePendingSummary";
+import { useUIStore } from "../../stores/useUIStore";
 import { useTranslation } from "react-i18next";
 import {
   pendingIndicator,
@@ -26,6 +27,12 @@ export function PendingIndicatorText({ indicator }: { indicator: Indicator }) {
       {indicator.text}
     </span>
   );
+}
+
+export function PhoneFilePendingIndicator() {
+  const phone = useUIStore((state) => state.isSmallScreen);
+  const total = usePendingTotal();
+  return phone && total ? <PendingIndicatorText indicator={total} /> : null;
 }
 
 export function GroupPendingIndicator({

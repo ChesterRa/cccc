@@ -15,6 +15,10 @@ export function isFormalChatMessageEvent(event: LedgerEvent): boolean {
   return String(event.kind || "").trim() === "chat.message" && !event._streaming;
 }
 
+export function isSendResultUnknown(code: unknown): boolean {
+  return ["NETWORK_ERROR", "EMPTY_RESPONSE", "PARSE_ERROR"].includes(String(code || "").trim());
+}
+
 export function formatSendMessageError(args: {
   code?: unknown;
   message?: unknown;
@@ -22,7 +26,7 @@ export function formatSendMessageError(args: {
 }): string {
   const code = String(args.code || "").trim();
   const message = String(args.message || "").trim();
-  if (["NETWORK_ERROR", "EMPTY_RESPONSE", "PARSE_ERROR"].includes(code)) {
+  if (isSendResultUnknown(code)) {
     return args.t("sendResultUnknown");
   }
   if (code === "attachment_too_large") return args.t("attachmentsTooLarge");

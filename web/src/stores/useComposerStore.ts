@@ -83,6 +83,8 @@ export interface GroupDraft {
 /** A complete, page-local send snapshot. Files remain in memory, like ordinary drafts. */
 export interface FailedSend extends GroupDraft {
   id: string;
+  /** A local send whose HTTP result is unknown can still appear on the ledger. */
+  uncertain?: boolean;
   originGroupId: string;
   destGroupId: string;
   /** The task that supplied the entire text, if it was sent with an untouched prefix. */
@@ -94,6 +96,7 @@ export interface FailedSend extends GroupDraft {
 }
 
 interface RetryCandidate {
+  unconfirmedDraft?: GroupDraft;
   id: string;
   originGroupId: string;
   retryKey: string;
@@ -521,6 +524,7 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
       destGroupId: snapshot.destGroupId,
       retryCandidate: snapshot.retryKey
         ? {
+            unconfirmedDraft: snapshot.uncertain ? snapshot : undefined,
             id: snapshot.id,
             originGroupId: snapshot.originGroupId,
             retryKey: snapshot.retryKey,
@@ -544,3 +548,38 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
       return { failedSendsByGroup };
     }),
 }));
+
+/** The restored message can be in the composer, another Group's draft or the failed queue. */
+export function confirmComposerSend(groupId: string, clientId: string): void {
+  const state = useComposerStore.getState();
+  if (state.failedSendsByGroup[groupId]?.some((item) => item.id === clientId && item.uncertain)) {
+    state.discardFailedSend(groupId, clientId);
+    return;
+  }
+  const active = state.activeGroupId === groupId;
+  const draft = active ? state : state.drafts[groupId];
+  const retry = draft?.retryCandidate;
+  const original = retry?.unconfirmedDraft;
+  if (!original || retry.id !== clientId || retry.originGroupId !== groupId) return;
+
+  // Editing text or attachments drops the retry candidate. Routing changes do
+  // not, so compare those too before taking anything out of the user's hands.
+  const untouched =
+    draft.composerText === original.composerText &&
+    draft.composerFiles === original.composerFiles &&
+    draft.destGroupId === original.destGroupId &&
+    draft.toText === original.toText &&
+    draft.messageMode === original.messageMode &&
+    draft.replyTarget === original.replyTarget &&
+    draft.quotedPresentationRef === original.quotedPresentationRef &&
+    draft.quotedVoiceDocumentRef === original.quotedVoiceDocumentRef;
+  if (active) {
+    if (untouched) state.clearComposer();
+    else useComposerStore.setState({ retryCandidate: null });
+  }
+  if (state.drafts[groupId]?.retryCandidate?.id === clientId) {
+    state.upsertDraft(groupId, () =>
+      active || untouched ? null : { ...draft, retryCandidate: null },
+    );
+  }
+}

@@ -124,7 +124,9 @@ export function getChatSession(
 }
 
 /** The member a sign-in refusal came from, so that member's next successful start can close it. */
-export type ErrorOrigin = { groupId: string; actorId: string };
+export type ErrorOrigin =
+  | { groupId: string; actorId: string; clientId?: never }
+  | { groupId: string; clientId: string; actorId?: never };
 export type TerminalReveal = { groupId: string; actorId: string; nonce: number };
 
 interface UIState {

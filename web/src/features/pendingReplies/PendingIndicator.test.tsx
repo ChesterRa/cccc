@@ -3,10 +3,59 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { GroupSidebarItem } from "../../components/layout/GroupSidebarItem";
+import { SidePanelHeader } from "../../components/layout/SidePanelHeader";
+import { PhoneFilePendingIndicator } from "./PendingIndicator";
 import type { GroupMeta } from "../../types";
 import { useUIStore } from "../../stores/useUIStore";
 import { PendingSummaryContext } from "./context";
 import type { Summary } from "./usePendingSummary";
+
+it("keeps the phone's waiting count on the way back from a full-screen file", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const back = vi.fn();
+  const { isSmallScreen, showPendingPrompts } = useUIStore.getState();
+  const render = (pending: number) =>
+    act(async () =>
+      root.render(
+        <PendingSummaryContext.Provider
+          value={{
+            summaries: {
+              first: { state: "fresh", pending: 0 },
+              other: { state: "fresh", pending },
+            },
+            refresh: vi.fn(),
+          }}
+        >
+          <SidePanelHeader
+            title="Files"
+            closeLabel="Close"
+            onClose={back}
+            closeBadge={<PhoneFilePendingIndicator />}
+          />
+        </PendingSummaryContext.Provider>,
+      ),
+    );
+  const badge = () => host.querySelector<HTMLElement>("button [data-pending-state]");
+  try {
+    useUIStore.setState({ isSmallScreen: true, showPendingPrompts: true });
+    await render(0);
+    expect(badge()).toBeNull();
+    await render(2);
+    expect(badge()?.textContent).toBe("2");
+    expect(back).not.toHaveBeenCalled();
+    badge()!.click();
+    expect(back).toHaveBeenCalledOnce();
+    await act(async () => useUIStore.setState({ showPendingPrompts: false }));
+    expect(badge()).toBeNull();
+    await act(async () => useUIStore.setState({ showPendingPrompts: true, isSmallScreen: false }));
+    expect(badge()).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    useUIStore.setState({ isSmallScreen, showPendingPrompts });
+  }
+});
 
 it("shows the count on the Group's row without adding a separate control", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

@@ -29,6 +29,7 @@ export function SidePanelHeader({
   children,
   onClose,
   closeLabel,
+  closeBadge,
 }: {
   title: string;
   subtitle?: string;
@@ -36,6 +37,7 @@ export function SidePanelHeader({
   children?: ReactNode;
   onClose?: () => void;
   closeLabel: string;
+  closeBadge?: ReactNode;
 }) {
   return (
     <div
@@ -62,8 +64,9 @@ export function SidePanelHeader({
       </div>
       {children}
       {onClose && (
-        <SidePanelButton title={closeLabel} onClick={onClose}>
+        <SidePanelButton title={closeLabel} onClick={onClose} className="relative">
           <LcdIcon icon={X} glyph="close" />
+          {closeBadge && <span className="absolute -top-1 -right-1 flex">{closeBadge}</span>}
         </SidePanelButton>
       )}
     </div>

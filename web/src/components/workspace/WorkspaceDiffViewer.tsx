@@ -4,6 +4,7 @@ import { Diff, Hunk, parseDiff } from "react-diff-view";
 import "react-diff-view/style/index.css";
 import "./workspaceDiff.css";
 import { SidePanelButton, SidePanelHeader } from "../layout/SidePanelHeader";
+import { PhoneFilePendingIndicator } from "../../features/pendingReplies/PendingIndicator";
 import { RefreshCw, File } from "lucide-react";
 import type { WorkspaceFilesController } from "./useWorkspaceFiles";
 import { LcdIcon } from "../Icons";
@@ -40,6 +41,7 @@ export function WorkspaceDiffViewer({ files }: { files: WorkspaceFilesController
         subtitle={t(`workspaceGit.${selection.side}`)}
         onClose={changes.close}
         closeLabel={t("workspaceGit.closeDiff")}
+        closeBadge={<PhoneFilePendingIndicator />}
       >
         {canOpen && (
           <SidePanelButton

@@ -1,4 +1,5 @@
 import { SidePanelButton, SidePanelHeader } from "../layout/SidePanelHeader";
+import { PhoneFilePendingIndicator } from "../../features/pendingReplies/PendingIndicator";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, MoreHorizontal, RefreshCw } from "lucide-react";
@@ -196,6 +197,7 @@ function FilesPanel({
         }
         onClose={onClose}
         closeLabel={t("workspaceClose", { defaultValue: "Close files" })}
+        closeBadge={<PhoneFilePendingIndicator />}
       >
         {files.mode === "files" && (
           <SidePanelButton

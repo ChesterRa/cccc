@@ -5,6 +5,7 @@ import {
   isComposerGroupSettled,
 } from "../../stores/useComposerStore";
 import type { ComposerState, FailedSend } from "../../stores/useComposerStore";
+import type { ApiResponse } from "../../services/api/base";
 
 export type FailedSendComposerSnapshot = FailedSend;
 type EmptyComposerRoute = Pick<
@@ -87,9 +88,7 @@ export type ComposerSendRoutingSnapshot = {
   isCrossGroup: boolean;
 };
 
-export type SendMessageResponse =
-  | { ok: true; result: unknown; error?: null }
-  | { ok: false; result?: unknown; error: { code: string; message: string; details?: unknown } };
+export type SendMessageResponse = ApiResponse<unknown>;
 
 export function shouldRestoreComposerAfterFailedSend(successfulSendCount: number): boolean {
   return successfulSendCount === 0;

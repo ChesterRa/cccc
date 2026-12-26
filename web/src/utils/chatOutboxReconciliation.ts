@@ -1,4 +1,4 @@
-import type { LedgerEvent } from "../types";
+import type { ChatMessageData, LedgerEvent } from "../types";
 import {
   getOutboxEntry,
   releaseTransferredPreviewUrls,
@@ -6,6 +6,8 @@ import {
   useChatOutboxStore,
 } from "../stores/chatOutboxStore";
 import { useResourcePanelStore } from "../stores/useResourcePanelStore";
+import { confirmComposerSend } from "../stores/useComposerStore";
+import { useUIStore } from "../stores/useUIStore";
 
 export type CanonicalOutboxReconciliation = {
   event: LedgerEvent;
@@ -46,17 +48,37 @@ export function reconcileCanonicalOutboxEvent(
   return { event, clientId, transferredPreviewUrls: transferOutboxPreviewUrls(groupId, clientId) };
 }
 
+export function confirmsLocalSend(event: LedgerEvent, groupId: string, clientId: string): boolean {
+  const data = event.data as (ChatMessageData & { _optimistic?: boolean }) | undefined;
+  return (
+    event.kind === "chat.message" &&
+    event.by === "user" &&
+    event.group_id === groupId &&
+    !!event.id &&
+    event.id !== clientId &&
+    !event._streaming &&
+    data?.client_id === clientId &&
+    !data._optimistic &&
+    !data.pending_placeholder
+  );
+}
+
 export function completeCanonicalOutboxReconciliation(
   groupId: string,
   reconciliation: CanonicalOutboxReconciliation,
 ): void {
   if (!reconciliation.clientId) return;
+  const { event, clientId } = reconciliation;
+  if (confirmsLocalSend(event, groupId, clientId)) {
+    confirmComposerSend(groupId, clientId);
+    const { errorOrigin, dismissError } = useUIStore.getState();
+    if (errorOrigin?.groupId === groupId && errorOrigin.clientId === clientId) dismissError();
+  }
   // An open resource must stop using the outbox's object URL before that URL is revoked.
   // The message row may have been virtualized away, so update the resource store here rather
   // than relying on that row to render the confirmed attachment. Do not open or select a tab.
   const resources = useResourcePanelStore.getState();
   if (resources.groups[groupId]) {
-    const event = reconciliation.event;
     const data =
       event.data && typeof event.data === "object" ? (event.data as Record<string, unknown>) : null;
     const attachments = data && Array.isArray(data.attachments) ? data.attachments : [];

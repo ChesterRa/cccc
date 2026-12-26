@@ -51,6 +51,7 @@ import { ClosedEntryRow, ResourceTabsList } from "./ResourceTabsList";
 import { resourceSource } from "./resourceSource";
 import { resourceTabIcon } from "./resourceTabIcon";
 import { SplitDivider, SplitPaneHeader } from "./ResourceSplit";
+import { PhoneFilePendingIndicator } from "../../features/pendingReplies/PendingIndicator";
 import {
   followTabs,
   resumeSplit,
@@ -820,6 +821,7 @@ export function ResourcePanel({
             <LcdIcon icon={ChevronLeft} glyph="chevron-left" className="h-4 w-4" />
             {/* On the narrowest phones the arrow alone leaves the tabs room. */}
             <span className="max-[359px]:sr-only">{t("common:back")}</span>
+            <PhoneFilePendingIndicator />
           </button>
         ) : null}
         {empty ? (

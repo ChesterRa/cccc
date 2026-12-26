@@ -35,7 +35,11 @@ import {
 import { useChatOutboxStore, selectOutboxEntries } from "../stores/chatOutboxStore";
 import { beginPendingPageWork } from "../stores/usePendingPageWork";
 import type { Actor, GroupRuntimeStatus, LedgerEvent, MessageRef } from "../types";
-import { formatSendMessageError, isFormalChatMessageEvent } from "../utils/chatSend";
+import {
+  formatSendMessageError,
+  isFormalChatMessageEvent,
+  isSendResultUnknown,
+} from "../utils/chatSend";
 import { CHET_SELECTOR, chetGeneration } from "../utils/chetIdentity";
 import { messageModeForRecipients } from "../stores/composerMessageMode";
 import { parseSlashCommandInput } from "../utils/slashCommands";
@@ -58,6 +62,7 @@ import {
 import { useRemoteComposerMention } from "./useRemoteComposerMention";
 import {
   completeCanonicalOutboxReconciliation,
+  confirmsLocalSend,
   reconcileCanonicalOutboxEvent,
 } from "../utils/chatOutboxReconciliation";
 import {
@@ -1458,7 +1463,6 @@ export function useChatTab({
           senders,
         );
 
-    // Failed optimistic sends restore the original composer snapshot.
     if (optimisticEvent) {
       enqueueOutbox(selectedGroupId, localId, optimisticEvent);
       insertLocalAssistantPlaceholders();
@@ -1490,21 +1494,42 @@ export function useChatTab({
         sendsCrossGroup,
         uploadSignal: uploadController?.signal,
       });
-      const resp = dispatched.response;
+      let resp = dispatched.response;
       successfulSendCount = dispatched.successfulSendCount;
+      // A lost response or a gateway's non-JSON error can arrive after the ledger.
+      // Look for the actual event: hiding the page can also empty the outbox.
+      const uncertain =
+        !!optimisticEvent &&
+        !resp.ok &&
+        (isSendResultUnknown(resp.error?.code) ||
+          (resp.error?.code === "HTTP_ERROR" && (resp.error.httpStatus ?? 0) >= 500));
+      if (uncertain && failedSnapshot.personEpoch === useComposerStore.getState().personEpoch) {
+        const event = selectChatBucketState(useGroupStore.getState(), selectedGroupId).events.find(
+          (row) => confirmsLocalSend(row, selectedGroupId, localId),
+        );
+        if (event) {
+          resp = { ok: true, result: { event } };
+          successfulSendCount = 1;
+        }
+      }
       if (!resp.ok) {
+        const sendError = resp.error || { code: "send_failed", message: "send failed" };
         // Pending-only outbox: failed sends roll back to the composer.
         removeOutbox(selectedGroupId, localId);
         clearLocalAssistantPlaceholders();
+        if (failedSnapshot.personEpoch !== useComposerStore.getState().personEpoch) return;
         const shouldRestoreComposer = shouldRestoreComposerAfterFailedSend(successfulSendCount);
-        if (shouldRestoreComposer) restoreFailedSendComposerState(failedSnapshot, afterClear);
-        const sendError = resp.error || { code: "send_failed", message: "send failed" };
+        if (shouldRestoreComposer)
+          restoreFailedSendComposerState({ ...failedSnapshot, uncertain }, afterClear);
         const detail =
           thread &&
           (sendError.code === "invalid_recipient" || sendError.code === "reply_target_unavailable")
             ? t("crossGroupReplyUnavailable")
             : formatSendMessageError({ code: sendError.code, message: sendError.message, t });
-        showError(describeSendFailure(originGroupId, detail));
+        showError(
+          describeSendFailure(originGroupId, detail),
+          uncertain ? { groupId: originGroupId, clientId: localId } : undefined,
+        );
         return;
       }
       const result = resp.result as {

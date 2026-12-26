@@ -19,9 +19,8 @@ import { groupRunMenuActions } from "./groupRunMenuActions";
 import { useGroupMenu } from "./useGroupMenu";
 import type { GroupControl } from "../../utils/groupControls";
 import { AppSettingsMenu } from "./AppSettingsMenu";
-import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
+import { usePendingTotal } from "../../features/pendingReplies/useVisiblePendingSummary";
 import { PendingIndicatorText } from "../../features/pendingReplies/PendingIndicator";
-import { aggregatePendingIndicator } from "../../features/pendingReplies/indicator";
 import { MobileSidebarKey } from "./MobileSidebarKey";
 
 export interface AppHeaderProps {
@@ -97,10 +96,7 @@ export function AppHeader({
       ? Object.keys(state.presentationAttention[selectedGroupId] || {}).length > 0
       : false,
   );
-  const pending = useVisiblePendingSummary();
-  const totalPending = pending
-    ? aggregatePendingIndicator(pending.summaries, Object.keys(pending.summaries))
-    : null;
+  const totalPending = usePendingTotal();
   const controlsBusy = useUIStore((state) => state.busy.startsWith("group-"));
   const isSmallScreen = useUIStore((state) => state.isSmallScreen);
   const groupTitle = groupDoc?.title || (selectedGroupId ? selectedGroupId : t("selectGroup"));
