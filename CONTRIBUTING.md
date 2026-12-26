@@ -190,7 +190,7 @@ When changing CLI quick-start commands or behavior notes, update the
 
 ## Community
 
-- Discord: [discord.gg/m8wuB7VSJ](https://discord.gg/m8wuB7VSJ)
+- Discord: [discord.gg/yeXCRxBjKj](https://discord.gg/yeXCRxBjKj)
 - Telegram: [t.me/ccccpair](https://t.me/ccccpair)
 - Questions and troubleshooting: see [SUPPORT.md](SUPPORT.md)
 

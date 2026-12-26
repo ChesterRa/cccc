@@ -10,11 +10,11 @@ Claude Code, Codex and other agents share one Group: they split the work, review
 [![Rust 1.91+](https://img.shields.io/badge/Rust-1.91%2B-232425?logo=rust&logoColor=white)](https://github.com/ChesterRa/cccc/blob/main/Cargo.toml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-232425)](https://github.com/ChesterRa/cccc/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-online-232425)](https://chesterra.github.io/cccc/)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/m8wuB7VSJ)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/yeXCRxBjKj)
 
 **English** | [中文](https://github.com/ChesterRa/cccc/blob/main/README.zh-CN.md) | [日本語](https://github.com/ChesterRa/cccc/blob/main/README.ja.md)
 
-[Website](https://cccc.sh/en) · [Documentation](https://chesterra.github.io/cccc/) · [Why CCCC?](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/m8wuB7VSJ)
+[Website](https://cccc.sh/en) · [Documentation](https://chesterra.github.io/cccc/) · [Why CCCC?](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/yeXCRxBjKj)
 
 </div>
 
@@ -92,7 +92,7 @@ Many runtimes start with their approval prompts bypassed, so review each agent's
 
 ## Community and contributing
 
-Join the [Discord server](https://discord.gg/m8wuB7VSJ) or [Telegram](https://t.me/ccccpair), and report bugs or ideas in [GitHub Issues](https://github.com/ChesterRa/cccc/issues). Report vulnerabilities as described in [SECURITY.md](https://github.com/ChesterRa/cccc/blob/main/SECURITY.md). To contribute, see [CONTRIBUTING.md](https://github.com/ChesterRa/cccc/blob/main/CONTRIBUTING.md).
+Join the [Discord server](https://discord.gg/yeXCRxBjKj) or [Telegram](https://t.me/ccccpair), and report bugs or ideas in [GitHub Issues](https://github.com/ChesterRa/cccc/issues). Report vulnerabilities as described in [SECURITY.md](https://github.com/ChesterRa/cccc/blob/main/SECURITY.md). To contribute, see [CONTRIBUTING.md](https://github.com/ChesterRa/cccc/blob/main/CONTRIBUTING.md).
 
 ## License
 

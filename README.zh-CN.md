@@ -10,11 +10,11 @@ Claude Code、Codex 等智能体在同一个工作组里分工、互相审查，
 [![Rust 1.91+](https://img.shields.io/badge/Rust-1.91%2B-232425?logo=rust&logoColor=white)](https://github.com/ChesterRa/cccc/blob/main/Cargo.toml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-232425)](https://github.com/ChesterRa/cccc/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-online-232425)](https://chesterra.github.io/cccc/)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/m8wuB7VSJ)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/yeXCRxBjKj)
 
 [English](https://github.com/ChesterRa/cccc/blob/main/README.md) | **中文** | [日本語](https://github.com/ChesterRa/cccc/blob/main/README.ja.md)
 
-[官网](https://cccc.sh/zh) · [文档](https://chesterra.github.io/cccc/) · [为什么用 CCCC？](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/m8wuB7VSJ)
+[官网](https://cccc.sh/zh) · [文档](https://chesterra.github.io/cccc/) · [为什么用 CCCC？](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/yeXCRxBjKj)
 
 </div>
 
@@ -94,7 +94,7 @@ cccc send "Read only. Pick one small improvement. Ask implementer to challenge i
 
 ## 社区与贡献
 
-欢迎加入 [Discord](https://discord.gg/m8wuB7VSJ) 或 [Telegram](https://t.me/ccccpair)；问题和建议请提交到 [GitHub Issues](https://github.com/ChesterRa/cccc/issues)。安全漏洞请按 [SECURITY.md](https://github.com/ChesterRa/cccc/blob/main/SECURITY.md) 的说明报告。参与贡献请看 [CONTRIBUTING.md](https://github.com/ChesterRa/cccc/blob/main/CONTRIBUTING.md)。
+欢迎加入 [Discord](https://discord.gg/yeXCRxBjKj) 或 [Telegram](https://t.me/ccccpair)；问题和建议请提交到 [GitHub Issues](https://github.com/ChesterRa/cccc/issues)。安全漏洞请按 [SECURITY.md](https://github.com/ChesterRa/cccc/blob/main/SECURITY.md) 的说明报告。参与贡献请看 [CONTRIBUTING.md](https://github.com/ChesterRa/cccc/blob/main/CONTRIBUTING.md)。
 
 ## 许可证
 

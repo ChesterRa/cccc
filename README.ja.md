@@ -10,11 +10,11 @@ Claude Code や Codex などのエージェントがひとつのグループで�
 [![Rust 1.91+](https://img.shields.io/badge/Rust-1.91%2B-232425?logo=rust&logoColor=white)](https://github.com/ChesterRa/cccc/blob/main/Cargo.toml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-232425)](https://github.com/ChesterRa/cccc/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-online-232425)](https://chesterra.github.io/cccc/)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/m8wuB7VSJ)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/yeXCRxBjKj)
 
 [English](https://github.com/ChesterRa/cccc/blob/main/README.md) | [中文](https://github.com/ChesterRa/cccc/blob/main/README.zh-CN.md) | **日本語**
 
-[公式サイト](https://cccc.sh/ja) · [ドキュメント](https://chesterra.github.io/cccc/) · [CCCC を使う理由](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/m8wuB7VSJ)
+[公式サイト](https://cccc.sh/ja) · [ドキュメント](https://chesterra.github.io/cccc/) · [CCCC を使う理由](https://chesterra.github.io/cccc/guide/faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools) · [Discord](https://discord.gg/yeXCRxBjKj)
 
 </div>
 
@@ -94,7 +94,7 @@ cccc send "Read only. Pick one small improvement. Ask implementer to challenge i
 
 ## コミュニティと貢献
 
-[Discord](https://discord.gg/m8wuB7VSJ) や [Telegram](https://t.me/ccccpair) に参加できます。バグの報告や要望は [GitHub Issues](https://github.com/ChesterRa/cccc/issues) へどうぞ。脆弱性は [SECURITY.md](https://github.com/ChesterRa/cccc/blob/main/SECURITY.md) の手順で報告してください。貢献については [CONTRIBUTING.md](https://github.com/ChesterRa/cccc/blob/main/CONTRIBUTING.md) を参照してください。
+[Discord](https://discord.gg/yeXCRxBjKj) や [Telegram](https://t.me/ccccpair) に参加できます。バグの報告や要望は [GitHub Issues](https://github.com/ChesterRa/cccc/issues) へどうぞ。脆弱性は [SECURITY.md](https://github.com/ChesterRa/cccc/blob/main/SECURITY.md) の手順で報告してください。貢献については [CONTRIBUTING.md](https://github.com/ChesterRa/cccc/blob/main/CONTRIBUTING.md) を参照してください。
 
 ## ライセンス
 
