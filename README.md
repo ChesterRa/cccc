@@ -36,6 +36,7 @@ Claude Code, Codex and other agents share one Group: they split the work, review
 - **Explicit delivery.** Send tries to reach the recipient right away, Send + Reply also tracks the answer, and Mail waits in an agent's Inbox without interrupting; delivery, reading and replies are recorded as separate facts.
 - **Your sessions or CCCC's.** Connect the Claude Code, Codex, Pi, OMP and OpenCode sessions you already run, or let CCCC run agents on many CLI and Web runtimes, in the same Group.
 - **Decisions wait for you.** Questions that need you collect under **Waiting for you**, and you answer them in the Web UI, on a computer or a phone.
+- **Your phone reaches your computer.** Link an optional CCCC account and turn on remote access, and the computer that runs CCCC gets its own HTTPS address. Away from home, you can read your Groups, answer questions and hand out work. [Set it up](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone).
 - **One daemon, many entry points.** The Web UI, a terminal status panel, the CLI, MCP tools and IM bridges share its state; IM bridges carry a Group's messages to and from chats such as Telegram, Slack and Discord. Chet, a global assistant, takes text or voice, and CCCC Connect links Groups across machines and teams.
 - **Local-first.** Runtime state stays in `CCCC_HOME` (default `~/.cccc/`), outside your repository. One install command; no Rust toolchain, database server, message broker or Docker.
 

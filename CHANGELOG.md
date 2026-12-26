@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 - Managed Remote Access, the public address that comes with a CCCC account, can now be
   turned on in CCCC for Windows x64.
+- Once Remote Access is connected, **Web Access** in a window at least 640 pixels wide shows
+  how to open CCCC on your phone, with a QR code for the public address and where to find the
+  token you sign in with. The Web quick start and the READMEs now cover this too.
 
 ### Changed
 
@@ -43,6 +46,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   draft now go away once your message appears in the Group. A draft you have edited stays.
 - On a phone, the number of requests waiting for you now also shows while a file, the file
   list or a diff covers the screen.
+- The Remote Access panel no longer squeezes its status text into a narrow column on tablets
+  and small windows.
 - On Linux, Chet running on Grok now stays up while CCCC is stopped for a restart or
   update that keeps agents. Its Grok process ended about ten seconds after CCCC stopped,
   which also cancelled an answer in progress.

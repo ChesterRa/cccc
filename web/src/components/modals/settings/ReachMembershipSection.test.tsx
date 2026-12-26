@@ -1,3 +1,7 @@
+// @vitest-environment happy-dom
+import QRCode from "qrcode";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -13,35 +17,35 @@ vi.mock("react-i18next", () => ({
 
 const noop = () => undefined;
 
-function render(
-  membership: MembershipState | null,
-  options: { membershipError?: string; membershipBusy?: boolean; hasAdminToken?: boolean } = {},
-) {
-  return renderToStaticMarkup(
-    <ReachMembershipSection
-      membership={membership}
-      membershipBusy={options.membershipBusy ?? false}
-      membershipError={options.membershipError ?? ""}
-      membershipPollReady={true}
-      hasAdminToken={options.hasAdminToken ?? false}
-      reachBusy={false}
-      reachAction={null}
-      reachChecking={false}
-      reachCheckExpired={false}
-      onCheckReach={noop}
-      onConnectAccount={noop}
-      onPollAccount={noop}
-      onOpenAccount={noop}
-      onCreateAdminToken={noop}
-      onCreateWebLogin={async () =>
-        "https://reach.example.test/api/v1/web_access/exchange?code=wlg_test"
-      }
-      onReachOn={noop}
-      onReachOff={noop}
-      onCopied={noop}
-      onCopyFailed={noop}
-    />,
-  );
+type Options = { membershipError?: string; membershipBusy?: boolean; hasAdminToken?: boolean };
+
+function props(membership: MembershipState | null, options: Options = {}) {
+  return {
+    membership,
+    membershipBusy: options.membershipBusy ?? false,
+    membershipError: options.membershipError ?? "",
+    membershipPollReady: true,
+    hasAdminToken: options.hasAdminToken ?? false,
+    reachBusy: false,
+    reachAction: null,
+    reachChecking: false,
+    reachCheckExpired: false,
+    onCheckReach: noop,
+    onConnectAccount: noop,
+    onPollAccount: noop,
+    onOpenAccount: noop,
+    onCreateAdminToken: noop,
+    onCreateWebLogin: async () =>
+      "https://reach.example.test/api/v1/web_access/exchange?code=wlg_test",
+    onReachOn: noop,
+    onReachOff: noop,
+    onCopied: noop,
+    onCopyFailed: noop,
+  };
+}
+
+function render(membership: MembershipState | null, options: Options = {}) {
+  return renderToStaticMarkup(<ReachMembershipSection {...props(membership, options)} />);
 }
 
 describe("ReachMembershipSection", () => {
@@ -88,6 +92,53 @@ describe("ReachMembershipSection", () => {
     expect(html).toContain("webAccess.reach.copyAdminLink");
     expect(html).not.toContain("token=admin-secret");
     expect(html).not.toContain("webAccess.reach.webLabel");
+  });
+
+  it("explains phone access only while there is a safe public address to open", () => {
+    const linked = { logged_in: true, web_url: "https://d-one.example/ui/", online: true };
+    const text = "webAccess.reach.phoneHelp";
+
+    expect(render({ ...linked, hostname: "https://d-one.example" })).toContain(text);
+    expect(
+      render({ ...linked, hostname: "https://d-one.example/ui/?token=acc_secret" }),
+    ).not.toContain(text);
+    expect(render({ ...linked, hostname: "https://d-one.example", online: false })).not.toContain(
+      text,
+    );
+  });
+
+  it("draws only the current public address in the code, never a sign-in link", async () => {
+    const waiting = new Map<string, (url: string) => void>();
+    vi.spyOn(QRCode, "toDataURL").mockImplementation(
+      ((value: string) => new Promise((resolve) => waiting.set(value, resolve))) as never,
+    );
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const show = (name: string) =>
+      act(async () =>
+        root.render(
+          <ReachMembershipSection
+            {...props({
+              logged_in: true,
+              hostname: `https://${name}.example`,
+              web_url: `https://${name}.example/ui/`,
+              online: true,
+            })}
+          />,
+        ),
+      );
+    const code = () => container.querySelector("img")?.getAttribute("src");
+
+    await show("d-one");
+    expect(code()).toBeUndefined();
+    await act(async () => waiting.get("https://d-one.example")!("data:one"));
+    expect(code()).toBe("data:one");
+    await show("d-two");
+    expect(code()).toBeUndefined();
+    await act(async () => waiting.get("https://d-two.example")!("data:two"));
+    expect(code()).toBe("data:two");
+    expect([...waiting.keys()]).toEqual(["https://d-one.example", "https://d-two.example"]);
+    await act(async () => root.unmount());
   });
 
   it("offers the first missing prerequisite before Reach can start", () => {

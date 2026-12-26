@@ -1,11 +1,11 @@
 // IMBridgeTab configures IM bridge settings.
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation, Trans } from "react-i18next";
-import QRCode from "qrcode";
 import { IMStatus, IMPlatform, WeixinLoginStatus } from "../../../types";
 import * as api from "../../../services/api";
 import { cn } from "../../../lib/utils";
 import { SelectCombobox } from "../../SelectCombobox";
+import { QrCode } from "./QrCode";
 import { SettingsCard, SettingsNotice, SettingsSwitch } from "./SettingsKit";
 import {
   dangerButtonClass,
@@ -74,70 +74,6 @@ interface IMBridgeTabProps {
   onRemoveConfig: () => void;
   onStartBridge: () => void;
   onStopBridge: () => void;
-}
-
-function WeixinQrCode({
-  value,
-  loadingLabel,
-  errorLabel,
-}: {
-  value: string;
-  loadingLabel: string;
-  errorLabel: string;
-}) {
-  const [dataUrl, setDataUrl] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-    const content = String(value || "").trim();
-    if (!content) return;
-
-    void QRCode.toDataURL(content, {
-      errorCorrectionLevel: "M",
-      margin: 2,
-      width: 320,
-      color: { dark: "#334155", light: "#ffffff" },
-    })
-      .then((nextUrl) => {
-        if (cancelled) return;
-        setDataUrl(nextUrl);
-        setError("");
-      })
-      .catch((nextError: unknown) => {
-        if (cancelled) return;
-        setDataUrl("");
-        setError(nextError instanceof Error ? nextError.message : String(nextError));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [value]);
-
-  if (error) {
-    return (
-      <SettingsNotice tone="error" role={null} className="mt-3 break-words">
-        {errorLabel}: {error}
-      </SettingsNotice>
-    );
-  }
-
-  if (!dataUrl) {
-    return (
-      <div className="mt-3 flex h-56 w-56 items-center justify-center rounded-lg border border-black/10 bg-white p-2 text-xs text-[var(--color-text-muted)]">
-        {loadingLabel}
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={dataUrl}
-      alt="Weixin QR Code"
-      className="h-56 w-56 rounded-lg border border-black/10 bg-white p-2"
-    />
-  );
 }
 
 export function IMBridgeTab({
@@ -916,8 +852,9 @@ export function IMBridgeTab({
                     )}
                     {weixinLoginStatus?.qrcode_url && (
                       <div className="mt-3 flex flex-col items-start gap-2">
-                        <WeixinQrCode
+                        <QrCode
                           value={weixinLoginStatus.qrcode_url}
+                          alt="Weixin QR Code"
                           loadingLabel={t("imBridge.weixinQrRendering")}
                           errorLabel={t("imBridge.weixinQrRenderFailed")}
                         />

@@ -1879,8 +1879,9 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   visible above the board, except while editing, when the form holds them.
   Expand **Coordination brief** for the constraints and project background, or
   use Edit directly. The disclosure stays open while editing. The form puts the
-  goal and constraints first; current focus and project background are optional
-  and stay folded until they hold text. After you change the constraints,
+  goal and constraints first; current focus and project background are optional,
+  and start folded when both are empty and the background isn't marked out of
+  date. After you change the constraints,
   terminal, managed and ACP agents that CCCC starts and sessions you opened on
   this computer get one line with a later message, telling them to read the
   current ones. It does not stop work in progress.
@@ -2195,6 +2196,44 @@ or Tailscale address without one.
 The LAN and Tailscale commands below start CCCC. If CCCC is already running, see
 [how to apply the new address](#security).
 
+### With a CCCC account
+
+Your computer gets a fixed HTTPS address you can open from other networks. It suits a phone:
+you can save it to the Home Screen and turn on notifications.
+
+Managed remote access is available on Linux, macOS and Windows x64. To use it,
+open **Settings → This instance → Web Access** and link this installation
+to your CCCC account in the Reach section. Approve the request on the website,
+then return to the same local panel. Linking from the computer itself creates an
+administrator Access Token if there was none; copy it under **Access Tokens** to sign in
+on another device. If the panel asks for a token, create one there. Choose
+**Turn on remote access** explicitly. Account registration only reserves the
+device address; enabling Reach creates its DNS record and tunnel.
+
+Once enabled, Reach restores automatically when CCCC restarts and its Web
+listener is ready. Keep CCCC running on this computer; opening the settings
+panel is not required. Temporary network/account failures retry in the
+background, with a delay of up to one minute between failed attempts. An
+already-running tunnel helper handles its own network reconnection.
+Turning Reach off, unlinking the account, or cutting the device prevents
+automatic restoration. If unlinking cannot complete because the account service
+is unavailable, Reach stays off and the device credential is retained so you can
+retry unlinking. If the installed helper is missing or no longer matches
+this CCCC version, install it explicitly with `cccc reach install`; automatic
+restoration does not download or upgrade executables.
+
+The panel confirms the connection with at most six status checks over 45 seconds.
+It pauses checks while hidden and never restarts or provisions a tunnel as a
+retry. If confirmation ends without a connection, check this computer's network
+and CCCC process, then use **Check connection**. A stopped helper offers an
+explicit startup retry in addition to daemon recovery. **Turn off** remains available, and other provider/binding
+settings remain locked while Reach is enabled even if the tunnel disconnects.
+
+**Tunnel connected** means the account service observed a connected tunnel. Open
+Web from another network to confirm application access; website account login
+does not sign the browser into this device. The displayed check time is the last
+status observation, not a continuous availability guarantee.
+
 ### LAN / Private Network
 
 ```bash
@@ -2206,11 +2245,14 @@ The native launcher also honors the binding saved in **Settings > This instance 
 
 If CCCC is running inside WSL2's default NAT networking, this is the exception: `0.0.0.0` only opens the port inside the Linux VM. For true LAN access from other devices, enable WSL mirrored networking or add a Windows `netsh interface portproxy` rule plus matching firewall allow.
 
-### Cloudflare Tunnel (Recommended)
+### Your own Cloudflare Tunnel
 
 ```bash
 cloudflared tunnel --url http://127.0.0.1:8848
 ```
+
+This needs no account, but the address changes each time you run it. For a fixed address on
+your own domain, set up a named tunnel in Cloudflare.
 
 ### Tailscale
 
@@ -2329,38 +2371,6 @@ session is checked, avoiding repeated token entry after mobile browsers reclaim
 a tab. The temporary header token is removed from browser session storage after
 the cookie is established. Access tokens are not accepted in ordinary API, SSE,
 or WebSocket query strings and should never be placed in shared URLs.
-
-Managed remote access is available on Linux, macOS and Windows x64. To use it,
-open **Settings → This instance → Web Access** and link this installation
-to your CCCC account in the Reach section. Approve the request on the website,
-then return to the same local panel. If an administrator Access Token already
-exists, reuse it; otherwise complete the displayed token prerequisite. Choose
-**Turn on remote access** explicitly. Account registration only reserves the
-device address; enabling Reach creates its DNS record and tunnel.
-
-Once enabled, Reach restores automatically when CCCC restarts and its Web
-listener is ready. Keep CCCC running on this computer; opening the settings
-panel is not required. Temporary network/account failures retry in the
-background, with a delay of up to one minute between failed attempts. An
-already-running tunnel helper handles its own network reconnection.
-Turning Reach off, unlinking the account, or cutting the device prevents
-automatic restoration. If unlinking cannot complete because the account service
-is unavailable, Reach stays off and the device credential is retained so you can
-retry unlinking. If the installed helper is missing or no longer matches
-this CCCC version, install it explicitly with `cccc reach install`; automatic
-restoration does not download or upgrade executables.
-
-The panel confirms the connection with at most six status checks over 45 seconds.
-It pauses checks while hidden and never restarts or provisions a tunnel as a
-retry. If confirmation ends without a connection, check this computer's network
-and CCCC process, then use **Check connection**. A stopped helper offers an
-explicit startup retry in addition to daemon recovery. **Turn off** remains available, and other provider/binding
-settings remain locked while Reach is enabled even if the tunnel disconnects.
-
-**Tunnel connected** means the account service observed a connected tunnel. Open
-Web from another network to confirm application access; website account login
-does not sign the browser into this device. The displayed check time is the last
-status observation, not a continuous availability guarantee.
 
 Reach follows the same credential rule. Its status payload exposes only a tokenless public
 address. Clicking **Open Web** or **Copy admin sign-in link** asks the local authenticated

@@ -192,8 +192,8 @@ Notes:
 ## Membership and Reach Commands
 
 Membership is optional. Local CCCC remains usable without an account. Reach is
-a Linux/macOS preview and requires an Admin Access Token in **Settings > This instance > Web
-Access** before publishing the local Web surface.
+a preview for Linux, macOS and Windows x64. It requires an Admin Access Token in
+**Settings > This instance > Web Access** before publishing the local Web surface.
 
 ```bash
 cccc login             # Bind this machine through device authorization

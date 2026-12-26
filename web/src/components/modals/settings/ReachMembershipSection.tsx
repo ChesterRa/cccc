@@ -12,6 +12,7 @@ import {
   membershipPublicAddress,
   type MembershipState,
 } from "./reachMembershipModel";
+import { QrCode } from "./QrCode";
 import { primaryButtonClass, secondaryButtonClass } from "./types";
 
 interface ReachMembershipSectionProps {
@@ -164,8 +165,8 @@ export function ReachMembershipSection({
 
   return (
     <div className="rounded-xl border border-[var(--glass-border-subtle)] bg-[var(--glass-panel-bg)] p-4">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1 basis-64">
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
             {t("webAccess.reach.title")}
           </div>
@@ -181,7 +182,7 @@ export function ReachMembershipSection({
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2">
           {kind === "logged_out" ? (
             <button
               type="button"
@@ -345,6 +346,26 @@ export function ReachMembershipSection({
               </button>
             ) : null}
           </div>
+
+          {publicAddress ? (
+            <div className="hidden flex-wrap items-center gap-4 sm:flex">
+              <QrCode
+                value={publicAddress}
+                alt={t("webAccess.reach.phoneQrAlt")}
+                loadingLabel={t("webAccess.reach.phoneQrLoading")}
+                errorLabel={t("webAccess.reach.phoneQrFailed")}
+                sizeClass="h-32 w-32 shrink-0"
+              />
+              <div className="min-w-0 flex-1 basis-64">
+                <div className="text-xs font-medium text-[var(--color-text-primary)]">
+                  {t("webAccess.reach.phoneTitle")}
+                </div>
+                <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--color-text-muted)]">
+                  {t("webAccess.reach.phoneHelp")}
+                </p>
+              </div>
+            </div>
+          ) : null}
 
           {unsafeHostname ? (
             <p

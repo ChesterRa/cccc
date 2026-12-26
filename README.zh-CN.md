@@ -36,6 +36,7 @@ Claude Code、Codex 等智能体在同一个工作组里分工、互相审查，
 - **投递方式明确。** 发送（Send）会尽快提醒收件人，发送 + 回复（Send + Reply）还会跟踪回复，邮件（Mail）留在智能体的收件箱里，不打断它；投递、已读和回复分别作为独立的事实记录。
 - **用自己的会话，或交给 CCCC。** 把你已经在运行的 Claude Code、Codex、Pi、OMP 和 OpenCode 会话接进来，或者让 CCCC 在多种 CLI 和 Web 运行时上运行智能体，两种都能在同一个工作组里协作。
 - **要你决定的事，集中等你。** 需要你回答的问题集中在**待你答复**里，在电脑或手机上的 Web UI 中直接作答。
+- **人在外面，手机连回自己的电脑。** 关联 CCCC 账户并开启远程访问，运行 CCCC 的这台电脑就有自己的 HTTPS 网址。用手机就能看工作组、答问题、派活。不关联也不影响本机使用。[设置步骤（英文）](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone)。
 - **一个 daemon，多个入口。** Web UI、终端状态面板、CLI、MCP 工具和 IM 桥接共享同一份状态；IM 桥接在工作组和 Telegram、Slack、Discord 等聊天之间收发消息。全局助手 Chet 可以打字，也可以语音对话；CCCC Connect 跨机器、跨团队连接工作组。
 - **本地优先。** 运行时状态保存在 `CCCC_HOME`（默认 `~/.cccc/`），不在你的代码仓库里。一条安装命令，无需 Rust 工具链、数据库服务器、消息队列或 Docker。
 

@@ -86,6 +86,27 @@ remaining Agents. Return to **Messages** to read replies or continue the discuss
 - **Settings and more**: adjust appearance or open settings. Select **This group**
   or **This instance** before changing configuration.
 
+## 6. Open CCCC from your phone
+
+CCCC keeps running on your computer. With a CCCC account, that computer gets a fixed HTTPS
+address you can open from other networks. This works on Linux, macOS and Windows x64.
+
+1. On the computer, open **Settings and more → Account** and select **Sign in & link this
+   installation**. Open the approval page, sign in and approve.
+2. Back in CCCC, select **Continue to Web Access**, then **Turn on remote access**. Wait until
+   the page shows the public address.
+3. Open **Access Tokens** on the same page and select **Copy token** for the administrator.
+   Linking from the computer itself creates this token if there was none. It gives full access
+   to CCCC on this computer, so move it to the phone privately, for example with a password
+   manager that you use on both.
+4. Open that address on the phone, or scan the QR code if one is shown. On an iPhone or iPad,
+   add the page to your Home Screen and open it from there. If prompted, sign in with the token.
+5. To hear when an Agent needs your answer, select **Settings → This instance → Notifications →
+   Enable notifications**.
+
+The computer must stay on. To connect without an account, or for the security details, see
+[Remote Access](../web-ui.md#remote-access).
+
 ## Common controls
 
 | Action | Control |
