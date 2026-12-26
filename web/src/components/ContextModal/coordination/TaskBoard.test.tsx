@@ -60,6 +60,11 @@ it("distinguishes an empty board from a filtered, loading, or failed one", () =>
     render();
     expect(host.textContent).toContain("No tasks yet");
     expect(host.querySelector("[data-task-column]")).toBeNull();
+    const archived = { hasArchivedTasks: true, tasksSummary: { total: 0, archived: 17 } };
+    render(archived);
+    expect(host.textContent).toContain("All · 0");
+    render({ ...archived, archivedExpanded: true });
+    expect(host.textContent).toContain("All · 17");
     render({ taskQuery: "missing", tasksSummary: { total: 2 } });
     expect(host.textContent).toContain("No tasks match the current filters");
     expect(host.querySelector("[data-task-column]")).toBeNull();

@@ -115,7 +115,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it("offers the oldest unfiltered chat cursor only on the live User-related tab", async () => {
+it("follows the history shown on the live User-related tab when a sender is chosen or cleared", async () => {
   const group = useGroupStore.getState();
   await act(async () =>
     group.setEvents(
@@ -132,7 +132,7 @@ it("offers the oldest unfiltered chat cursor only on the live User-related tab",
   expect(chat.chatMessages.map((event) => event.id)).toEqual(["2"]);
   expect(chat.userHistoryCursor).toBe("first");
   await act(async () => chat.setChatSenderFilter(["leader"]));
-  expect(chat.userHistoryCursor).toBeUndefined();
+  expect(chat.userHistoryCursor).toBe("2");
   await act(async () => chat.setChatSenderFilter([]));
   expect(chat.userHistoryCursor).toBe("first");
   await act(async () => useUIStore.getState().setGroupWorkView("a", "terminals"));
@@ -143,6 +143,37 @@ it("offers the oldest unfiltered chat cursor only on the live User-related tab",
     useGroupStore.setState({ chatByGroup: { a: { ...bucket, hasLoadedTail: false } } }),
   );
   expect(chat.userHistoryCursor).toBeUndefined();
+});
+
+it("can find a sender's 51st message while the whole Group already has 600 loaded", async () => {
+  const older = message("first", "worker");
+  const page = Array.from({ length: 50 }, (_, i) => ({
+    ...message(String(i + 1), "worker"),
+    data: { text: "internal", to: ["leader"] },
+  }));
+  vi.mocked(api.searchChatMessages)
+    .mockResolvedValueOnce({ ok: true, result: { events: page, count: 50, has_more: true } })
+    .mockResolvedValueOnce({ ok: true, result: { events: [older], count: 1, has_more: false } });
+  const all = Array.from({ length: 600 }, (_, i) => message("raw-" + i, "leader"));
+  await act(async () => useGroupStore.getState().setEvents(all, "a"));
+  await act(async () => chat.setChatFilter("user"));
+  expect(chat.userHistoryCursor).toBeNull();
+  await act(async () => chat.setChatSenderFilter(["worker"]));
+  expect(chat.chatMessages).toEqual([]);
+  expect(chat.userHistoryCursor).toBe("1");
+  await act(async () => {
+    await chat.loadMoreHistory?.();
+  });
+  expect(api.searchChatMessages).toHaveBeenLastCalledWith(
+    "a",
+    "",
+    { byAny: ["worker"], before: "1", limit: 50 },
+    expect.anything(),
+  );
+  expect(chat.chatMessages.map((row) => row.id)).toEqual(["first"]);
+  expect(chat.hasMoreHistory).toBe(false);
+  await act(async () => chat.setChatSenderFilter([]));
+  expect(chat.userHistoryCursor).toBeNull();
 });
 
 it("limits automatic reads by the history still in memory and refills after eviction", async () => {

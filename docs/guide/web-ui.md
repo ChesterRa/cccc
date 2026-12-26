@@ -514,10 +514,11 @@ are confirmed through a batched cursor read before joining the filtered rows, so
 an older replay cannot appear as the newest message. Failed reads keep a retry
 action; changing the filter or Group discards the departed view's pending reads.
 
-Open **User-related** without a sender filter to see recent messages to or from you.
-If they fill less than one screen, CCCC reads earlier pages until the list scrolls,
-history runs out or the Group has about 600 messages loaded, including messages between agents.
-If a read fails, use **Load older results** to try again.
+Open **User-related** to see recent messages to or from you. If they fill less than one screen,
+CCCC reads earlier pages until the list scrolls, history runs out or about 600 messages are
+loaded, including messages between agents. With a sender filter, only messages from the selected
+senders count toward that limit. If a read fails, select **Retry** with a sender filter or
+**Load older results** without one.
 
 When a filtered list has earlier pages, **Load older results** above the messages reads another
 page, even if only a few messages are visible or a page has no matches. A short **All** list offers
@@ -1927,9 +1928,9 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   cards no longer show blocking, waiting or handoff marks; reopening the task
   shows them again. A Done card whose checklist still has open items says how
   many remain. While a search or filter is active, the board says how many tasks
-  match. The filter buttons count every task, so they leave out their counts
-  while a search or assignee filter narrows the board. On phone-width screens,
-  where the columns stack, Active comes first.
+  match. **All** includes archived tasks only when **Show archived** is on.
+  The filter buttons hide their counts while a search or assignee filter narrows the board.
+  On phone-width screens, where the columns stack, Active comes first.
 
   Search matches the title, task ID, outcome, notes, assignee, priority,
   handoff target and individual checklist items, even completed ones. Each

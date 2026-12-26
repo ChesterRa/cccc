@@ -32,6 +32,8 @@ import { usePinnedMessages } from "../../features/pins/usePinnedMessages";
 const EMPTY_SENDERS: readonly string[] = [];
 const EMPTY_IDS: readonly string[] = [];
 const EMPTY_MEMBERS: ReadonlySet<string> = new Set();
+// Bound automatic reads by the history still in memory, before filtering by recipient.
+const USER_HISTORY_FILL_LIMIT = 600;
 
 type ChatEmptyState = "ready" | "hydrating" | "business_empty" | "filtered_empty";
 
@@ -92,6 +94,7 @@ export function useChatMessageView(input: {
     projection ? EMPTY_SENDERS : senders,
   );
   const conversationEvents = senders.length === 0 ? input.events : senderHistory.events;
+  const historyLoaded = senders.length === 0 ? input.hasLoadedTail : senderHistory.loaded;
   // A jump lands in All, or in User-related when that view shows the message.
   const liveJump =
     !inChatWindow &&
@@ -252,7 +255,7 @@ export function useChatMessageView(input: {
     filteredMessageCount: displayedMessages.length,
     hasAnyChatMessages,
     inChatWindow,
-    hasLoadedTail: senders.length === 0 ? input.hasLoadedTail : senderHistory.loaded,
+    hasLoadedTail: historyLoaded,
     hasMoreHistory: senders.length === 0 ? input.hasMoreHistory : senderHistory.hasMore,
     isLoadingHistory: senders.length === 0 ? input.isLoadingHistory : senderHistory.loading,
   });
@@ -327,6 +330,13 @@ export function useChatMessageView(input: {
     chatHighlightEventId: input.chatWindow?.highlight === false ? undefined : centerEventId,
     effectiveIsLoadingHistory,
     effectiveHasMoreHistory,
+    // An empty page of matches still advances the selected conversation's cursor.
+    userHistoryCursor:
+      input.chatFilter !== "user" || !historyLoaded
+        ? undefined
+        : conversationEvents.length >= USER_HISTORY_FILL_LIMIT
+          ? null
+          : conversationEvents.find((event) => event.kind === "chat.message")?.id,
     chatEmptyState: emptyState,
     senderHistoryError: senders.length === 0 ? "" : senderHistory.error,
     loadSenderHistory: senderHistory.loadMore,

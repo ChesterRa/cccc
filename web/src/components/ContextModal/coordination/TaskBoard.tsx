@@ -157,7 +157,9 @@ export function TaskBoard({
           assigneeFilter={assigneeFilter}
           assigneeOptions={assigneeOptions}
           taskFilter={taskFilter}
-          tasksSummary={tasksSummary}
+          tasksSummary={{
+            total: (tasksSummary.total || 0) + (archivedExpanded ? tasksSummary.archived || 0 : 0),
+          }}
           attentionCounts={attentionCounts}
           unassignedCount={unassignedCount}
           hasArchivedTasks={hasArchivedTasks}

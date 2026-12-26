@@ -128,9 +128,6 @@ interface UseChatTabOptions {
 
 type TaskMembers = { taskId: string; memberIds: ReadonlySet<string> };
 const NO_TASK_MEMBERS: ReadonlySet<string> = new Set();
-// With a fresh 120-message tail, ten pages of 50 reach this threshold. Evicting
-// the Group's history also restores its allowance, without a separate counter.
-const USER_HISTORY_FILL_LIMIT = 600;
 
 /** The members of the task view on screen, or none when that view shows another task. */
 function taskMembersFor(current: TaskMembers, taskId: string): ReadonlySet<string> {
@@ -625,6 +622,7 @@ export function useChatTab({
     chatHighlightEventId,
     effectiveIsLoadingHistory,
     effectiveHasMoreHistory,
+    userHistoryCursor,
     chatEmptyState,
     senderHistoryError,
     loadSenderHistory,
@@ -1704,19 +1702,14 @@ export function useChatTab({
     inChatWindow,
     isLoadingHistory: effectiveIsLoadingHistory,
     hasMoreHistory: effectiveHasMoreHistory,
-    // The cursor is from the full conversation. A page with no matching rows still advances it.
     userHistoryCursor:
       userChatVisible &&
-      hasLoadedTail &&
       !webReadOnly &&
-      !senders.length &&
       !taskViewActive &&
       !inChatWindow &&
       !chatWindowPending &&
       !liveJumpActive
-        ? events.length >= USER_HISTORY_FILL_LIMIT
-          ? null
-          : events.find((event) => event.kind === "chat.message")?.id
+        ? userHistoryCursor
         : undefined,
     loadMoreHistory:
       taskViewActive || inChatWindow || pinnedActive || attachmentsActive
