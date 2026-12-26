@@ -4,7 +4,14 @@ import { type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { GROUP_STATUS_LABEL_KEYS, getSelectedGroupStatus } from "../../utils/groupStatus";
 import { GroupDoc, GroupRuntimeStatus, TextScale, Theme } from "../../types";
-import { ChevronDownIcon, ClipboardIcon, EditIcon, SearchIcon, MoreIcon } from "../Icons";
+import {
+  ChevronDownIcon,
+  ClipboardIcon,
+  EditIcon,
+  InboxIcon,
+  SearchIcon,
+  MoreIcon,
+} from "../Icons";
 import { IconButton } from "../ui/icon-button";
 import { GroupStatusIndicator } from "./GroupStatusIndicator";
 import { useSseErrorDetailText } from "../../hooks/useSseErrorDetailText";
@@ -13,6 +20,7 @@ import { useGroupMenu } from "./useGroupMenu";
 import type { GroupControl } from "../../utils/groupControls";
 import { AppSettingsMenu } from "./AppSettingsMenu";
 import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
+import { PendingIndicatorText } from "../../features/pendingReplies/PendingIndicator";
 import { aggregatePendingIndicator } from "../../features/pendingReplies/indicator";
 import { MobileSidebarKey } from "./MobileSidebarKey";
 
@@ -28,6 +36,7 @@ export interface AppHeaderProps {
   selectedGroupRuntimeStatus: GroupRuntimeStatus | null;
   sseStatus: "connected" | "connecting" | "disconnected";
   onOpenSidebar: () => void;
+  onOpenPendingInbox?: () => void;
   onOpenGroupEdit?: () => void;
   onOpenSearch: () => void;
   /** Search is open over the messages on a desktop; the button then reads as pressed. */
@@ -62,6 +71,7 @@ export function AppHeader({
   selectedGroupRunning,
   selectedGroupRuntimeStatus,
   onOpenSidebar,
+  onOpenPendingInbox,
   onOpenGroupEdit,
   onOpenSearch,
   searchOpen = false,
@@ -184,14 +194,29 @@ export function AppHeader({
         data-group-header-work
       >
         <div
-          className="flex min-w-0 flex-1 basis-0 items-center gap-1 md:gap-2"
+          className="@container/group-identity flex min-w-0 flex-1 basis-0 items-center gap-1 md:gap-2"
           data-group-header-identity
         >
-          <MobileSidebarKey
-            onOpenSidebar={onOpenSidebar}
-            pending={totalPending}
-            chetAttention={chetAttention}
-          />
+          {onOpenPendingInbox ? (
+            <button
+              type="button"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-1 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+              onClick={onOpenPendingInbox}
+              title={t("pendingInbox")}
+            >
+              <InboxIcon size={16} aria-hidden="true" />
+              <span className="sr-only @min-[25rem]/group-identity:not-sr-only">
+                {t("pendingInbox")}
+              </span>
+              {totalPending && <PendingIndicatorText indicator={totalPending} />}
+            </button>
+          ) : (
+            <MobileSidebarKey
+              onOpenSidebar={onOpenSidebar}
+              pending={totalPending}
+              chetAttention={chetAttention}
+            />
+          )}
           {!webReadOnly && voiceKey}
           <div className="min-w-0">
             <h1

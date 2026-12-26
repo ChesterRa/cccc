@@ -107,6 +107,7 @@ vi.mock("./components/layout/GroupSidebar", () => ({
 }));
 vi.mock("./features/pendingReplies/PendingInbox", () => ({
   PendingInbox: (props: {
+    onBack?: () => void;
     voiceMenuKey?: ReactNode;
     voiceStatusBar?: ReactNode;
     chetAttention?: boolean;
@@ -114,6 +115,7 @@ vi.mock("./features/pendingReplies/PendingInbox", () => ({
     onOpenMessage: (groupId: string, eventId: string) => void;
   }) => (
     <section data-waiting-list>
+      {props.onBack && <button onClick={props.onBack}>Back to remote chat</button>}
       {props.voiceMenuKey}
       {props.voiceStatusBar}
       {props.chetAttention && <span data-chet-attention />}
@@ -132,8 +134,17 @@ vi.mock("./components/modals/CreateGroupModal", () => ({
     props.isOpen ? <button onClick={() => props.onCreateGroup()}>Create group</button> : null,
 }));
 vi.mock("./components/layout/AppHeader", () => ({
-  AppHeader: ({ voiceKey, chetAttention }: { voiceKey?: ReactNode; chetAttention?: boolean }) => (
+  AppHeader: ({
+    voiceKey,
+    chetAttention,
+    onOpenPendingInbox,
+  }: {
+    voiceKey?: ReactNode;
+    chetAttention?: boolean;
+    onOpenPendingInbox?: () => void;
+  }) => (
     <header>
+      {onOpenPendingInbox && <button onClick={onOpenPendingInbox}>Remote inbox</button>}
       {voiceKey}
       {chetAttention && <span data-chet-attention />}
     </header>
@@ -282,6 +293,25 @@ afterEach(async () => {
   if (serviceWorkerDescriptor)
     Object.defineProperty(navigator, "serviceWorker", serviceWorkerDescriptor);
   else Reflect.deleteProperty(navigator, "serviceWorker");
+});
+
+it("opens and leaves the target's inbox without navigating the entry or mounting its sidebar", async () => {
+  useGroupStore.getState().setGroups([group(GROUP_A), group(GROUP_B)]);
+  useGroupStore.getState().setSelectedGroupId(GROUP_A);
+  const parentSidebar = vi.fn();
+  await act(async () => root.render(<App connectEmbedded onOpenParentSidebar={parentSidebar} />));
+  await settle();
+  expect(button("Waiting list")).toBeUndefined();
+  await click("Remote inbox");
+  expect(waitingList()).not.toBeNull();
+  await click("Back to remote chat");
+  expect(localWorkspace()).toBe(`Local ${GROUP_A}`);
+  await click("Remote inbox");
+  await click("Go to alpha");
+  expect(waitingList()).toBeNull();
+  expect(parentSidebar).not.toHaveBeenCalled();
+  await act(async () => useUIStore.setState({ showPendingPrompts: false }));
+  expect(button("Remote inbox")).toBeUndefined();
 });
 
 it("keeps the Group behind the list loaded, its messages unread, and shows it again on return", async () => {

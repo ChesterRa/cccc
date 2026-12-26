@@ -32,6 +32,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- In CCCC Connect, the open remote instance now has its own **Waiting for you**
+  list where you can answer requests. The sidebar identifies the instance its list covers.
 - On Linux, Chet running on Grok now stays up while CCCC is stopped for a restart or
   update that keeps agents. Its Grok process ended about ten seconds after CCCC stopped,
   which also cancelled an answer in progress.

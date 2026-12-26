@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { MessageBubble } from "../../components/MessageBubble";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
 import { MobileSidebarKey } from "../../components/layout/MobileSidebarKey";
+import { ChevronLeftIcon } from "../../components/Icons";
+import { IconButton } from "../../components/ui/icon-button";
 import { useAttachmentPreviewStore } from "../../stores/useAttachmentPreviewStore";
 import { useUIStore } from "../../stores/useUIStore";
 import type { Actor, GroupMeta, Task } from "../../types";
@@ -162,6 +164,8 @@ function InboxSection({
 
 /** Requests waiting for the user in every Group this page can see, answered in place. */
 export function PendingInbox({
+  entryName,
+  onBack,
   orderedGroups,
   archivedGroupIds,
   isDark,
@@ -173,6 +177,8 @@ export function PendingInbox({
   onOpenGroup,
   onOpenMessage,
 }: {
+  entryName?: string;
+  onBack?: () => void;
   orderedGroups: readonly GroupMeta[];
   archivedGroupIds: readonly string[];
   isDark: boolean;
@@ -192,6 +198,7 @@ export function PendingInbox({
     [orderedGroups, archivedGroupIds],
   );
   const shownRef = useRef<Shown>(new Map());
+  const heading = entryName ? t("pendingInboxLocal", { instance: entryName }) : t("pendingInbox");
   const listRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -256,14 +263,21 @@ export function PendingInbox({
   return (
     <div className="flex h-full min-h-0 flex-col" data-pending-inbox>
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--glass-border-subtle)] px-3">
-        <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
+        {onBack ? (
+          <IconButton label={t("common:back")} onClick={onBack} variant="ghost" size="touch">
+            <ChevronLeftIcon size={18} />
+          </IconButton>
+        ) : (
+          <MobileSidebarKey onOpenSidebar={onOpenSidebar} chetAttention={chetAttention} />
+        )}
         {voiceMenuKey}
         <h1
           ref={headingRef}
+          title={heading}
           tabIndex={-1}
           className="min-w-0 truncate text-base font-semibold text-[var(--color-text-primary)] outline-none"
         >
-          {t("pendingInbox")}
+          {heading}
         </h1>
         {total ? <PendingIndicatorText indicator={total} /> : null}
       </div>
@@ -325,8 +339,10 @@ export function PendingInbox({
                 </div>
               ))}
               {readable.length === 0 && unknown.length === 0 ? (
-                <p className="py-8 text-center text-sm text-[var(--color-text-tertiary)]">
-                  {t("pendingInboxEmpty")}
+                <p className="break-words py-8 text-center text-sm text-[var(--color-text-secondary)]">
+                  {entryName
+                    ? t("pendingInboxLocalEmpty", { instance: entryName })
+                    : t("pendingInboxEmpty")}
                 </p>
               ) : null}
             </>

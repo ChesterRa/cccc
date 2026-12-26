@@ -607,7 +607,8 @@ export default function App({
       ) : null}
 
       <PendingReplyProvider
-        enabled={webModeKnown && !webReadOnly && !connectEmbedded}
+        enabled={webModeKnown && !webReadOnly && (!connectEmbedded || groupsLoaded)}
+        embedded={connectEmbedded}
         groupIds={orderedGroups.map((group) => group.group_id)}
       >
         <AppShell

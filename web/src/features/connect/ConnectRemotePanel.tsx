@@ -351,7 +351,7 @@ export function ConnectRemotePanel({
         </div>
         {origin ? (
           <a
-            className="shrink-0 text-xs underline"
+            className="inline-flex shrink-0 items-center text-xs underline"
             href={`${origin}/ui/`}
             target="_blank"
             rel="noopener noreferrer"

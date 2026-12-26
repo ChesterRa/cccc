@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useComposerStore } from "../../stores/useComposerStore";
-import { usePendingPageWork } from "../../stores/usePendingPageWork";
+import { beginPendingPageWork, usePendingPageWork } from "../../stores/usePendingPageWork";
 import { PendingSummaryContext } from "./context";
 import { createPendingReplyStore, hasUnsentReplyDraft, PendingReplyStoreContext } from "./store";
 import { usePendingSummary } from "./usePendingSummary";
@@ -8,10 +8,12 @@ import { usePendingSummary } from "./usePendingSummary";
 /** State is scoped to the authenticated app, not persisted in the browser. */
 export function PendingReplyProvider({
   enabled,
+  embedded = false,
   groupIds,
   children,
 }: {
   enabled: boolean;
+  embedded?: boolean;
   groupIds: readonly string[];
   children: ReactNode;
 }) {
@@ -34,6 +36,25 @@ export function PendingReplyProvider({
         usePendingPageWork.setState({ hasUnsentReply: undefined });
     };
   }, [denied, enabled, store]);
+  // Leaving the target destroys the whole frame. Report only the existing
+  // page-work flag to the entry; navigation inside the frame keeps the draft.
+  useLayoutEffect(() => {
+    if (!embedded || !enabled || denied) return;
+    let release: (() => void) | undefined;
+    const sync = () => {
+      if (hasUnsentReplyDraft(store.getState().entries)) release ??= beginPendingPageWork();
+      else {
+        release?.();
+        release = undefined;
+      }
+    };
+    sync();
+    const unsubscribe = store.subscribe(sync);
+    return () => {
+      unsubscribe();
+      release?.();
+    };
+  }, [denied, embedded, enabled, store]);
   useEffect(() => {
     if (enabled && !denied) store.getState().retainGroups(JSON.parse(key) as string[]);
     else store.getState().clearAll();

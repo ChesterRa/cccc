@@ -12,6 +12,8 @@
   "pendingRepliesNeedsUserWithUnknown": "Waiting for your reply: {{count}} (plus unconfirmed items not counted as needing you)",
   "pendingRepliesDaemonUnsupported": "The running CCCC daemon does not support Waiting for you. Finish current work and restart that daemon; remote users should contact an administrator.",
   "pendingInbox": "Waiting for you",
+  "pendingInboxLocal": "Waiting for you · {{instance}}",
+  "pendingInboxLocalEmpty": "Nothing is waiting for your answer on {{instance}}. Open another instance to check its requests.",
   "pendingInboxEmpty": "Nothing is waiting for your answer.",
   "pendingInboxGroupUnavailable": "Can't read right now",
   "pendingInboxUnavailable": "Waiting requests can't be read right now.",

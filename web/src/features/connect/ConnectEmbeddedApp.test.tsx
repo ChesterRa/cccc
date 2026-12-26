@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { ConnectEmbeddedApp } from "./ConnectEmbeddedApp";
 import { CONNECT_CHANNEL } from "./protocol";
-import { useGroupStore } from "../../stores";
+import { useGroupStore, useUIStore } from "../../stores";
 import { useModalStore } from "../../stores/useModalStore";
 import { useComposerStore } from "../../stores/useComposerStore";
 import { beginPendingPageWork, usePendingPageWork } from "../../stores/usePendingPageWork";
@@ -318,6 +318,24 @@ it("keeps other Groups' drafts protected and ignores an outdated saved copy of t
     expect.objectContaining({ type: "workspace_dirty", dirty: false }),
     "https://entry.test",
   );
+});
+
+it("leaves the inbox only for a new valid selection, including the Group behind it", async () => {
+  await act(async () => root.render(<ConnectEmbeddedApp />));
+  await select(1, "a");
+  useUIStore.getState().setPendingInboxOpen(true);
+  try {
+    await select(1, "a");
+    await select(2, "deleted");
+    expect(useUIStore.getState().pendingInboxOpen).toBe(true);
+    await select(3, "a");
+    expect(useUIStore.getState().pendingInboxOpen).toBe(false);
+    useUIStore.getState().setPendingInboxOpen(true);
+    await select(4, "b");
+    expect(useUIStore.getState().pendingInboxOpen).toBe(false);
+  } finally {
+    useUIStore.getState().setPendingInboxOpen(false);
+  }
 });
 
 it("opens the requested remote Group once and rejects stale, foreign and absent targets", async () => {

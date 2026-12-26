@@ -82,7 +82,7 @@ export interface GroupSidebarProps {
   /** Open a group's Automation settings from its menu; omitted for read-only viewers. */
   onOpenGroupAutomation?: (groupId: string) => void;
   /** The entry to the list of requests from every Group; shown where those requests are. */
-  pendingInbox?: { active: boolean; onOpen: () => void };
+  pendingInbox?: { active: boolean; onOpen: () => void; entryName?: string };
   /** Launch/pause/stop a group from its menu; omitted for read-only viewers. */
   onControlGroup?: (groupId: string, control: GroupControl) => void;
   /** Delete a group from its menu; the handler owns the confirmation. */
@@ -153,6 +153,9 @@ export function GroupSidebar({
     : null;
   // Where the entry is offered, the total sits on it and nowhere else in the sidebar.
   const inboxEntry = pending && pendingInbox ? pendingInbox : null;
+  const inboxLabel = inboxEntry?.entryName
+    ? t("pendingInboxLocal", { instance: inboxEntry.entryName })
+    : t("pendingInbox");
   const expandPending = inboxEntry ? null : totalPending;
   const collapsedGroups = useMemo(() => {
     if (!isCollapsed) return workingGroups;
@@ -497,8 +500,8 @@ export function GroupSidebar({
                 onClick={inboxEntry.onOpen}
                 label={
                   totalPending
-                    ? `${t("pendingInbox")} · ${pendingIndicatorSummaryLabel(t, totalPending)}`
-                    : t("pendingInbox")
+                    ? `${inboxLabel} · ${pendingIndicatorSummaryLabel(t, totalPending)}`
+                    : inboxLabel
                 }
               >
                 <InboxIcon size={18} />
@@ -534,6 +537,7 @@ export function GroupSidebar({
               <button
                 type="button"
                 aria-current={inboxEntry.active ? "page" : undefined}
+                title={inboxLabel}
                 className={classNames(groupSidebarButtonClass, "gap-2")}
                 onClick={inboxEntry.onOpen}
               >
@@ -546,7 +550,7 @@ export function GroupSidebar({
                       : "font-normal text-[var(--color-text-primary)]",
                   )}
                 >
-                  {t("pendingInbox")}
+                  {inboxLabel}
                 </span>
               </button>
               {totalPending ? (

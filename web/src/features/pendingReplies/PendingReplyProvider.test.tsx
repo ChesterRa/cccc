@@ -11,9 +11,13 @@ import { PendingReplyStoreContext, replyKey, type PendingReplyStoreApi } from ".
 const fetchSummary = vi.hoisted(() => vi.fn());
 vi.mock("../../services/api/pendingReplies", () => ({ fetchPendingReplySummary: fetchSummary }));
 
-it.each(["permission_denied", "read_only"])(
-  "clears drafts on %s and restores access only after an authorized refresh",
-  async (denialCode) => {
+it.each([
+  ["permission_denied", false],
+  ["read_only", false],
+  ["permission_denied", true],
+] as const)(
+  "clears drafts on %s and restores access only after an authorized refresh (embedded %s)",
+  async (denialCode, embedded) => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     fetchSummary.mockReset();
     const success = {
@@ -35,7 +39,7 @@ it.each(["permission_denied", "read_only"])(
     try {
       await act(async () =>
         root.render(
-          <PendingReplyProvider enabled groupIds={["a"]}>
+          <PendingReplyProvider enabled embedded={embedded} groupIds={["a"]}>
             <Reader />
           </PendingReplyProvider>,
         ),
@@ -48,12 +52,13 @@ it.each(["permission_denied", "read_only"])(
       );
       expect(Object.keys(store.getState().entries)).toHaveLength(1);
       expect(usePendingPageWork.getState().hasUnsentReply?.()).toBe(true);
-      expect(usePendingPageWork.getState().owners.size).toBe(0);
+      expect(usePendingPageWork.getState().owners.size).toBe(embedded ? 1 : 0);
 
       fetchSummary.mockResolvedValueOnce({ ok: false, error: { code: denialCode } });
       await act(async () => refresh!());
       expect(exposed).toBeNull();
       expect(usePendingPageWork.getState().hasUnsentReply).toBeUndefined();
+      expect(usePendingPageWork.getState().owners.size).toBe(0);
       expect(store.getState().entries).toEqual({});
 
       fetchSummary.mockResolvedValueOnce({ ok: false, error: { code: "NETWORK_ERROR" } });
@@ -69,6 +74,7 @@ it.each(["permission_denied", "read_only"])(
       useComposerStore.getState().forgetPersonDrafts();
       expect(store.getState().entries).toEqual({});
       expect(usePendingPageWork.getState().hasUnsentReply?.()).toBe(false);
+      expect(usePendingPageWork.getState().owners.size).toBe(0);
     } finally {
       await act(async () => root.unmount());
       host.remove();

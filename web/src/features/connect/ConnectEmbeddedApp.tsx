@@ -14,7 +14,7 @@ import App from "../../App";
 import { AuthGate } from "../../components/AuthGate";
 import { apiFrameControl, apiJson } from "../../services/api/base";
 import { fetchGroups } from "../../services/api";
-import { useGroupStore } from "../../stores";
+import { useGroupStore, useUIStore } from "../../stores";
 import { useComposerStore } from "../../stores/useComposerStore";
 import { usePendingPageWork } from "../../stores/usePendingPageWork";
 import { hasGroupEditor, useModalStore } from "../../stores/useModalStore";
@@ -326,8 +326,10 @@ function AdmittedWorkbench({
         .setGroupConnections(
           targetExists && selection.action === "connections" ? selection.groupId : null,
         );
-      if (targetExists && current.selectedGroupId !== selection.groupId) {
-        current.setSelectedGroupId(selection.groupId);
+      if (targetExists) {
+        useUIStore.getState().setPendingInboxOpen(false);
+        if (current.selectedGroupId !== selection.groupId)
+          current.setSelectedGroupId(selection.groupId);
       }
     };
     if (targetExists && useGroupStore.getState().selectedGroupId !== selection.groupId)

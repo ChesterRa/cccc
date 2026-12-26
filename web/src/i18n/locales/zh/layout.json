@@ -12,6 +12,8 @@
   "pendingRepliesNeedsUserWithUnknown": "待你答复：{{count}}（另有状态待确认项，未计入待你拍板）",
   "pendingRepliesDaemonUnsupported": "运行中的 CCCC daemon 不支持待你答复。请先完成当前工作，再重启该 daemon；远程用户请联系管理员。",
   "pendingInbox": "待你答复",
+  "pendingInboxLocal": "待你答复 · {{instance}}",
+  "pendingInboxLocalEmpty": "「{{instance}}」上没有等你答复的问题。要看其他电脑的待答，请打开对应的电脑。",
   "pendingInboxEmpty": "没有等你答复的问题。",
   "pendingInboxGroupUnavailable": "暂时读不到",
   "pendingInboxUnavailable": "待答问题暂时读不到。",

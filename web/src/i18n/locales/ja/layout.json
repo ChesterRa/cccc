@@ -12,6 +12,8 @@
   "pendingRepliesNeedsUserWithUnknown": "あなたの回答待ち：{{count}}（他に状態未確認あり、あなたの判断待ちには含めません）",
   "pendingRepliesDaemonUnsupported": "実行中の CCCC daemon は回答待ちに対応していません。作業を終えてから daemon を再起動してください。リモートユーザーは管理者に連絡してください。",
   "pendingInbox": "あなたの回答待ち",
+  "pendingInboxLocal": "あなたの回答待ち · {{instance}}",
+  "pendingInboxLocalEmpty": "「{{instance}}」には回答待ちの質問はありません。他のインスタンスの質問は、そのインスタンスを開いて確認してください。",
   "pendingInboxEmpty": "回答待ちの質問はありません。",
   "pendingInboxGroupUnavailable": "今は読み込めません",
   "pendingInboxUnavailable": "回答待ちの質問を今は読み込めません。",

@@ -1,6 +1,8 @@
 import { requestWorkspaceNavigation } from "../../stores/workspaceNavigation";
 import { canOpenExistingSessions } from "../../features/connect/existingSessionsAccess";
 import { WorkspaceNavigationDialog } from "../workspace/WorkspaceNavigationDialog";
+import { useTranslation } from "react-i18next";
+import { instanceName } from "../../features/connect/instanceName";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { AppHeader } from "../layout/AppHeader";
@@ -236,7 +238,14 @@ export function AppShell({
   // the Group behind it stays loaded so that returning to it keeps its view.
   const pendingInboxOpen = useUIStore((state) => state.pendingInboxOpen);
   const visiblePending = useVisiblePendingSummary();
-  const inboxShown = pendingInboxOpen && !!visiblePending && !remoteWorkspace && !connectEmbedded;
+  const inboxShown = pendingInboxOpen && !!visiblePending && !remoteWorkspace;
+  const { t } = useTranslation("layout");
+  const entryName =
+    connect?.instances?.length || remoteWorkspace
+      ? connect?.ownInstance?.display_name.trim()
+        ? instanceName(connect.ownInstance, connect.instances)
+        : t("connect.thisInstance")
+      : undefined;
   const workspaceReplaced = Boolean(remoteWorkspace) || inboxShown;
   // Messages arriving behind the list are not seen, so they still count as unread.
   useChatObscuringView(inboxShown);
@@ -318,7 +327,7 @@ export function AppShell({
           }
           onOpenGroupAutomation={webReadOnly ? undefined : openGroupAutomation}
           pendingInbox={
-            onOpenMessage ? { active: inboxShown, onOpen: openPendingInbox } : undefined
+            onOpenMessage ? { active: inboxShown, onOpen: openPendingInbox, entryName } : undefined
           }
         />
       ) : null}
@@ -331,6 +340,10 @@ export function AppShell({
         {remoteWorkspace ||
           (inboxShown && onOpenMessage ? (
             <PendingInbox
+              entryName={entryName}
+              onBack={
+                connectEmbedded ? () => useUIStore.getState().setPendingInboxOpen(false) : undefined
+              }
               orderedGroups={orderedGroups}
               archivedGroupIds={archivedGroupIds}
               isDark={isDark}
@@ -345,6 +358,9 @@ export function AppShell({
           ) : (
             <>
               <AppHeader
+                onOpenPendingInbox={
+                  connectEmbedded && visiblePending && onOpenMessage ? openPendingInbox : undefined
+                }
                 mobileReadingHidden={isSmallScreen && mobileReadingHidden}
                 mobileReadingOverlay={isSmallScreen && mobileReadingOverlay}
                 workControlsRef={setWorkControlsHost}
