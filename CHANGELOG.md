@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.92]
+
 ### Added
 
 - A dot beside a Group's name shows that an agent has sent you a message there that you have
