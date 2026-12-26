@@ -24,6 +24,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - The summary agents read when they start or resume work now lists all of the Group's
   constraints if they all fit, instead of at most six.
 
+### Fixed
+
+- An agent's direct message that named no recipient could go to every member of a
+  conversation it already had, if you had added members to that conversation and set its
+  default recipient to everyone. CCCC now refuses the message.
+- When an agent's first direct message is refused because it names no other conversation, or
+  because `insight` is missing or invalid, CCCC no longer leaves an empty Group behind.
+
 ## [0.4.90]
 
 ### Added

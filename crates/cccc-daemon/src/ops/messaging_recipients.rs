@@ -297,12 +297,16 @@ fn reject_sender_only_audience(
         return Ok(());
     }
 
+    Err(no_enabled_recipients(recipients))
+}
+
+fn no_enabled_recipients(recipients: &[String]) -> OpError {
     let mut error = OpError::new(
         "no_enabled_recipients",
         "No recipients remain after excluding the sender; reply to the original sender or another recipient.",
     );
     error.details.insert("to".into(), json!(recipients));
-    Err(error)
+    error
 }
 
 pub(super) fn normalize_remote_chat_data(data: &mut Map<String, Value>) -> Result<(), OpError> {
@@ -387,6 +391,28 @@ fn normalize_insight(data: &mut Map<String, Value>) -> Result<(), OpError> {
         }
     }
     Ok(())
+}
+
+/// Checks for a message addressed to native sessions that need no Group, so
+/// they can refuse before one is created for it. `sender` is empty for the user.
+pub(super) fn validate_source_directed(
+    args: &Map<String, Value>,
+    sender: &str,
+    source_ids: &[String],
+) -> Result<(), OpError> {
+    if source_ids.iter().all(|source_id| source_id == sender) {
+        return Err(no_enabled_recipients(&[]));
+    }
+    let mut data = Map::new();
+    if let Some(insight) = args.get("insight") {
+        data.insert("insight".into(), insight.clone());
+    }
+    normalize_insight(&mut data)?;
+    let required = args
+        .get("require_peer_insight")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    require_peer_insight(required, true, &data)
 }
 
 fn require_peer_insight(

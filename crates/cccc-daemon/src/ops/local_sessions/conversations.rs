@@ -139,6 +139,16 @@ pub(super) fn source_scope(
 }
 
 pub(super) fn create(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    create_or_reuse(home, request, |_| Ok(()))
+}
+
+/// `before_create` can refuse only a new conversation. A reused one goes on to
+/// the send, where a repeated `client_id` still returns its first result.
+fn create_or_reuse(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+    before_create: impl FnOnce(&[String]) -> Result<(), OpError>,
+) -> OpResult {
     local(request)?;
     let source_ids = selected_source_ids(request)?;
     let direct = request
@@ -193,6 +203,7 @@ pub(super) fn create(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 .collect::<Vec<_>>()
                 .join(" · ")
         });
+    before_create(&source_ids)?;
     let created = store
         .create(&title, "Local native-session collaboration")
         .map_err(OpError::io)?;
@@ -432,11 +443,18 @@ pub(super) fn send(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         create_request
             .args
             .insert("direct".into(), Value::Bool(true));
-        create(home, &create_request)?
-            .get("group_id")
-            .and_then(Value::as_str)
-            .expect("created Group ID")
-            .to_owned()
+        create_or_reuse(home, &create_request, |source_ids| {
+            let sender = string_arg(request, "source_id").unwrap_or_default();
+            super::super::messaging_recipients::validate_source_directed(
+                &request.args,
+                &sender,
+                source_ids,
+            )
+        })?
+        .get("group_id")
+        .and_then(Value::as_str)
+        .expect("created Group ID")
+        .to_owned()
     };
     let group = GroupStore::new(home.clone())
         .map_err(OpError::io)?
@@ -491,16 +509,18 @@ pub(super) fn send(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             .flatten()
             .filter_map(Value::as_str)
             .collect::<BTreeSet<_>>();
-        json!(
-            group
-                .actors
-                .iter()
-                .filter(
-                    |actor| actor.enabled && selected.contains(actor.external_session_id.as_str())
-                )
-                .map(|actor| &actor.id)
-                .collect::<Vec<_>>()
-        )
+        let mut recipients = group
+            .actors
+            .iter()
+            .filter(|actor| actor.enabled && selected.contains(actor.external_session_id.as_str()))
+            .map(|actor| actor.id.as_str())
+            .collect::<Vec<_>>();
+        // An empty `to` would fall back to the Group's default recipients. Naming
+        // only the sender lets the send refuse, once it has ruled out a retry.
+        if recipients.is_empty() {
+            recipients.push(&by);
+        }
+        json!(recipients)
     });
     args.entry("message_mode").or_insert(json!("send"));
     let response = super::super::messaging::send_local_session(

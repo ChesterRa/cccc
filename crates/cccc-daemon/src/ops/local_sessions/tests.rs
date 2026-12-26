@@ -3528,6 +3528,97 @@ fn source_directed_send_rejects_unknown_arguments_before_creating_a_conversation
 }
 
 #[test]
+fn source_directed_send_refuses_before_creating_a_conversation() {
+    let fixture = Fixture::new();
+    fixture.attach();
+    let mut other = fixture.source.clone();
+    other.runtime = LocalSessionRuntime::Opencode;
+    other.source_id = LocalSessionRuntime::Opencode.source_id("ses_other");
+    other.native_session_id = "other-conversation".into();
+    other.revision = "other-revision".into();
+    other.opencode_server = Some(NativeHost::capture(std::process::id()).expect("host"));
+    native::write(&fixture.home, other.clone()).expect("other source");
+    let _receiver =
+        store::attach(&fixture.home, &other.source_id, "other-receiver").expect("receiver");
+    let groups = GroupStore::new(fixture.home.clone()).expect("store");
+    let before = groups.list().expect("Groups").len();
+    let send = |insight: Option<&str>| {
+        let mut args = json!({
+            "source_id":fixture.source.source_id,"source_ids":[other.source_id],
+            "text":"Direct","message_mode":"mail","require_peer_insight":true,
+            "client_id":"first-direct"
+        });
+        if let Some(insight) = insight {
+            args["insight"] = json!(insight);
+        }
+        crate::dispatch::dispatch(&fixture.home, &req("local_session_send", args))
+    };
+    let too_long = "x".repeat(cccc_core::peer_insight::INSIGHT_MAX_CHARS + 1);
+    for (insight, code) in [
+        (None, "peer_insight_required"),
+        (Some(" "), "peer_insight_required"),
+        (Some(too_long.as_str()), "invalid_insight"),
+    ] {
+        let error = send(insight).error.expect("refused");
+        assert_eq!(error.code, code);
+        assert_eq!(groups.list().expect("Groups").len(), before, "{code}");
+    }
+    let own = &fixture.source.source_id;
+    let alone = |source_ids: &Value| {
+        crate::dispatch::dispatch(
+            &fixture.home,
+            &req(
+                "local_session_send",
+                json!({
+                    "source_id":own,"source_ids":source_ids,"text":"Alone","message_mode":"mail",
+                    "require_peer_insight":true,"insight":"One line"
+                }),
+            ),
+        )
+        .error
+        .expect("refused")
+        .code
+    };
+    let nobody_else = [json!([]), json!([own]), json!([own, own])];
+    for source_ids in &nobody_else {
+        assert_eq!(alone(source_ids), "no_enabled_recipients", "{source_ids}");
+        assert_eq!(groups.list().expect("Groups").len(), before, "{source_ids}");
+    }
+    // A conversation of its own that later gained a member and sends to everyone
+    // by default: choosing no one must not become everyone.
+    let solo = fixture.call(
+        "local_session_conversation",
+        json!({"source_id":own,"source_ids":[],"direct":true}),
+    );
+    let solo = solo["group_id"].as_str().expect("Group ID");
+    fixture.call(
+        "local_session_join",
+        json!({"group_id":solo,"source_ids":[other.source_id]}),
+    );
+    fixture.call(
+        "group_settings_update",
+        json!({"group_id":solo,"by":"user","patch":{"default_send_to":"broadcast"}}),
+    );
+    for source_ids in &nobody_else {
+        assert_eq!(alone(source_ids), "no_enabled_recipients", "{source_ids}");
+    }
+    assert!(
+        cccc_core::ledger::read_all(&groups.ledger_path(solo).expect("ledger"))
+            .expect("events")
+            .iter()
+            .all(|event| event.kind != "chat.message")
+    );
+    let before = groups.list().expect("Groups").len();
+    let sent = send(Some("One line"));
+    assert!(sent.ok, "direct send: {:?}", sent.error);
+    assert_eq!(groups.list().expect("Groups").len(), before + 1);
+    // Once the conversation exists, the send itself decides about a retry.
+    let retried = send(None);
+    assert!(retried.ok, "retry: {:?}", retried.error);
+    assert_eq!(retried.result["event"]["id"], sent.result["event"]["id"]);
+}
+
+#[test]
 fn captured_native_bindings_are_never_stored_with_messages() {
     use cccc_contracts::local_session::{LocalSessionBinding, LocalSessionSourceBinding};
     let fixture = Fixture::new();
