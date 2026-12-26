@@ -52,7 +52,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointMan
 python -m pip install -U "cccc-pair>=0.4.36"
 ```
 
-CCCC runs on Linux x86-64 (glibc 2.28+), Apple Silicon macOS 11+ and Windows x86-64. Start it with:
+CCCC runs on Linux x86-64 (glibc 2.28+), Apple Silicon macOS 11+ and Windows x86-64. Open a new terminal and start it with:
 
 ```bash
 cccc

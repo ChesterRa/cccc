@@ -52,7 +52,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointMan
 python -m pip install -U "cccc-pair>=0.4.36"
 ```
 
-CCCC は Linux x86-64（glibc 2.28+）、Apple Silicon の macOS 11+、Windows x86-64 で動きます。次のコマンドで起動します。
+CCCC は Linux x86-64（glibc 2.28+）、Apple Silicon の macOS 11+、Windows x86-64 で動きます。新しいターミナルを開き、次のコマンドで起動します。
 
 ```bash
 cccc
