@@ -128,7 +128,12 @@ Use `--runtime claude` or `--runtime codex` to isolate a failure. The fixture
 uses direct tool registration for Claude Code. It does not exercise tool search
 or contact a live model provider.
 
-The **Desktop first reply** workflow runs the same script on hosted Windows and
+Before a release, run `scripts/tests/web_keep_agents.py` on Linux with the previous
+and candidate executables, once for Codex and once for Claude Code. It restarts
+CCCC from the Web UI during a reply and checks that the same member process
+finishes it once and that the conversation and unsent draft survive a reload.
+
+The **Desktop first reply** workflow runs `managed_cli_turns.py` on hosted Windows and
 macOS with published CCCC versions, for Claude Code, Codex and OMP terminal members.
 It runs when an installer, either first-reply script or the workflow changes on main, or by hand.
 OMP needs CCCC 0.4.89 and `--runtime omp --first-reply`. Older versions are skipped.
