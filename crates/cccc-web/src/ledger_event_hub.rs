@@ -385,6 +385,12 @@ fn publish_active_feed_changes(inner: &HubInner) {
     if let Ok(followers) = inner.global_followers.lock() {
         group_ids.extend(followers.keys().cloned());
     }
+    // A new Group's first events can come before the watcher follows its directory.
+    if inner.global_sender.receiver_count() > 0
+        && let Ok(groups) = GroupStore::new(inner.home.clone()).and_then(|store| store.list())
+    {
+        group_ids.extend(groups.into_iter().map(|group| group.group_id));
+    }
     for group_id in group_ids {
         publish_group_changes(inner, &group_id);
     }
@@ -747,6 +753,30 @@ mod tests {
             poll_global_events(&hub.inner, &group.group_id),
             vec![created, live]
         );
+    }
+
+    /// The watcher can start following a new Group's directory after its first events.
+    #[tokio::test]
+    async fn rescan_finds_a_new_group_whose_first_events_were_not_observed() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let hub = LedgerEventHub::new(home);
+        let mut global = hub.subscribe_global();
+        // Nothing is awaited, so the watcher's own task cannot report these.
+        for rescan_before_first_event in [false, true] {
+            let group = store.create("unseen", "").expect("group");
+            if rescan_before_first_event {
+                publish_active_feed_changes(&hub.inner);
+            }
+            let created = Event::new("group.create", &group.group_id);
+            let path = store.ledger_path(&group.group_id).expect("ledger");
+            ledger::append(&path, &created).expect("created");
+            publish_active_feed_changes(&hub.inner);
+            publish_active_feed_changes(&hub.inner);
+            assert_eq!(global.try_recv().expect("rescanned"), created);
+            assert!(global.try_recv().is_err(), "reported once");
+        }
     }
 
     #[tokio::test]

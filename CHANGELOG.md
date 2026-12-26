@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   usage limit, including in Groups you do not have open and on a phone. The note goes away
   when the agent starts working again.
 
+### Fixed
+
+- A Group created elsewhere, for example by an agent or from the command line, could stay
+  missing from the list on a page that was already open.
+
 ## [0.4.91]
 
 ### Added
