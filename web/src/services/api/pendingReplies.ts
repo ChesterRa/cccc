@@ -16,6 +16,8 @@ export type PendingReplySummary = {
   unattended?: PendingReplyUnattended;
   oldest_ts?: string | null;
   revision?: string;
+  /** The newest message to the user not seen yet; null when none, absent when not known. */
+  new_message_id?: string | null;
   as_of?: string;
   error?: unknown;
 };
@@ -38,6 +40,14 @@ export function fetchPendingReplySummary(init?: RequestInit) {
   return apiJson<{ groups: PendingReplySummary[] }>("/api/v1/reply-requests/summary", {
     ...init,
     cache: "no-store",
+  });
+}
+
+/** `seen` is false when a newer message to the user has come since. */
+export function markMessageSeen(groupId: string, eventId: string) {
+  return apiJson<{ seen: boolean }>(`/api/v1/groups/${encodeURIComponent(groupId)}/messages/seen`, {
+    method: "POST",
+    body: JSON.stringify({ event_id: eventId }),
   });
 }
 

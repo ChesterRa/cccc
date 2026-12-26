@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchPendingReplySummary,
+  markMessageSeen,
   type PendingReplySummary,
 } from "../../services/api/pendingReplies";
 
@@ -13,6 +14,7 @@ export type Summary = {
   pending: number | null;
   unattended?: UnattendedBreakdown;
   revision?: string;
+  newMessageId?: string | null;
   oldestTs?: string | null;
   asOf?: string;
   accessDenied?: boolean;
@@ -73,6 +75,9 @@ function validSummary(value: PendingReplySummary): Summary {
     pending: value.pending,
     ...(unattended ? { unattended } : {}),
     revision: value.revision,
+    ...(value.new_message_id === null || typeof value.new_message_id === "string"
+      ? { newMessageId: value.new_message_id || null }
+      : {}),
     oldestTs: value.oldest_ts,
     asOf: value.as_of,
   };
@@ -83,6 +88,10 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
   const key = JSON.stringify([...new Set(groupIds.filter(Boolean))].sort());
   const ids = useMemo<string[]>(() => JSON.parse(key), [key]);
   const [entries, setEntries] = useState<Record<string, Summary>>({});
+  // Messages the person has had in front of them on this page, until a summary has answered for
+  // them. One that it still calls new is reported and no longer shown as new here.
+  const [attended, setAttended] = useState(() => new Set<string>());
+  const forgetPerson = useCallback(() => setAttended(new Set()), []);
   const trigger = useRef<() => void>(() => {});
   const refresh = useCallback(() => trigger.current(), []);
 
@@ -105,6 +114,7 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
         return;
       }
       pending = true;
+      const asked = [...attended];
       const response = await fetchPendingReplySummary({ signal: controller.signal }).catch(
         () => null,
       );
@@ -118,6 +128,16 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
             if (found.has(group.group_id)) duplicates.add(group.group_id);
             else found.set(group.group_id, validSummary(group));
           }
+          const told = new Set<string>();
+          for (const [groupId, summary] of found) {
+            const id = summary.newMessageId;
+            if (!id || !attended.has(id)) continue;
+            told.add(id);
+            found.set(groupId, { ...summary, newMessageId: null });
+            // Until it is recorded, the next summary calls it new again and so does this.
+            void markMessageSeen(groupId, id).catch(() => null);
+          }
+          for (const id of asked) if (!told.has(id)) attended.delete(id);
           setEntries(
             Object.fromEntries(
               ids.map((id) => [id, duplicates.has(id) ? UNKNOWN : (found.get(id) ?? UNKNOWN)]),
@@ -134,6 +154,7 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
             "read_only",
           ].includes(code);
           const daemonUnsupported = code === "unknown_op";
+          if (denied) attended.clear();
           setEntries((current) =>
             Object.fromEntries(
               ids.map((id) => {
@@ -175,12 +196,12 @@ export function usePendingSummary(enabled: boolean, groupIds: readonly string[])
       document.removeEventListener("visibilitychange", visibleRead);
       trigger.current = () => {};
     };
-  }, [enabled, ids]);
+  }, [attended, enabled, ids]);
 
   // A scope change is applied immediately, even before the effect runs.
   const summaries = useMemo(
     () => (enabled ? Object.fromEntries(ids.map((id) => [id, entries[id] ?? UNREAD])) : {}),
     [enabled, entries, ids],
   );
-  return { summaries, refresh };
+  return { summaries, refresh, attended, forgetPerson };
 }

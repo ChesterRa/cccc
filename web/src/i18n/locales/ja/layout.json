@@ -2,6 +2,7 @@
   "sidebarInstanceInfo": "ローカルインスタンス情報",
   "resizeComposer": "入力欄の高さを調整（ダブルクリックまたは Enter で自動調整に戻す）",
   "openSidebar": "サイドバーを開く",
+  "newMessageForYou": "あなた宛ての新着メッセージ",
   "pendingRepliesCount": "あなたの回答待ち：{{value}}",
   "pendingRepliesStale": "回答待ちの件数は古い可能性があります",
   "pendingRepliesUnknown": "回答待ちの件数を取得できません",

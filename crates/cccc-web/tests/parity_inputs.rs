@@ -537,6 +537,127 @@ async fn reply_request_routes_act_as_the_user_within_the_principals_groups() {
     assert_eq!(exhibit_status, StatusCode::FORBIDDEN);
 }
 
+#[tokio::test]
+async fn only_the_displayed_message_is_seen_and_only_for_that_web_reader() {
+    let (_temp, home, group, daemon) = running_home("new messages").await;
+    let store = GroupStore::new(home.clone()).expect("groups");
+    let ledger = store.ledger_path(&group).expect("ledger");
+    let other = store.create("unrelated", "").expect("group");
+    let tokens = cccc_core::access_tokens::AccessTokenStore::new(home.clone()).expect("tokens");
+    let app = auth_support::authenticated_app(home.clone());
+    let admin = tokens.create("admin", vec![], true, None).expect("admin");
+    let send = |old: bool| {
+        let mut event = cccc_contracts::Event::new("chat.message", &group);
+        event.by = "worker".into();
+        event.data = json!({"message_mode":"send", "to":["user"], "text":"ready"})
+            .as_object()
+            .expect("data")
+            .clone();
+        if old {
+            event.ts = "2000-01-01T00:00:00Z".into();
+        }
+        cccc_core::ledger::append(&ledger, &event).expect("message");
+        event.id
+    };
+    let summary = async |token: &str| {
+        let request = Request::get("/api/v1/reply-requests/summary")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request");
+        let response = app.clone().oneshot(request).await.expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response_json(response).await;
+        let rows = body["result"]["groups"].as_array().expect("groups");
+        rows.iter()
+            .find(|row| row["group_id"] == group)
+            .expect("visible group")
+            .clone()
+    };
+    let seen = async |token: &str, dest: &str, id: &str| {
+        let request = Request::post(format!("/api/v1/groups/{dest}/messages/seen"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"event_id":id,"web_reader":"admin","by":"lead"}).to_string(),
+            ))
+            .expect("request");
+        let response = app.clone().oneshot(request).await.expect("response");
+        (response.status(), response_json(response).await)
+    };
+
+    send(true);
+    assert_eq!(
+        summary(&admin.token).await.get("new_message_id"),
+        Some(&Value::Null)
+    );
+    let first = send(false);
+    assert_eq!(summary(&admin.token).await["new_message_id"], first);
+    let limited = || {
+        tokens
+            .create("same label", vec![group.clone()], false, None)
+            .expect("member")
+            .token
+    };
+    let alice = limited();
+    let bob = limited();
+    assert_eq!(
+        summary(&alice).await.get("new_message_id"),
+        Some(&Value::Null)
+    );
+    let last = send(false);
+    assert_eq!(summary(&alice).await["new_message_id"], last);
+    assert_eq!(
+        seen(&alice, &other.group_id, &last).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let before = std::fs::read(&ledger).expect("ledger");
+    assert_eq!(seen(&alice, &group, &last).await.1["result"]["seen"], true);
+    assert_eq!(
+        summary(&alice).await.get("new_message_id"),
+        Some(&Value::Null)
+    );
+    assert_eq!(summary(&bob).await["new_message_id"], last);
+    assert_eq!(
+        seen(&admin.token, &group, &first).await.1["result"]["seen"],
+        false
+    );
+    assert_eq!(summary(&admin.token).await["new_message_id"], last);
+    assert_eq!(
+        seen(&admin.token, &group, &last).await.1["result"]["seen"],
+        true
+    );
+    assert_eq!(
+        summary(auth_support::TEST_ADMIN_TOKEN)
+            .await
+            .get("new_message_id"),
+        Some(&Value::Null)
+    );
+    assert_eq!(std::fs::read(&ledger).expect("ledger"), before);
+
+    let exhibit =
+        auth_support::authenticated_app_with_mode(home.clone(), cccc_web::WebMode::Exhibit);
+    let response = exhibit
+        .oneshot(
+            Request::post(format!("/api/v1/groups/{group}/messages/seen"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"event_id":last}).to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    // A damaged indicator store must neither hide questions nor be replaced by a write.
+    let file = home.root().join("state/user_messages.json");
+    std::fs::write(&file, b"{").expect("damage fixture");
+    let row = summary(&admin.token).await;
+    assert_eq!(row["state"], "fresh");
+    assert_eq!(row["pending"], 0);
+    assert!(row.get("new_message_id").is_none());
+    assert!(!seen(&admin.token, &group, &last).await.0.is_success());
+    assert_eq!(std::fs::read(&file).expect("damaged state"), b"{");
+    shutdown(home, daemon).await;
+}
+
 async fn running_home(
     title: &str,
 ) -> (

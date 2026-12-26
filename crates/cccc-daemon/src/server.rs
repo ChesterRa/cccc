@@ -80,6 +80,9 @@ async fn run_with_restore_resuming(
     if let Err(error) = cccc_core::group_bridge_retirement::retire(&paths.home) {
         tracing::warn!(%error, "manual Group Bridge state retained for retirement on next startup");
     }
+    if let Err(error) = crate::ops::user_messages::initialize(&paths.home) {
+        tracing::warn!(%error, "new message indicators unavailable");
+    }
     crate::runtime_start_gate::allow(&paths.home).map_err(anyhow::Error::msg)?;
     cleanup_stale(&paths);
     let mut lifecycle = DaemonLifecycle::new(paths, lock);

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- A dot beside a Group's name shows that an agent has sent you a message there that you have
+  not seen yet, and the phone's menu button shows it too. Reading the message clears the dot
+  on your other screens as well. A page left open on its own does not clear it.
+
 ### Changed
 
 - The Group list now also shows how many running agents report an error, for example at a

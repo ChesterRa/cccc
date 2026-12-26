@@ -326,6 +326,36 @@ describe("useGroupStore selection and archive persistence", () => {
     expect(localStorageMock.getItem(SELECTED_GROUP_ID_KEY)).toBeNull();
   });
 
+  it("tells a Group that the page opened by itself from one that the person chose", async () => {
+    const list = (...ids: string[]) =>
+      vi
+        .mocked(api.fetchGroups)
+        .mockResolvedValueOnce({
+          ok: true,
+          result: { groups: ids.map((id) => ({ group_id: id, title: id })) },
+        } as Awaited<ReturnType<typeof api.fetchGroups>>);
+    const mod = await importFreshStore();
+    const store = mod.useGroupStore.getState;
+    const open = () => [store().selectedGroupId, store().openedByPage];
+
+    // The person loaded the page, and the first list opens a Group for them.
+    list("g-1");
+    await store().refreshGroups();
+    expect(open()).toEqual(["g-1", false]);
+    // That Group is deleted elsewhere while nobody touches this page.
+    list("g-2");
+    await store().refreshGroups();
+    expect(open()).toEqual(["g-2", true]);
+    store().setSelectedGroupId("g-3");
+    expect(open()).toEqual(["g-3", false]);
+    // Nothing is left, and later somebody creates a Group elsewhere.
+    list();
+    await store().refreshGroups();
+    list("g-4");
+    await store().refreshGroups();
+    expect(open()).toEqual(["g-4", true]);
+  });
+
   it("refreshGroups clears composer ownership when no groups remain", async () => {
     localStorageMock.setItem(SELECTED_GROUP_ID_KEY, "g-1");
     vi.mocked(api.fetchGroups).mockResolvedValue({ ok: true, result: { groups: [] } } as Awaited<

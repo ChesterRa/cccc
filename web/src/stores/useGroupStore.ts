@@ -173,6 +173,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   groupOrder: loadGroupOrder(),
   archivedGroupIds: loadArchivedGroupIds(),
   selectedGroupId: initialSelectedGroupId,
+  openedByPage: false,
   chatByGroup: {},
   groupDoc: null,
   actors: [],
@@ -248,7 +249,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       return { ...group, ...patch };
     });
   },
-  setSelectedGroupId: (id) => {
+  setSelectedGroupId: (id, byPage = false) => {
     const gid = String(id || "").trim();
     const previousGroupId = get().selectedGroupId;
     if (previousGroupId && previousGroupId !== gid) {
@@ -302,6 +303,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       }
       return {
         selectedGroupId: gid,
+        openedByPage: byPage,
         chatByGroup: nextChatByGroup,
         selectedGroupActorsHydrating: !!gid,
         selectedGroupActorStatusProvisional: !!gid,

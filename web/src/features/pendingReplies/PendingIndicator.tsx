@@ -1,6 +1,11 @@
-import { usePendingTotal, useVisiblePendingSummary } from "./useVisiblePendingSummary";
+import {
+  useGroupNews,
+  usePendingTotal,
+  useVisiblePendingSummary,
+} from "./useVisiblePendingSummary";
 import { useUIStore } from "../../stores/useUIStore";
 import { useTranslation } from "react-i18next";
+import { classNames } from "../../utils/classNames";
 import {
   pendingIndicator,
   pendingIndicatorStatusLabel,
@@ -29,6 +34,17 @@ export function PendingIndicatorText({ indicator }: { indicator: Indicator }) {
   );
 }
 
+/** The same dot as Chet's: something new to read, nothing to answer. Unlabelled, its key says so. */
+export function NewsDot({ className, label }: { className?: string; label?: string }) {
+  return (
+    <span
+      {...(label ? { role: "img", "aria-label": label, title: label } : { "aria-hidden": true })}
+      data-group-news=""
+      className={classNames("h-2 w-2 rounded-full bg-[var(--color-accent-primary)]", className)}
+    />
+  );
+}
+
 export function PhoneFilePendingIndicator() {
   const phone = useUIStore((state) => state.isSmallScreen);
   const total = usePendingTotal();
@@ -43,9 +59,18 @@ export function GroupPendingIndicator({
   collapsed?: boolean;
 }) {
   const context = useVisiblePendingSummary();
+  const news = useGroupNews(groupId);
+  const { t } = useTranslation("layout");
   if (!context) return null;
   const indicator = pendingIndicator(context.summaries[groupId]);
-  if (!indicator) return null;
+  if (!indicator) {
+    if (!news) return null;
+    return collapsed ? (
+      <NewsDot className="absolute right-0.5 top-0.5" />
+    ) : (
+      <NewsDot className="block" label={t("newMessageForYou")} />
+    );
+  }
   return (
     <span className={collapsed ? "absolute -right-1 -top-1" : undefined}>
       <PendingIndicatorText indicator={indicator} />

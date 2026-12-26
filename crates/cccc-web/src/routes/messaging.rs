@@ -40,6 +40,10 @@ pub fn routes() -> Router<AppState> {
             get(user_reply_requests_summary),
         )
         .route(
+            "/api/v1/groups/{group_id}/messages/seen",
+            post(user_message_seen),
+        )
+        .route(
             "/api/v1/groups/{group_id}/inbox/{actor_id}",
             get(inbox_peek),
         )
@@ -192,6 +196,27 @@ async fn user_reply_requests(
     }
     super::browser_delivery_view::call(&state, &principal, "user_reply_requests", args).await
 }
+fn web_reader(principal: &Principal) -> String {
+    if principal.is_admin {
+        "admin".into()
+    } else {
+        cccc_core::access_tokens::token_id(&principal.raw_token)
+    }
+}
+
+async fn user_message_seen(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(group_id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let args = object(json!({
+        "by": "user", "web_reader": web_reader(&principal),
+        "group_id": group_id, "event_id": body.get("event_id"),
+    }));
+    call(&state, "user_message_seen", args).await
+}
+
 /// Only Groups this principal may open are counted; a non-admin never learns
 /// another Group's id or count. Administrators also receive a read-only
 /// `unattended` breakdown folded against live in-memory Chet status, while
@@ -200,7 +225,7 @@ async fn user_reply_requests_summary(
     State(state): State<AppState>,
     Extension(principal): Extension<Principal>,
 ) -> ApiResult {
-    let mut args = object(json!({"by": "user"}));
+    let mut args = object(json!({"by": "user", "web_reader": web_reader(&principal)}));
     if principal.is_admin {
         args.insert("include_chet_breakdown".into(), Value::Bool(true));
     } else {

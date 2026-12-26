@@ -8466,6 +8466,7 @@ Args:
   by?: "user"
   group_ids?: string[]            // omitted: every Group
   include_chet_breakdown?: boolean // admin/unbound user only; default false
+  web_reader?: string             // private Web, derived from the authenticated principal
 }
 ```
 
@@ -8481,6 +8482,7 @@ Result:
         oldest_ts: string | null
         revision: string
         as_of: string
+        new_message_id?: string | null
         chet_breakdown?:          // present only when include_chet_breakdown=true and unattended mode is enabled (or unreadable)
           | {
               state: "fresh"
@@ -8515,6 +8517,31 @@ administrators, folds `dispatched_input_ids` against live in-memory Chet status
 into an `unattended` summary (`needs_user`, `with_chet`, `unknown`), always
 strips `chet_breakdown` before returning HTTP responses, and refuses both reads
 and answers in read-only (exhibit) mode.
+
+With `web_reader`, the same projection also checks the last ordinary `send`
+addressed explicitly to the user in Group ledger order, including replies.
+Copied history before the import marker and outgoing cross-Group source
+copies do not count. The private Web supplies `admin` for the local user
+and all administrators together, or the public token ID for a scoped
+reader. Each scoped token has its own record, keyed also by creation time.
+Actor bindings cannot request this view.
+
+`new_message_id` is that event's ID if it is unseen and at least as recent
+as the first daemon startup with this feature and the scoped token, if any.
+Otherwise it is null. Without a reader or with unreadable view state the
+field is absent. Polling never marks messages seen.
+
+#### `user_message_seen`
+
+Group write for the same unbound user and `web_reader`. The private Web
+accepts only the event ID from the body of
+`POST /api/v1/groups/{group_id}/messages/seen`. Exhibit mode refuses it.
+The IPC arguments are `{ by: "user", group_id, web_reader, event_id }`.
+Return `{ seen: true }` only for the latest qualifying ordinary message,
+including a repeat confirmation of that ID. A different ID returns
+`{ seen: false }` without changing anything. An unreadable store fails
+the write. The marker is private to this reader and Group. It creates no
+ledger event and changes no receipt, reply obligation or notification.
 
 #### `message_deliver`
 

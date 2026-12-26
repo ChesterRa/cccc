@@ -29,7 +29,7 @@ const ANSWER_ARGS: [&str; 6] = [
 
 /// Only a missing `by` defaults to the user; any other value, including
 /// `null` or a non-string, is refused rather than read as the user.
-fn require_user(request: &DaemonRequest) -> Result<(), OpError> {
+pub(super) fn require_user(request: &DaemonRequest) -> Result<(), OpError> {
     match request.args.get("by") {
         None => Ok(()),
         Some(Value::String(by)) if by.trim() == "user" => Ok(()),
@@ -593,6 +593,11 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if include_chet_breakdown {
         require_unbound_user_for_chet_breakdown(request)?;
     }
+    let views = if request.args.contains_key("web_reader") {
+        super::user_messages::read(home, request)?
+    } else {
+        None
+    };
     let store = store(home)?;
     let group_ids = match request.args.get("group_ids") {
         None | Some(Value::Null) => store
@@ -666,6 +671,9 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                                 "revision": summary.revision,
                                 "as_of": as_of,
                             });
+                            if let Some(views) = &views {
+                                views.project(group_id, &summary, &mut entry);
+                            }
                             if read_breakdown {
                                 let chet_breakdown = match &mut breakdown_ctx {
                                     BreakdownContext::Disabled => unreachable!(),

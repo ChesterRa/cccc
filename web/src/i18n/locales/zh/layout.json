@@ -2,6 +2,7 @@
   "sidebarInstanceInfo": "本机实例信息",
   "resizeComposer": "调整输入区高度（双击或按回车恢复自动高度）",
   "openSidebar": "打开侧边栏",
+  "newMessageForYou": "有给你的新消息",
   "pendingRepliesCount": "待你答复：{{value}}",
   "pendingRepliesStale": "待答数可能已过期",
   "pendingRepliesUnknown": "待答数暂不可用",

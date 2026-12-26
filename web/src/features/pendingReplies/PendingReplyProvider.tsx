@@ -18,24 +18,26 @@ export function PendingReplyProvider({
   children: ReactNode;
 }) {
   const [store] = useState(createPendingReplyStore);
-  const { summaries, refresh } = usePendingSummary(enabled, groupIds);
+  const { summaries, refresh, attended, forgetPerson } = usePendingSummary(enabled, groupIds);
   const denied = Object.values(summaries).some((summary) => summary.accessDenied);
-  const value = useMemo(() => ({ summaries, refresh }), [summaries, refresh]);
+  const value = useMemo(() => ({ summaries, refresh, attended }), [summaries, refresh, attended]);
   const key = JSON.stringify([...new Set(groupIds.filter(Boolean))].sort());
-  // Drafts outlive a virtual row, but never the page credential that created them.
+  // Drafts and what was read outlive a virtual row, but never the page credential.
   useLayoutEffect(() => {
     if (!enabled || denied) return;
     const hasUnsentReply = () => hasUnsentReplyDraft(store.getState().entries);
     usePendingPageWork.setState({ hasUnsentReply });
     const unsubscribe = useComposerStore.subscribe((next, previous) => {
-      if (next.personEpoch !== previous.personEpoch) store.getState().clearAll();
+      if (next.personEpoch === previous.personEpoch) return;
+      store.getState().clearAll();
+      forgetPerson();
     });
     return () => {
       unsubscribe();
       if (usePendingPageWork.getState().hasUnsentReply === hasUnsentReply)
         usePendingPageWork.setState({ hasUnsentReply: undefined });
     };
-  }, [denied, enabled, store]);
+  }, [denied, enabled, forgetPerson, store]);
   // Leaving the target destroys the whole frame. Report only the existing
   // page-work flag to the entry; navigation inside the frame keeps the draft.
   useLayoutEffect(() => {

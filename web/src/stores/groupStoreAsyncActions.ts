@@ -207,6 +207,8 @@ export function createGroupStoreAsyncActions(
             return;
           }
 
+          // The first list after loading the page opens the Group for the person who loaded it.
+          const byPage = get().groupsLoaded;
           get().setGroups(next);
 
           const cur = String(get().selectedGroupId || "").trim();
@@ -221,7 +223,7 @@ export function createGroupStoreAsyncActions(
               const fallback =
                 ordered.find((group) => !archived.includes(group.group_id)) ?? ordered[0];
               const nextGroupId = persistedExists ? persisted : String(fallback?.group_id || "");
-              get().setSelectedGroupId(nextGroupId);
+              get().setSelectedGroupId(nextGroupId, byPage);
             } else {
               groupViewCache.clear();
               get().setSelectedGroupId("");

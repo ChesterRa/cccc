@@ -1286,12 +1286,21 @@ fn only_the_user_reads_and_pages_open_requests() {
             ("user_reply_requests", json!({"by": by})),
             ("user_reply_requests_summary", json!({"by": by})),
             (
+                "user_message_seen",
+                json!({"by": by, "web_reader":"admin", "event_id":"x"}),
+            ),
+            (
                 "reply_request_answer",
                 json!({"by": by, "source_event_id": "x", "client_id": "x", "answer": {"v": 1, "text": "x"}}),
             ),
         ] {
             assert_eq!(f.fail(op, args).code, "permission_denied", "{op} {by}");
         }
+    }
+    for op in ["user_reply_requests_summary", "user_message_seen"] {
+        let args =
+            json!({"web_reader":"admin","event_id":"x","_cccc_web_binding":{"actor_id":"lead"}});
+        assert_eq!(f.fail(op, args).code, "permission_denied");
     }
     let ids = (0..3)
         .map(|index| f.ask_plain(&format!("request {index}")))

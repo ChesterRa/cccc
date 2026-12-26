@@ -235,6 +235,13 @@ stops running Agents while preserving their enabled settings. Pending operations
 delete menu actions to prevent duplicate submissions. Read-only views retain passive status
 indicators. On mobile, use the same header control; collapsed sidebar icons remain navigation.
 
+A dot beside a Group's name means an Agent has sent you a message there that you have not seen; on a
+phone the menu button shows it too. When something waits for your reply, its count takes the dot's
+place. The dot goes out once the message is on screen and you have done something on the page since
+it arrived, such as opening the Group, scrolling, clicking or typing, so a page left open on its own
+does not clear it. This is kept on the CCCC host for each access token, and all administrators share
+one record. Messages from before you updated to this version, and archived Groups, show no dot.
+
 Use **Messages / Terminals** in the Group header to switch the current Group's work view.
 On narrow headers, the view icon switches between these views. Presentation also opens from
 the header through the bookmark icon, beside the **Files** folder icon on desktop, with its own update indicator. Tooltips and accessible names identify these controls. View, search and context controls align with the main work area as the side panel resizes. Files and Presentation

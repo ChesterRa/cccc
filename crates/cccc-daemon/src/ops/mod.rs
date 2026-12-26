@@ -110,6 +110,7 @@ pub(crate) mod team_rules;
 mod terminal;
 mod terminal_history_source;
 mod terminal_text;
+pub(crate) mod user_messages;
 mod voice_notifications;
 pub(crate) use voice_notifications::ordinary_viewed_batch;
 pub(crate) mod voice_secretary;

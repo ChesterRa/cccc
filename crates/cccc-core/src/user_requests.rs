@@ -111,6 +111,7 @@ struct OpenRequest {
 #[derive(Default)]
 struct Projection {
     group_id: String,
+    latest_message: Option<(String, String)>,
     sources: Vec<Source>,
     offsets: Vec<u64>,
     /// Open requests in ledger order, with lightweight metadata for summary views.
@@ -169,6 +170,12 @@ impl Projection {
         }
         if event.kind == "group.create" && event.data.get("imported") == Some(&Value::Bool(true)) {
             self.imported_marker = Some(location);
+            self.latest_message = None;
+        } else if event.group_id == self.group_id
+            && targets_user(event)
+            && event.data.get("message_mode").and_then(Value::as_str) == Some("send")
+        {
+            self.latest_message = Some((event.id.clone(), event.ts.clone()));
         } else if event.kind == "actor.add"
             && let Some(actor_id) = event
                 .data
@@ -323,6 +330,8 @@ fn with_projection<T>(
 pub struct Summary {
     pub open: usize,
     pub oldest_ts: Option<String>,
+    /// ID and timestamp of the last ordinary send to the user in ledger order.
+    pub latest_message: Option<(String, String)>,
     /// Changes whenever the ledger's sources change.
     pub revision: String,
 }
@@ -343,6 +352,7 @@ pub fn summary(home: &HomeLayout, group_id: &str) -> io::Result<Summary> {
         Ok(Summary {
             open: projection.open.len(),
             oldest_ts: projection.open.values().next().map(|req| req.ts.clone()),
+            latest_message: projection.latest_message.clone(),
             revision: revision(&snapshot.sources),
         })
     })
@@ -358,6 +368,7 @@ pub fn summary_with_open_facts(
         let summary = Summary {
             open: projection.open.len(),
             oldest_ts: projection.open.values().next().map(|req| req.ts.clone()),
+            latest_message: projection.latest_message.clone(),
             revision: revision(&snapshot.sources),
         };
         let facts = projection
@@ -683,6 +694,41 @@ mod tests {
         assert_eq!(summary.open, 1);
         assert_eq!(summary.oldest_ts.as_deref(), Some(open.ts.as_str()));
         assert_eq!(ids(&f.page(None, 50).expect("page")), [open.id.as_str()]);
+    }
+
+    #[test]
+    fn only_ordinary_messages_to_the_user_since_import_can_light_the_indicator() {
+        let f = Fixture::new();
+        let send = json!({"to":["user"],"message_mode":"send","text":"hello"});
+        f.append("chat.message", "lead", send.clone());
+        f.append("group.create", "system", json!({"imported":true}));
+        assert!(f.summary().latest_message.is_none());
+        let first = f.append("chat.message", "lead", send.clone());
+        assert_eq!(f.summary().latest_message, Some((first.id, first.ts)));
+        let file = f.append(
+            "chat.message",
+            "peer",
+            json!({
+                "to":["@user"],"message_mode":"send","reply_to":"request",
+                "text":"","attachments":[{"name":"report.pdf"}]
+            }),
+        );
+        f.append("chat.message", "user", send);
+        f.append(
+            "chat.message",
+            "peer",
+            json!({"to":["lead"],"message_mode":"send"}),
+        );
+        f.append(
+            "chat.message",
+            "lead",
+            json!({"to":["user"],"message_mode":"send","dst_group_id":"other"}),
+        );
+        f.request("question");
+        let (summary, _) = summary_with_open_facts(&f.home, &f.group_id).expect("summary");
+        assert_eq!(summary, f.summary());
+        assert_eq!(summary.open, 1);
+        assert_eq!(summary.latest_message, Some((file.id, file.ts)));
     }
 
     #[test]

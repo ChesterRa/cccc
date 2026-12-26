@@ -26,6 +26,8 @@ export interface GroupState {
   groupOrder: string[];
   archivedGroupIds: string[];
   selectedGroupId: string;
+  /** The open Group was picked by the page itself, after it had loaded. */
+  openedByPage: boolean;
   chatByGroup: Record<string, GroupChatBucket>;
   groupDoc: GroupDoc | null;
   actors: Actor[];
@@ -48,7 +50,8 @@ export interface GroupState {
   archiveGroup: (groupId: string) => void;
   restoreGroup: (groupId: string) => void;
   getOrderedGroups: () => GroupMeta[];
-  setSelectedGroupId: (id: string) => void;
+  /** `byPage`: the page needed a Group to show and nobody chose this one. */
+  setSelectedGroupId: (id: string, byPage?: boolean) => void;
   setGroupDoc: (doc: GroupDoc | null) => void;
   setEvents: (events: LedgerEvent[], groupId?: string, sourceEvents?: LedgerEvent[]) => void;
   setSenderHistory: (history: GroupChatBucket["senderHistory"], groupId: string) => void;

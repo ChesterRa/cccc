@@ -1,9 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { PendingIndicatorText } from "../../features/pendingReplies/PendingIndicator";
+import { NewsDot, PendingIndicatorText } from "../../features/pendingReplies/PendingIndicator";
 import {
   pendingIndicatorSummaryLabel,
   type PendingIndicator,
 } from "../../features/pendingReplies/indicator";
+import { useAnyGroupNews } from "../../features/pendingReplies/useVisiblePendingSummary";
 import { useAvailableRelease } from "../../hooks/useReleaseNotice";
 import { MenuIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
@@ -19,10 +20,12 @@ export function MobileSidebarKey({
 }) {
   const { t } = useTranslation("layout");
   const release = useAvailableRelease((state) => state.version);
+  const news = useAnyGroupNews() && !pending;
   const label = [
     t("openSidebar"),
     release && t("releaseMarker", { version: release }),
     pending && pendingIndicatorSummaryLabel(t, pending),
+    news && t("newMessageForYou"),
     chetAttention && `Chet · ${t("codexVoiceAttention")}`,
   ]
     .filter(Boolean)
@@ -46,6 +49,7 @@ export function MobileSidebarKey({
           <PendingIndicatorText indicator={pending} />
         </span>
       )}
+      {news && <NewsDot className="pointer-events-none absolute right-2 top-2" />}
       {release && (
         <span
           className="pointer-events-none absolute bottom-1.5 left-1.5 h-2 w-2 bg-[var(--color-text-primary)]"

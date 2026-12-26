@@ -3,9 +3,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { GroupSidebarItem } from "../../components/layout/GroupSidebarItem";
+import { MobileSidebarKey } from "../../components/layout/MobileSidebarKey";
 import { SidePanelHeader } from "../../components/layout/SidePanelHeader";
 import { PhoneFilePendingIndicator } from "./PendingIndicator";
 import type { GroupMeta } from "../../types";
+import { useGroupStore } from "../../stores/useGroupStore";
 import { useUIStore } from "../../stores/useUIStore";
 import { PendingSummaryContext } from "./context";
 import type { Summary } from "./usePendingSummary";
@@ -229,5 +231,59 @@ it("uses subdued badges and truthful labels for Chet-handled and unknown unatten
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+it("puts a dot where the count would be, for a Group with something new to read", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const { showPendingPrompts } = useUIStore.getState();
+  const { archivedGroupIds, selectedGroupId } = useGroupStore.getState();
+  const render = (summaries: Record<string, Summary>) =>
+    act(async () =>
+      root.render(
+        <PendingSummaryContext.Provider value={{ summaries, refresh: vi.fn() }}>
+          <GroupSidebarItem
+            group={{ group_id: "g1", title: "Cafe" } as GroupMeta}
+            isActive={false}
+            isCollapsed
+            onSelect={vi.fn()}
+          />
+          <MobileSidebarKey onOpenSidebar={vi.fn()} pending={null} />
+        </PendingSummaryContext.Provider>,
+      ),
+    );
+  const dots = () => host.querySelectorAll("[data-group-news]").length;
+  const labels = () =>
+    [...host.querySelectorAll("button")].map((key) => key.getAttribute("aria-label") ?? "");
+  const fresh = (pending: number, newMessageId: string | null): Record<string, Summary> => ({
+    g1: { state: "fresh", pending, newMessageId },
+  });
+  try {
+    useUIStore.setState({ showPendingPrompts: true });
+    useGroupStore.setState({ archivedGroupIds: [], selectedGroupId: "g2" });
+    await render(fresh(0, null));
+    expect(dots()).toBe(0);
+    await render(fresh(0, "m1"));
+    expect(dots()).toBe(2);
+    expect(labels().filter((label) => label.includes("newMessageForYou"))).toHaveLength(2);
+    // A question to answer says more than the dot, so its number stands alone on the row.
+    await render(fresh(2, "m1"));
+    expect(host.querySelectorAll("[data-pending-state]")).toHaveLength(1);
+    expect(dots()).toBe(1);
+    // The waiting list or another computer can cover the open Group, so the menu counts it too.
+    await act(async () => useGroupStore.setState({ selectedGroupId: "g1" }));
+    await render(fresh(0, "m1"));
+    expect(dots()).toBe(2);
+    await act(async () => useGroupStore.setState({ archivedGroupIds: ["g1"] }));
+    expect(dots()).toBe(0);
+    await act(async () => useGroupStore.setState({ archivedGroupIds: [] }));
+    await act(async () => useUIStore.setState({ showPendingPrompts: false }));
+    expect(dots()).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+    useUIStore.setState({ showPendingPrompts });
+    useGroupStore.setState({ archivedGroupIds, selectedGroupId });
   }
 });

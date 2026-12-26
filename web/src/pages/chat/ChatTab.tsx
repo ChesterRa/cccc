@@ -35,6 +35,7 @@ import { PendingReplyEditingContext } from "../../components/messageBubble/Pendi
 import { LivePendingStatusContext } from "../../features/pendingReplies/liveStatusContext";
 import { MessagePathContext } from "../../components/messageBubble/messagePathContext";
 import { pendingIndicator } from "../../features/pendingReplies/indicator";
+import { useNewsSeen } from "../../features/pendingReplies/useNewsSeen";
 import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
 import { useLivePendingStatuses } from "../../features/pendingReplies/useLivePendingStatuses";
 import { reloadForNewBuild } from "../../features/connect/reloadPage";
@@ -1370,6 +1371,7 @@ export function ChatTab({
   );
 
   const pending = useVisiblePendingSummary();
+  useNewsSeen(selectedGroupId);
   const waiting =
     pending && selectedGroupId ? pendingIndicator(pending.summaries[selectedGroupId]) : null;
   const hasWaitingReplies = (waiting?.count ?? 0) > 0;
