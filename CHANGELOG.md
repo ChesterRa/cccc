@@ -60,6 +60,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - Inside WSL, choosing **Private network** on the **Web Access** page did not say that Windows
   also has to let other devices in. The note is back.
 
+### Security
+
+- Updated `serde_json`, `url`, `h2` and `webpki-root-certs` to versions with published security
+  fixes. In `serde_json`, specially made data could stop the program that read it.
+
 ## [0.4.91]
 
 ### Added
