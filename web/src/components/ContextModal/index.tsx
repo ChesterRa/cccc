@@ -62,13 +62,12 @@ import { TaskDetailLayout } from "./coordination/TaskDetailLayout";
 import { TaskEditorPanel, type TaskBacklogLink } from "./coordination/TaskEditorPanel";
 import { CapabilitiesTab } from "../modals/settings/CapabilitiesTab";
 import {
-  briefDraftMatches,
+  briefChanges,
   briefToDraft,
   directSubtasks,
   checklistToSave,
   emptyTaskDraft,
   parseLineList,
-  parseLines,
   isVisibleContextAgent,
   subtaskProgressByParent,
   taskDraftChanged,
@@ -156,6 +155,8 @@ export function ContextModal({
   const [archivedExpanded, setArchivedExpanded] = useState(false);
   const [editingBrief, setEditingBrief] = useState(false);
   const [briefDraft, setBriefDraft] = useState<BriefDraft>(briefToDraft(null));
+  // What the form showed when editing began.
+  const [briefStart, setBriefStart] = useState<BriefDraft>(briefDraft);
   const [taskEditorMode, setTaskEditorMode] = useState<"none" | "create" | "edit">("none");
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const selectedTaskIdRef = useRef(selectedTaskId);
@@ -336,8 +337,8 @@ export function ContextModal({
     [selectedTaskId, taskIndex],
   );
   const hasBriefUnsaved = useMemo(
-    () => editingBrief && !briefDraftMatches(brief, briefDraft),
-    [brief, briefDraft, editingBrief],
+    () => editingBrief && Object.keys(briefChanges(briefStart, briefDraft)).length > 0,
+    [briefDraft, briefStart, editingBrief],
   );
   const hasAgentsMdUnsaved = useMemo(
     () => editingAgentsMd && agentsMdText !== String(agentsMd?.content || ""),
@@ -1083,18 +1084,17 @@ export function ContextModal({
 
   const handleSaveBrief = useCallback(async () => {
     if (!groupId) return;
+    const changes = briefChanges(briefStart, briefDraft);
+    if (!Object.keys(changes).length) {
+      setEditingBrief(false);
+      return;
+    }
     const visit = modalVisitRef.current;
     const isCurrent = () => modalVisitRef.current === visit;
     setSyncBusy(true);
     setSyncError("");
     try {
-      const resp = await updateCoordinationBrief(groupId, {
-        objective: briefDraft.objective,
-        current_focus: briefDraft.currentFocus,
-        constraints: parseLines(briefDraft.constraints),
-        project_brief: briefDraft.projectBrief,
-        project_brief_stale: briefDraft.projectBriefStale,
-      });
+      const resp = await updateCoordinationBrief(groupId, changes);
       const nextResp = await applyContextWriteback(resp);
       if (!nextResp.ok) {
         if (isCurrent()) {
@@ -1110,7 +1110,7 @@ export function ContextModal({
     } finally {
       if (isCurrent()) setSyncBusy(false);
     }
-  }, [applyContextWriteback, briefDraft, groupId, tr]);
+  }, [applyContextWriteback, briefDraft, briefStart, groupId, tr]);
 
   const handleSaveTask = useCallback(async () => {
     if (!groupId || !taskDraft) return;
@@ -1529,7 +1529,11 @@ export function ContextModal({
   }, [agentsMd?.path, groupId, notifyAgents, notifyMessage, agentsMdText, tr]);
 
   const startBriefEdit = useCallback(() => {
-    if (!editingBrief) setBriefDraft(briefToDraft(brief));
+    if (!editingBrief) {
+      const start = briefToDraft(brief);
+      setBriefStart(start);
+      setBriefDraft(start);
+    }
     setEditingBrief(true);
   }, [brief, editingBrief]);
 

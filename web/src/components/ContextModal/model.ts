@@ -607,21 +607,21 @@ export function noteTimestamp(note: { at?: string | null }, language: string | u
   return at ? formatTime(at, language) : "";
 }
 
-export function briefDraftMatches(
-  brief: CoordinationBrief | null | undefined,
-  draft: BriefDraft,
-): boolean {
-  const currentConstraints = Array.isArray(brief?.constraints)
-    ? brief.constraints.map((item) => String(item || "").trim()).filter(Boolean)
-    : [];
-  const draftConstraints = parseLines(draft.constraints);
-  return (
-    String(brief?.objective || "") === draft.objective &&
-    String(brief?.current_focus || "") === draft.currentFocus &&
-    JSON.stringify(currentConstraints) === JSON.stringify(draftConstraints) &&
-    String(brief?.project_brief || "") === draft.projectBrief &&
-    !!brief?.project_brief_stale === !!draft.projectBriefStale
-  );
+/**
+ * The brief fields that differ between the draft editing began with and the one to save. Only
+ * these are written: an agent may have changed the others while the form was open.
+ */
+export function briefChanges(start: BriefDraft, draft: BriefDraft): CoordinationBrief {
+  const changes: CoordinationBrief = {};
+  if (start.objective !== draft.objective) changes.objective = draft.objective;
+  if (start.currentFocus !== draft.currentFocus) changes.current_focus = draft.currentFocus;
+  const constraints = parseLines(draft.constraints);
+  if (JSON.stringify(parseLines(start.constraints)) !== JSON.stringify(constraints))
+    changes.constraints = constraints;
+  if (start.projectBrief !== draft.projectBrief) changes.project_brief = draft.projectBrief;
+  if (start.projectBriefStale !== draft.projectBriefStale)
+    changes.project_brief_stale = draft.projectBriefStale;
+  return changes;
 }
 
 export function taskOptionLabel(task: Task): string {

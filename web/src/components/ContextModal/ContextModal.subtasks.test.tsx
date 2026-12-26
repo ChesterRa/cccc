@@ -118,7 +118,7 @@ vi.mock("../modals/settings/CapabilitiesTab", () => ({ CapabilitiesTab: () => nu
 
 import { ContextModal } from "./index";
 import { useGroupStore } from "../../stores";
-import type { Actor, GroupDoc } from "../../types";
+import type { Actor, CoordinationBrief, GroupContext, GroupDoc } from "../../types";
 import {
   finishWorkspaceNavigation,
   requestWorkspaceNavigation,
@@ -129,6 +129,7 @@ import {
   deleteCoordinationTaskConfirmed,
   moveCoordinationTask,
   restoreCoordinationTask,
+  updateCoordinationBrief,
   updateCoordinationTask,
 } from "../../services/api";
 
@@ -152,14 +153,14 @@ function editor(): EditorProps {
 }
 
 // A new element each time: React skips rendering an element it already has.
-const modal = (initialTaskId?: string) => (
+const modal = (initialTaskId?: string, context: GroupContext | null = null) => (
   <ContextModal
     isOpen
     initialTaskId={initialTaskId}
     onClose={mocks.close}
     groupId="g_subtasks"
     groupTitle="g_subtasks"
-    context={null}
+    context={context}
     onOpenContext={async () => {}}
     onSyncContext={() => mocks.syncContext()}
     isDark={false}
@@ -1043,4 +1044,42 @@ it("shows a task as gone when its deletion finds it already gone", async () => {
   await rerender();
 
   expect(editor().taskGone).toBe(true);
+});
+
+it("saves only the brief fields the user changed, so a rule added meanwhile stays", async () => {
+  vi.mocked(updateCoordinationBrief).mockReset().mockResolvedValue({ ok: true, result: {} });
+  const show = async (brief: CoordinationBrief) =>
+    act(async () => root.render(modal(undefined, { coordination: { brief } } as GroupContext)));
+  const click = async (text: string) =>
+    act(async () =>
+      [...host.ownerDocument.querySelectorAll("button")]
+        .find((button) => button.textContent === text)
+        ?.click(),
+    );
+  const type = async (label: string, value: string) =>
+    act(async () => {
+      const field = [...host.ownerDocument.querySelectorAll("label")]
+        .find((row) => row.textContent?.startsWith(label))
+        ?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
+      if (!field) throw new Error(`no field ${label}`);
+      const prototype = Object.getPrototypeOf(field) as object;
+      Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  root = createRoot(host);
+  await show({ objective: "Open on time", constraints: ["Ask before ordering"] });
+  await click("Edit");
+  await type("Objective", "Open on Friday");
+  // The foreman adds a rule while the form is open.
+  await show({ objective: "Open on time", constraints: ["Ask before ordering", "Cash only"] });
+  await click("Save brief");
+  expect(updateCoordinationBrief).toHaveBeenCalledWith("g_subtasks", {
+    objective: "Open on Friday",
+  });
+
+  // Nothing changed: the form closes without writing.
+  await click("Edit");
+  await click("Save brief");
+  expect(updateCoordinationBrief).toHaveBeenCalledOnce();
+  expect(host.ownerDocument.body.textContent).not.toContain("Save brief");
 });

@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import type { Task } from "../../types";
 import {
-  briefDraftMatches,
+  briefChanges,
   briefToDraft,
   directSubtasks,
   nextChecklistItemId,
@@ -91,8 +91,9 @@ it("keeps a comma inside a team rule when the brief is saved", () => {
   };
   const draft = briefToDraft(brief);
   expect(parseLines(draft.constraints)).toEqual(brief.constraints);
-  expect(briefDraftMatches(brief, draft)).toBe(true);
-  expect(briefDraftMatches(brief, { ...draft, objective: "Ship 0.4.66" })).toBe(false);
+  expect(briefChanges(draft, draft)).toEqual({});
+  const added = { ...draft, constraints: `${draft.constraints}\nCash only\n` };
+  expect(briefChanges(draft, added)).toEqual({ constraints: [...brief.constraints, "Cash only"] });
   // Task ids may still be separated by commas.
   expect(parseLineList("T1, T2\nT3")).toEqual(["T1", "T2", "T3"]);
 });
