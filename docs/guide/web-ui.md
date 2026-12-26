@@ -45,7 +45,7 @@ section and the Chet and voice row below it. CCCC Connect starts collapsed; clic
 to expand or collapse the instance list. The product name in the sidebar header shows
 the local instance card with its full name and copyable public address (hover on
 desktop, or tap / press Enter or Space to toggle). Running, idle, paused and unknown
-Groups show a small status line under the name, such as "3 running"; stopped and offline
+Groups show a small status line under the name, such as "3 online"; stopped and offline
 Groups stay on one line with a faded name. Each row ends with its pending-reply badge, shown
 only when present, and its **⋮** menu; menus are visible on touchscreens.
 A Group's connection count is in its **⋮** menu, on the **Group connections** entry.
@@ -225,9 +225,9 @@ editor; **Discard changes** remains explicit.
 
 The **Group status button** combines the status dot with run controls, without a dropdown arrow.
 When space allows, the header also shows the state text; narrow headers keep a compact button.
-The sidebar shows Group status below the name where applicable, including how many running Agents
-report an error, and places run actions in each Group’s **⋮** menu
-and context menu. These actions target that exact Group without switching views. **Start Group** starts enabled
+The sidebar shows Group status below the name where applicable: how many Agents are online,
+whether or not they are working, and how many report an error. It places run actions in each
+Group’s **⋮** menu and context menu. These actions target that exact Group without switching views. **Start Group** starts enabled
 Agents. An Agent whose command is missing or cannot be launched is left out and named with the reason;
 the others start. **Pause message delivery** pauses CCCC delivery; work already in progress may continue.
 **Resume running** resumes delivery, starting enabled Agents if none are running. **Stop Group**

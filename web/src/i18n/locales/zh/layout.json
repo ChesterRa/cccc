@@ -147,7 +147,7 @@
   "statusOffline": "离线",
   "statusStopped": "已停止",
   "statusUnknown": "状态未知",
-  "sidebarStatusRunning": "{{count}} 名成员运行中",
+  "sidebarStatusRunning": "{{count}} 名成员在线",
   "sidebarStatusIdle": "待机 · {{count}} 名成员在线",
   "sidebarStatusErrors": "{{count}} 名报错",
   "switchToTheme": "切换到{{theme}}主题",

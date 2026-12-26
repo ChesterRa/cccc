@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - The Group list now also shows how many running agents report an error, for example at a
   usage limit, including in Groups you do not have open and on a phone. The note goes away
   when the agent starts working again.
+- The line under a Group's name now says how many agents are online. It used to say that they
+  were running, also when none of them was working.
 - The Account and Web Access pages now say, before you link a CCCC account, that it lets you
   open CCCC on this computer from your phone. Once it does, Web Access also says that the
   computer has to stay on and awake.

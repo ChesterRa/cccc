@@ -147,7 +147,7 @@
   "statusOffline": "Offline",
   "statusStopped": "Stopped",
   "statusUnknown": "Unknown",
-  "sidebarStatusRunning": "{{count}} running",
+  "sidebarStatusRunning": "{{count}} online",
   "sidebarStatusIdle": "Idle · {{count}} online",
   "sidebarStatusErrors": "{{count}} with an error",
   "switchToTheme": "Switch to {{theme}} theme",
