@@ -50,7 +50,9 @@ def api(host, route, method="GET", body=None):
         headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{host.port}"}
         conn.request(method, "/api/v1/" + route, None if body is None else json.dumps(body), headers)
         row = json.loads(conn.getresponse().read())
-        desktop.require(row.get("ok"), f"{route}: {row.get('error', {}).get('code')}")
+        error = row.get("error") or {}
+        problem = ((error.get("details") or {}).get("start_problem") or {}).get("code")
+        desktop.require(row.get("ok"), f"{route}: {error.get('code')} ({problem})")
         return row["result"]
     finally:
         conn.close()
@@ -84,9 +86,15 @@ def exercise(host, provider, model):
         api(host, "chet/stop", "POST", {})
 
 
+def workspace():
+    # Windows can still hold a program's files briefly after it stops.
+    return tempfile.TemporaryDirectory(ignore_cleanup_errors=os.name == "nt")
+
+
 def check(binary):
-    with tempfile.TemporaryDirectory() as tmp, cli.ThreadingHTTPServer(("127.0.0.1", 0), Model) as model:
-        root = Path(tmp)
+    with workspace() as tmp, cli.ThreadingHTTPServer(("127.0.0.1", 0), Model) as model:
+        # Claude trusts a folder by its full name; a Windows runner's TEMP is a short one.
+        root = Path(tmp).resolve()
         work = root / "cccc_home/state/codex_voice/analyst-workdir"
         env, provider = cli.environment(root, work, "claude", f"http://127.0.0.1:{model.server_port}")
         with socket.socket() as probe:
@@ -110,7 +118,7 @@ def check(binary):
 
 def compare(previous, selected):
     print("Checking published CCCC", previous, flush=True)
-    with tempfile.TemporaryDirectory() as tmp:
+    with workspace() as tmp:
         binary = desktop.previous_program(Path(tmp), previous)
         try:
             old, ordered = check(binary)
