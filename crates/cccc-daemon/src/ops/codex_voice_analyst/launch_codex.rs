@@ -139,6 +139,20 @@ impl AnalystSession {
             }
             SessionPurpose::Actor => {
                 params["personality"] = json!("pragmatic");
+                // An explicit value replaces Codex's developer instructions. Resolve
+                // project settings in the same workspace as thread/start or resume.
+                // This second copy is optional: the first delivery still carries the rules.
+                if let Ok(effective) = protocol
+                    .request(
+                        "config/read",
+                        json!({"includeLayers":false,"cwd":binding.root}),
+                        Duration::from_secs(2),
+                    )
+                    .await
+                    && let Some(instructions) = actor_developer_instructions(&effective)
+                {
+                    params["developerInstructions"] = Value::String(instructions);
+                }
             }
             SessionPurpose::VoiceSecretary => {
                 params
@@ -368,6 +382,22 @@ impl AnalystSession {
         })
         .await
     }
+}
+
+fn actor_developer_instructions(effective: &Value) -> Option<String> {
+    // Codex reports an unset value as null. A missing field is not evidence
+    // that there is nothing to preserve.
+    let prior = match effective.pointer("/config/developer_instructions")? {
+        Value::Null => "",
+        Value::String(text) => text.as_str(),
+        _ => return None,
+    };
+    let rules = cccc_core::system_prompt::standing_rules();
+    Some(if prior.is_empty() {
+        rules
+    } else {
+        format!("{prior}\n\n{rules}")
+    })
 }
 
 /// The secretary's permission profile names exactly one workspace root: the

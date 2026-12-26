@@ -2855,6 +2855,14 @@ Read the effective group startup preamble. A non-empty group override replaces
 the built-in preamble body on the next preamble delivery; the fixed CCCC
 identity and protocol frame remains in place.
 
+A managed Claude Code or Codex Actor SHOULD also receive the fixed protocol
+rules as standing instructions when its provider session launches, because the
+provider can compact the first delivery away. This copy is optional and never
+replaces a delivery. It MUST keep instructions the user configured, MUST be
+omitted when those cannot be read, and MUST NOT carry the group preamble, roles
+or other group text, which would otherwise gain authority. A resumed provider
+session may keep an earlier copy; the next preamble delivery has the current text.
+
 Args:
 ```ts
 { group_id: string }

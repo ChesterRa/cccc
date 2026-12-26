@@ -16,6 +16,8 @@ pub const JUDGMENT_GUIDANCE: &str = "Keep testing your picture of the situation,
 pub const DRIVE_GUIDANCE: &str = "Start the most valuable authorized work now, including while you wait. Honor commitments, holds and ownership. If blocked, name the obstacle and who can help. Stop when the goal is met or nothing authorized can advance.";
 pub const BACKLOG_GUIDANCE: &str = "Put an issue or a user's idea that you defer and judge worth keeping in the project's backlog with `cccc_backlog`: reuse a matching entry, say why it waits and when to revisit. Recording it does not start the work. Close the entry when it is settled.";
 
+const STANDING_RULES_LEAD: &str = "These are CCCC's default working rules. Newer ones may arrive with a CCCC message; use those instead. Instructions from the user or the project come first.";
+
 #[must_use]
 pub fn render(group: &GroupDoc, actor: &Actor) -> String {
     let scope = configured_scope(group, Some(actor));
@@ -148,22 +150,8 @@ fn render_with_body(
         lines.push("scopes (* = Group active):".into());
         lines.extend(scope_lines);
     }
-    lines.extend([
-        String::new(),
-        "---".into(),
-        "CCCC Protocol:".into(),
-        format!("- {}", if actor.external_session_id.is_empty() { NEW_MESSAGE_MODE_GUIDANCE } else { NATIVE_MESSAGE_MODE_GUIDANCE }),
-        format!("- {EXISTING_MESSAGE_REPLY_GUIDANCE}"),
-        format!("- {USER_QUESTION_GUIDANCE}"),
-        "- Before replying, verify `event_id`; before any message, verify `to` and make the audience explicit when it differs."
-            .into(),
-        "- Terminal output is not delivered.".into(),
-        format!("- {}", crate::peer_insight::CHAT_STYLE_GUIDANCE),
-        format!("- {TASK_GUIDANCE}"),
-        format!("- {BACKLOG_GUIDANCE}"),
-        format!("- {JUDGMENT_GUIDANCE}"),
-        format!("- {DRIVE_GUIDANCE}"),
-    ]);
+    lines.extend([String::new(), "---".into(), "CCCC Protocol:".into()]);
+    lines.extend(protocol_lines(!actor.external_session_id.is_empty()));
     if !actor.external_session_id.is_empty() {
         lines.push(format!("- Pass group_id=\"{}\" to every Group tool. On cold start or context reset, call cccc_bootstrap({{\"group_id\":\"{}\"}}).", group.group_id, group.group_id));
     }
@@ -187,6 +175,35 @@ fn render_with_body(
     }
 }
 
+/// The rules every member gets, whatever its Group, role or workspace.
+fn protocol_lines(external: bool) -> Vec<String> {
+    vec![
+        format!("- {}", if external { NATIVE_MESSAGE_MODE_GUIDANCE } else { NEW_MESSAGE_MODE_GUIDANCE }),
+        format!("- {EXISTING_MESSAGE_REPLY_GUIDANCE}"),
+        format!("- {USER_QUESTION_GUIDANCE}"),
+        "- Before replying, verify `event_id`; before any message, verify `to` and make the audience explicit when it differs."
+            .into(),
+        "- Terminal output is not delivered.".into(),
+        format!("- {}", crate::peer_insight::CHAT_STYLE_GUIDANCE),
+        format!("- {TASK_GUIDANCE}"),
+        format!("- {BACKLOG_GUIDANCE}"),
+        format!("- {JUDGMENT_GUIDANCE}"),
+        format!("- {DRIVE_GUIDANCE}"),
+    ]
+}
+
+/// A copy of the fixed rules for a managed session's standing instructions.
+/// The first delivery still carries the whole prompt, but a provider can
+/// compact that message away. Group text and roles stay out: they can change,
+/// and Group text must not gain more authority than a message.
+#[must_use]
+pub fn standing_rules() -> String {
+    format!(
+        "{STANDING_RULES_LEAD}\n\n{}",
+        protocol_lines(false).join("\n")
+    )
+}
+
 fn enum_name(value: impl serde::Serialize) -> String {
     serde_json::to_value(value)
         .ok()
@@ -203,6 +220,32 @@ mod tests {
     use crate::GroupStore;
     use crate::home::HomeLayout;
     use cccc_contracts::Actor;
+
+    #[test]
+    fn standing_rules_repeat_the_fixed_rules_and_nothing_from_the_group() {
+        let standing = super::standing_rules();
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home).expect("store");
+        let group = store.create("Private title", "").expect("group");
+        let prompt = render(&group, &Actor::new("peer"));
+        let rules = standing
+            .lines()
+            .filter(|line| line.starts_with("- "))
+            .collect::<Vec<_>>();
+        assert_eq!(rules.len(), 10);
+        for rule in rules {
+            assert_eq!(prompt.matches(rule).count(), 1, "{rule}");
+        }
+        for group_text in [
+            group.group_id.as_str(),
+            "Private title",
+            "peer (",
+            "cccc_bootstrap",
+        ] {
+            assert!(!standing.contains(group_text), "{group_text}");
+        }
+    }
 
     #[test]
     fn renders_identity_and_invariants() {

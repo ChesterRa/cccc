@@ -123,7 +123,12 @@ pub(in crate::ops::codex_voice_analyst) fn prepare_with_host(
             "--append-system-prompt".into(),
             super::super::launch_secretary::INSTRUCTIONS.into(),
         ]),
-        SessionPurpose::Actor => {}
+        // A Windows batch launcher cannot carry line breaks in an argument. The
+        // first delivery still brings the rules there.
+        SessionPurpose::Actor if is_batch_launcher(&filename) => {}
+        SessionPurpose::Actor => {
+            append_system_prompt(&mut arguments, &cccc_core::system_prompt::standing_rules());
+        }
     }
     arguments.push("--dangerously-skip-permissions".into());
 
@@ -135,6 +140,35 @@ pub(in crate::ops::codex_voice_analyst) fn prepare_with_host(
         settings_path,
         private_values,
     })
+}
+
+fn is_batch_launcher(filename: &str) -> bool {
+    filename.ends_with(".cmd") || filename.ends_with(".bat")
+}
+
+/// Adds text to Claude's system prompt after any the user's command already
+/// appends. Claude uses only the last inline value, so a second flag would
+/// drop theirs; it combines the inline and file forms itself.
+fn append_system_prompt(arguments: &mut Vec<String>, text: &str) {
+    const FLAG: &str = "--append-system-prompt";
+    let last = arguments.iter().rposition(|argument| {
+        argument == FLAG
+            || argument
+                .strip_prefix(FLAG)
+                .is_some_and(|rest| rest.starts_with('='))
+    });
+    match last {
+        Some(index) => {
+            let value = if arguments[index] == FLAG {
+                index + 1
+            } else {
+                index
+            };
+            arguments[value].push_str("\n\n");
+            arguments[value].push_str(text);
+        }
+        None => arguments.extend([FLAG.into(), text.into()]),
+    }
 }
 
 fn private_values(settings: &Map<String, Value>) -> Vec<String> {
@@ -952,6 +986,41 @@ mod tests {
         assert!(first.settings_path.is_file());
         remove_settings_owner(&home, "actor:g1:claude-1").expect("remove owner settings");
         assert!(!first.settings_path.exists());
+    }
+
+    #[test]
+    fn only_batch_launchers_go_without_standing_rules() {
+        assert!(is_batch_launcher("claude.cmd") && is_batch_launcher("claude.bat"));
+        assert!(!is_batch_launcher("claude") && !is_batch_launcher("claude.exe"));
+    }
+
+    #[test]
+    fn standing_rules_follow_the_users_own_system_prompt_text() {
+        let args = |values: &[&str]| values.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>();
+        for (given, expected) in [
+            (args(&[]), args(&["--append-system-prompt", "RULES"])),
+            (
+                args(&["--append-system-prompt", "mine", "--verbose"]),
+                args(&["--append-system-prompt", "mine\n\nRULES", "--verbose"]),
+            ),
+            (
+                args(&["--append-system-prompt=mine"]),
+                args(&["--append-system-prompt=mine\n\nRULES"]),
+            ),
+            (
+                args(&["--append-system-prompt-file", "mine.txt"]),
+                args(&[
+                    "--append-system-prompt-file",
+                    "mine.txt",
+                    "--append-system-prompt",
+                    "RULES",
+                ]),
+            ),
+        ] {
+            let mut arguments = given;
+            append_system_prompt(&mut arguments, "RULES");
+            assert_eq!(arguments, expected);
+        }
     }
 
     #[test]

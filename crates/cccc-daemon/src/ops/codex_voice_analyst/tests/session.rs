@@ -20,13 +20,16 @@ async fn actor_resume_rejection_never_starts_a_replacement_codex_thread() {
         let mut socket = tokio_tungstenite::accept_async(stream)
             .await
             .expect("websocket");
-        for method in ["initialize", "thread/resume"] {
+        for method in ["initialize", "config/read", "thread/resume"] {
             let Message::Text(text) = socket.next().await.expect("frame").expect("text") else {
                 panic!("request");
             };
             let request: Value = serde_json::from_str(&text).expect("JSON");
             assert_eq!(request["method"], method);
-            let response = if method == "thread/resume" {
+            let response = if method == "config/read" {
+                json!({"id":request["id"],"error":{"code":-32601,"message":"no config"}})
+            } else if method == "thread/resume" {
+                assert!(request["params"].get("developerInstructions").is_none());
                 assert_eq!(request["params"]["threadId"], "retained-conversation");
                 json!({"id":request["id"],"error":{"code":-32600,"message":"saved thread unavailable"}})
             } else {
@@ -87,14 +90,20 @@ async fn a_resumed_actor_thread_must_report_the_new_model_and_effort() {
             let mut socket = tokio_tungstenite::accept_async(stream)
                 .await
                 .expect("websocket");
-            for method in ["initialize", "thread/resume"] {
+            for method in ["initialize", "config/read", "thread/resume"] {
                 let Message::Text(text) = socket.next().await.expect("frame").expect("text") else {
                     panic!("request");
                 };
                 let request: Value = serde_json::from_str(&text).expect("JSON");
                 assert_eq!(request["method"], method);
-                let response = if method == "thread/resume" {
+                let response = if method == "config/read" {
+                    json!({"id":request["id"],"result":{"config":{"developer_instructions":null}}})
+                } else if method == "thread/resume" {
                     let params = &request["params"];
+                    assert_eq!(
+                        params["developerInstructions"],
+                        cccc_core::system_prompt::standing_rules()
+                    );
                     assert_eq!(params["threadId"], "saved-thread");
                     assert_eq!(params["model"], "gpt-b");
                     assert_eq!(params["config"]["model_reasoning_effort"], "high");
@@ -176,10 +185,14 @@ async fn new_codex_sessions_fail_before_attach_if_durable_history_is_unavailable
                     .expect("websocket");
                 for method in [
                     "initialize",
+                    "config/read",
                     "thread/start",
                     "thread/name/set",
                     "thread/read",
                 ] {
+                    if method == "config/read" && purpose != SessionPurpose::Actor {
+                        continue;
+                    }
                     let Message::Text(text) = socket.next().await.expect("frame").expect("text")
                     else {
                         panic!("expected request");
@@ -190,7 +203,13 @@ async fn new_codex_sessions_fail_before_attach_if_durable_history_is_unavailable
                         json!({"id":request["id"],"error":{"code":-32600,"message":"rollout unavailable"}})
                     } else {
                         let result = match method {
+                            "config/read" => json!({"config":{}}),
                             "thread/start" => {
+                                if purpose == SessionPurpose::Actor {
+                                    assert!(
+                                        request["params"].get("developerInstructions").is_none()
+                                    );
+                                }
                                 json!({"thread":{"id":"empty-thread","path":"planned-only.jsonl"}})
                             }
                             "thread/read" if failure == "mismatched history" => {
@@ -513,12 +532,39 @@ async fn replay_declared_model_capture(listener: tokio::net::TcpListener, kind: 
         &["initialize", "thread/resume"]
     };
     for (index, method) in methods.iter().enumerate() {
+        // This capture predates the optional settings read. Answer it separately
+        // so the captured model selection exchange stays intact.
+        if index == 1 {
+            let Message::Text(text) = socket.next().await.expect("frame").expect("text") else {
+                panic!("expected config/read");
+            };
+            let read: Value = serde_json::from_str(&text).expect("request");
+            assert_eq!(read["method"], "config/read");
+            assert_eq!(
+                read["params"],
+                serde_json::json!({
+                    "includeLayers": false, "cwd": std::env::current_dir().expect("cwd")
+                })
+            );
+            let reply = serde_json::json!({
+                "id":read["id"], "result":{"config":{"developer_instructions":"Project rule."}}
+            });
+            socket
+                .send(Message::Text(reply.to_string().into()))
+                .await
+                .expect("config");
+        }
         let Message::Text(text) = socket.next().await.expect("frame").expect("text") else {
             panic!("expected {method}");
         };
         let request: Value = serde_json::from_str(&text).expect("request");
         assert_eq!(request["method"], *method);
         if index == 1 {
+            let rules = cccc_core::system_prompt::standing_rules();
+            assert_eq!(
+                request["params"]["developerInstructions"],
+                format!("Project rule.\n\n{rules}")
+            );
             let wanted = &request["params"]["model"];
             assert!(wanted.is_null() || *wanted == declared, "model {wanted}");
             let with = if wanted.is_null() { "without" } else { "with" };

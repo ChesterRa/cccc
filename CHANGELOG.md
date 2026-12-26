@@ -16,6 +16,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - The instructions, tool descriptions and help agents receive have been edited so that
   each rule has one main place. Repeated guidance is shorter, and a few unclear points
   are now stated, such as a linked task being created even when its message is not sent.
+- Claude Code and Codex agents that CCCC runs also keep a copy of CCCC's working rules
+  in their standing instructions, so a long conversation is less likely to lose them when
+  it is compacted. Your own instructions stay in place. Conversations that already exist
+  may keep working as before until you start a new one, and so does Claude Code started
+  through a Windows batch file.
+- The summary agents read when they start or resume work now lists all of the Group's
+  constraints if they all fit, instead of at most six.
 
 ## [0.4.90]
 

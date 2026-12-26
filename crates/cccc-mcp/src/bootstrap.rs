@@ -9,7 +9,7 @@ use crate::ToolCallError;
 use crate::router::daemon;
 
 const RECOVERY_TOKEN_BUDGET: usize = 1_100;
-const MAX_RECOVERY_CONSTRAINTS: usize = 6;
+const PRIORITY_CONSTRAINTS: usize = 6;
 const STALE_AFTER_SECONDS: i64 = 20 * 60;
 const MAX_LISTED_SKILLS: usize = 8;
 const MAX_RECOMMENDED_ENTRIES: usize = 24;
@@ -475,8 +475,22 @@ fn build_recovery_pack(context: &Map<String, Value>, actor_id: &str, now: DateTi
 /// Standing rules outrank the rest of the pack, which is trimmed to keep them.
 /// Rules that still do not fit leave whole, behind an explicit omission notice:
 /// never turn a partial constraint into an apparently complete instruction.
-fn fit_constraints(mut pack: Value, constraints: Option<&Value>) -> Value {
-    for count in (1..=MAX_RECOVERY_CONSTRAINTS).rev() {
+fn fit_constraints(pack: Value, constraints: Option<&Value>) -> Value {
+    let packed = fit_priority_constraints(pack, constraints);
+    // Spend only spare room on the rest. Never drop a task or an agent
+    // note just to replace the omission notice.
+    if array_len(constraints) > PRIORITY_CONSTRAINTS {
+        let mut complete = packed.clone();
+        set_constraints(&mut complete, full_constraints(constraints, usize::MAX));
+        if estimate_tokens(&complete) <= RECOVERY_TOKEN_BUDGET {
+            return complete;
+        }
+    }
+    packed
+}
+
+fn fit_priority_constraints(mut pack: Value, constraints: Option<&Value>) -> Value {
+    for count in (1..=PRIORITY_CONSTRAINTS).rev() {
         let mut candidate = pack.clone();
         set_constraints(&mut candidate, full_constraints(constraints, count));
         shrink_recovery_pack(&mut candidate);
@@ -1229,11 +1243,27 @@ mod tests {
             .as_array()
             .expect("constraints array");
         assert_eq!(constraints[0].as_str().expect("first"), "r".repeat(400));
-        assert_eq!(constraints.len(), 7);
+        assert_eq!(constraints.len(), 8);
+        assert_eq!(constraints[7], "f");
+        assert!(estimate_tokens(&pack) <= RECOVERY_TOKEN_BUDGET);
+    }
+
+    #[test]
+    fn extra_rules_must_not_displace_a_task_or_a_note() {
+        let mut pack = json!({"coordination_brief": {}, "tasks":{"attention":[
+            {"id":"T1"}, {"id":"T2","notes":"x".repeat(2_000)}
+        ]}});
+        let rules = json!(["a", "b", "c", "d", "e", "f", "y".repeat(2_500), "h"]);
+        let result = fit_constraints(pack.clone(), Some(&rules));
+        assert_eq!(result["tasks"], pack["tasks"]);
+        let shown = &result["coordination_brief"]["constraints"];
         assert_eq!(
-            constraints[6].as_str().expect("overflow marker"),
+            shown[6],
             "(2 constraints omitted; read the full list via cccc_context_get before acting)"
         );
+        assert!(estimate_tokens(&result) <= RECOVERY_TOKEN_BUDGET);
+        set_constraints(&mut pack, full_constraints(Some(&rules), usize::MAX));
+        assert!(estimate_tokens(&pack) > RECOVERY_TOKEN_BUDGET);
     }
 
     #[test]
@@ -1688,7 +1718,7 @@ mod tests {
         context["coordination"]["brief"]["constraints"] = json!(vec![
             "保留接手人的原始说明。"
                 .repeat(14);
-            MAX_RECOVERY_CONSTRAINTS
+            PRIORITY_CONSTRAINTS
         ]);
         for task in context["coordination"]["tasks"]
             .as_array_mut()
