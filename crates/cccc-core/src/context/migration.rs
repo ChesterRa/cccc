@@ -13,8 +13,22 @@ pub(super) fn migrate_legacy_json(paths: &ContextPaths) -> io::Result<()> {
     }
     let legacy = match read_json::<ContextDoc>(&paths.legacy_file) {
         Ok(document) => document,
-        Err(_) => return Ok(()),
+        Err(_) => {
+            if let Ok(Value::Object(map)) = read_json::<Value>(&paths.legacy_file) {
+                crate::state_version::check_optional_map_version(
+                    &paths.legacy_file,
+                    &map,
+                    crate::state_version::MAX_CONTEXT_VERSION,
+                )?;
+            }
+            return Ok(());
+        }
     };
+    crate::state_version::check_max_version(
+        &paths.legacy_file,
+        u64::from(legacy.v),
+        crate::state_version::MAX_CONTEXT_VERSION,
+    )?;
     let before = yaml_storage::load(paths)?;
     let (mut merged, mappings) = merge(before.clone(), legacy)?;
     super::task_revision::advance(&before.tasks, &mut merged.tasks)?;
