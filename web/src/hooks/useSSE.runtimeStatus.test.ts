@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Actor } from "../types";
+import type { ActorActivityUpdate } from "./sse/runtimeStatus";
 import {
   computeGroupRuntimeFromActorActivityUpdates,
   getRuntimeStatusFallbackForGroup,
@@ -92,6 +93,43 @@ describe("SSE actor activity runtime projection", () => {
     expect(runtime.lifecycle_state).toBe("active");
     expect(runtime.runtime_running).toBe(true);
     expect(runtime.running_actor_count).toBe(1);
+  });
+
+  it("counts members whose own session or terminal program reports an error", () => {
+    const member = { running: true, effective_working_state: "error" };
+    const count = (actors: Partial<Actor>[], updates: ActorActivityUpdate[] = []) =>
+      computeGroupRuntimeFromActorActivityUpdates(actors as Actor[], updates).error_actor_count;
+
+    expect(count([{ id: "claude-1", ...member }])).toBe(1);
+    expect(
+      count([
+        {
+          id: "pi-1",
+          running: true,
+          effective_working_state: "waiting",
+          effective_working_reason: "pty_running_state_unknown",
+          terminal_program_status: {
+            session_started_at: "t",
+            revision: 1,
+            state: "error",
+            waiting_for: null,
+          },
+        },
+      ]),
+    ).toBe(1);
+    // CCCC does not host these, or nothing runs.
+    expect(count([{ id: "native", ...member, external_session_id: "s1" }])).toBe(0);
+    expect(count([{ id: "web", ...member, runtime: "web_model" }])).toBe(0);
+    expect(count([{ id: "claude-1", ...member, running: false }])).toBe(0);
+    // Disabled, its process still stopping.
+    expect(count([{ id: "claude-1", ...member, enabled: false }])).toBe(0);
+    // Its next turn clears it.
+    expect(
+      count(
+        [{ id: "claude-1", ...member }],
+        [{ id: "claude-1", running: true, effective_working_state: "working" }],
+      ),
+    ).toBe(0);
   });
 
   it("keeps a recorded idle lifecycle while an actor works", () => {

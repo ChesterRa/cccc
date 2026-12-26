@@ -148,6 +148,7 @@
   "statusUnknown": "Unknown",
   "sidebarStatusRunning": "{{count}} running",
   "sidebarStatusIdle": "Idle · {{count}} online",
+  "sidebarStatusErrors": "{{count}} with an error",
   "switchToTheme": "Switch to {{theme}} theme",
   "switchToLanguage": "Switch to {{language}}",
   "currentLanguage": "Current language: {{language}}",

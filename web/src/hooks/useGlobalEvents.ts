@@ -23,6 +23,7 @@ import {
   shouldRefreshCapabilitiesAfterGlobalEventsOpen,
   shouldRefreshGroupsAfterGlobalEvent,
   shouldRefreshGroupsAfterGlobalEventsOpen,
+  activityErrorCount,
   shouldRefreshGroupsAfterPossibleResume,
 } from "./globalEventRefreshPolicy";
 
@@ -162,7 +163,10 @@ export function useGlobalEvents({
             invalidateAndRefreshGroups();
           } else {
             // Read the Group as cached now, not as this subscription captured it.
-            const { groups, groupDoc } = useGroupStore.getState();
+            const { groups, groupDoc, applyGroupErrorCount } = useGroupStore.getState();
+            // Followed here, so the row of a Group that is not open changes without a read.
+            const errors = activityErrorCount(ev);
+            if (errors) applyGroupErrorCount(errors.groupId, errors.count);
             if (shouldRefreshGroupsAfterPossibleResume(ev, groups, groupDoc)) {
               invalidateAndRefreshGroups();
               // A resume also enables its recipients, without an actor event.

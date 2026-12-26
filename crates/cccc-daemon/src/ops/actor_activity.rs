@@ -43,8 +43,14 @@ impl Publisher {
     fn publish_group_snapshot(&mut self, store: &GroupStore, group: &GroupDoc) {
         let mut payloads = Vec::new();
         let mut snapshot = BTreeMap::new();
+        let mut errors = 0_usize;
         for actor in &group.actors {
             if let Some(payload) = activity_payload(store.home(), group, actor) {
+                if payload.get("running").and_then(Value::as_bool) == Some(true)
+                    && super::working_state::reports_error(&group.group_id, actor, &payload)
+                {
+                    errors += 1;
+                }
                 let runner = text(&payload, "runner_effective", "pty");
                 let state = text(&payload, "effective_working_state", "waiting");
                 let terminal_report = payload.get("terminal_program_status").and_then(|status| {
@@ -103,7 +109,7 @@ impl Publisher {
         }
         let mut event = Event::new("actor.activity", &group.group_id);
         event.by = "system".into();
-        event.data = json!({"actors":payloads})
+        event.data = json!({"actors":payloads,"error_actor_count":errors})
             .as_object()
             .cloned()
             .unwrap_or_default();

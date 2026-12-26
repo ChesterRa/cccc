@@ -49,6 +49,7 @@ export function getGroupRuntimeStatus(source?: GroupStatusSource | null): GroupR
     running_actor_count: Number.isFinite(Number(runtime?.running_actor_count))
       ? Number(runtime?.running_actor_count)
       : 0,
+    error_actor_count: Number(runtime?.error_actor_count) || 0,
     has_running_foreman: Boolean(runtime?.has_running_foreman ?? false),
   };
 }

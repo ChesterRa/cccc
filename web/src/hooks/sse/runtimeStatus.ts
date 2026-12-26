@@ -1,4 +1,5 @@
 import type { Actor, GroupRuntimeStatus } from "../../types";
+import { countReportedErrors } from "../../utils/memberError";
 import { isRuntimeUnobservable } from "../../utils/terminalWorkingState";
 import { unobservableGroupRuntime } from "../../utils/groupStatus";
 import type { useGroupStore } from "../../stores";
@@ -82,6 +83,7 @@ export function computeGroupRuntimeFromActorActivityUpdates(
     lifecycle_state: String(fallback?.lifecycle_state || "active"),
     runtime_running: runningActors.length > 0,
     running_actor_count: runningActors.length,
+    error_actor_count: countReportedErrors(runningActors),
     has_running_foreman: runningActors.some(
       (actor) =>
         String(actor.role || "")

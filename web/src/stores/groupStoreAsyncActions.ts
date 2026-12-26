@@ -32,7 +32,9 @@ import {
   presentationRequestEpochByGroup,
   refreshActorsInFlight,
   refreshActorsQueued,
+  errorCountsDuringRead,
   refreshGroupsInFlight,
+  withErrorCount,
   refreshGroupsQueued,
   saveGroupView,
   saveSelectedGroupId,
@@ -189,10 +191,13 @@ export function createGroupStoreAsyncActions(
       const selectedAtRequestStart = String(get().selectedGroupId || "").trim();
       try {
         const request = api.fetchGroups();
+        errorCountsDuringRead.clear();
         setRefreshGroupsInFlight(request);
         const resp = await request;
         if (resp.ok) {
-          const next = resp.result.groups || [];
+          const next = (resp.result.groups || []).map((group) =>
+            withErrorCount(group, errorCountsDuringRead.get(group.group_id)),
+          );
           const selectedBeforeApply = String(get().selectedGroupId || "").trim();
           const selectedChangedDuringRequest = selectedBeforeApply !== selectedAtRequestStart;
           const selectedExistsInNext =
@@ -254,7 +259,8 @@ export function createGroupStoreAsyncActions(
                   curRT.available !== meta.runtime_status.available ||
                   curRT.lifecycle_state !== meta.runtime_status.lifecycle_state ||
                   curRT.runtime_running !== meta.runtime_status.runtime_running ||
-                  curRT.running_actor_count !== meta.runtime_status.running_actor_count
+                  curRT.running_actor_count !== meta.runtime_status.running_actor_count ||
+                  curRT.error_actor_count !== meta.runtime_status.error_actor_count
                 ) {
                   patch.runtime_status = meta.runtime_status;
                 }

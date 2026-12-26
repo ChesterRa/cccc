@@ -47,6 +47,9 @@ struct GlobalEvent<'a> {
     group_id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     user: Option<&'static str>,
+    /// Only on `actor.activity`, so an unopened Group's row can follow it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_actor_count: Option<u64>,
 }
 
 fn global_sse_event(event: &cccc_contracts::Event) -> StreamEvent {
@@ -66,6 +69,9 @@ fn global_sse_event(event: &cccc_contracts::Event) -> StreamEvent {
             kind: &event.kind,
             group_id: &event.group_id,
             user,
+            error_actor_count: (event.kind == ACTOR_ACTIVITY_EVENT_KIND)
+                .then(|| event.data.get("error_actor_count")?.as_u64())
+                .flatten(),
         },
     )
     .with_id(event.id.clone())

@@ -110,7 +110,40 @@ pub fn runtime_actor_fields(
     group: &GroupDoc,
     running: bool,
 ) -> Map<String, Value> {
-    crate::session_owner::read_scope(|| runtime_actor_snapshot(home, actor, group, running))
+    crate::session_owner::read_scope(|| runtime_actor_snapshot(home, actor, group, running, true))
+}
+
+/// Whether a running member currently reports a failed turn or program. Group
+/// lists ask this of every running member, so it reads the state alone and never
+/// the terminal's last output, which is a separate request to its owner.
+pub(super) fn member_reports_error(home: &HomeLayout, group: &GroupDoc, actor: &Actor) -> bool {
+    can_report_error(actor)
+        && crate::session_owner::read_scope(|| {
+            let fields = runtime_actor_snapshot(home, actor, group, true, false);
+            reports_error(&group.group_id, actor, &fields)
+        })
+}
+
+/// Sessions CCCC does not host, and Web Models, report no such state. A disabled
+/// member may still be stopping; Groups no longer count it as running.
+fn can_report_error(actor: &Actor) -> bool {
+    actor.enabled
+        && actor.external_session_id.is_empty()
+        && actor.internal_kind.is_none()
+        && !actor.runtime.is_web_model()
+}
+
+/// The same answer from fields already read, as the Web marks it on a message.
+pub(super) fn reports_error(group_id: &str, actor: &Actor, fields: &Map<String, Value>) -> bool {
+    let error = |value: Option<&Value>| value.and_then(Value::as_str) == Some("error");
+    can_report_error(actor)
+        && (error(fields.get("effective_working_state"))
+            || error(
+                fields
+                    .get("terminal_program_status")
+                    .and_then(|report| report.get("state")),
+            ))
+        && !super::actor_runtime::confirmation_required(group_id, &actor.id)
 }
 
 /// What an Actor reports while its session owner cannot be read.
@@ -166,6 +199,7 @@ fn runtime_actor_snapshot(
     actor: &Actor,
     group: &GroupDoc,
     running: bool,
+    last_output: bool,
 ) -> Map<String, Value> {
     let group_id = group.group_id.as_str();
     if actor.external_session_id.is_empty()
@@ -190,7 +224,11 @@ fn runtime_actor_snapshot(
             RunnerKind::Pty => "pty",
         }
     };
-    let mut result = fields(home, actor, group, running, runner_effective);
+    let mut result = if last_output {
+        fields(home, actor, group, running, runner_effective)
+    } else {
+        state_fields(home, actor, group, running, runner_effective)
+    };
     // This is the member's displayed readiness, not a turn or an admission signal.
     if result["effective_working_state"] == "idle"
         && actual
@@ -322,6 +360,24 @@ pub(super) fn fields(
     running: bool,
     runner_effective: &str,
 ) -> Map<String, Value> {
+    let mut fields = state_fields(home, actor, group, running, runner_effective);
+    let (last_output_at, quiet_seconds) = if running && fields["runner_effective"] == "pty" {
+        pty_output_observation(&group.group_id, &actor.id)
+    } else {
+        (Value::Null, Value::Null)
+    };
+    fields.insert("pty_last_output_at".into(), last_output_at);
+    fields.insert("pty_quiet_seconds".into(), quiet_seconds);
+    fields
+}
+
+fn state_fields(
+    home: &HomeLayout,
+    actor: &Actor,
+    group: &GroupDoc,
+    running: bool,
+    runner_effective: &str,
+) -> Map<String, Value> {
     let group_id = group.group_id.as_str();
     let deepseek = running
         .then(|| retained_deepseek_turn(group_id, actor))
@@ -413,11 +469,6 @@ pub(super) fn fields(
             None,
         )
     };
-    let (pty_last_output_at, pty_quiet_seconds) = if running && runner_effective == "pty" {
-        pty_output_observation(group_id, &actor.id)
-    } else {
-        (Value::Null, Value::Null)
-    };
     let terminal_program_status = if reason == "pty_running_state_unknown" {
         terminal_program_observation(group_id, actor)
     } else {
@@ -430,11 +481,49 @@ pub(super) fn fields(
         ("effective_working_reason".into(), json!(reason)),
         ("effective_working_updated_at".into(), json!(updated_at)),
         ("effective_active_task_id".into(), json!(active_task_id)),
-        ("pty_last_output_at".into(), pty_last_output_at),
-        ("pty_quiet_seconds".into(), pty_quiet_seconds),
     ]);
     if let Some(observation) = terminal_program_status {
         fields.insert("terminal_program_status".into(), observation);
     }
     fields
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_member_reports_an_error_from_its_own_session_or_terminal_program_only() {
+        let fields = |state: &str, report: Value| {
+            Map::from_iter([
+                ("effective_working_state".into(), json!(state)),
+                ("terminal_program_status".into(), report),
+            ])
+        };
+        let failed = fields("error", Value::Null);
+        let mut actor = Actor::new("peer");
+        assert!(reports_error("g_none", &actor, &failed));
+        assert!(reports_error(
+            "g_none",
+            &actor,
+            &fields("waiting", json!({"state":"error"}))
+        ));
+        for quiet in [
+            fields("working", Value::Null),
+            fields("idle", Value::Null),
+            fields("unknown", Value::Null),
+            fields("waiting", json!({"state":null})),
+            fields("waiting", json!({"state":"blocked"})),
+        ] {
+            assert!(!reports_error("g_none", &actor, &quiet), "{quiet:?}");
+        }
+        actor.enabled = false;
+        assert!(!reports_error("g_none", &actor, &failed));
+        actor.enabled = true;
+        actor.external_session_id = "native".into();
+        assert!(!reports_error("g_none", &actor, &failed));
+        actor.external_session_id.clear();
+        actor.runtime = cccc_contracts::ActorRuntime::WebModel;
+        assert!(!reports_error("g_none", &actor, &failed));
+    }
 }

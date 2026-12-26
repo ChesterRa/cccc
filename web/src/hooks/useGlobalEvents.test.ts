@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  activityErrorCount,
   shouldRefreshActorsAfterGlobalEvent,
   shouldRefreshGroupsAfterGlobalEvent,
   shouldRefreshGroupsAfterPossibleResume,
 } from "./globalEventRefreshPolicy";
+
+describe("useGlobalEvents error count", () => {
+  it("reads the count from member activity only", () => {
+    const activity = { kind: "actor.activity", group_id: "g1", error_actor_count: 1 };
+    expect(activityErrorCount(activity)).toEqual({ groupId: "g1", count: 1 });
+    expect(activityErrorCount({ ...activity, error_actor_count: 0 })?.count).toBe(0);
+    // An earlier version, another event, or no Group.
+    expect(activityErrorCount({ kind: "actor.activity", group_id: "g1" })).toBeNull();
+    expect(activityErrorCount({ ...activity, kind: "chat.message" })).toBeNull();
+    expect(activityErrorCount({ ...activity, group_id: "" })).toBeNull();
+  });
+});
 
 describe("useGlobalEvents possible resume refresh", () => {
   const message = { kind: "chat.message", group_id: "g1" };

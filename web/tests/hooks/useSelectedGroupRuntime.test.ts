@@ -39,6 +39,7 @@ describe("useSelectedGroupRuntime", () => {
       lifecycle_state: "active",
       runtime_running: true,
       running_actor_count: 0,
+      error_actor_count: 0,
       has_running_foreman: false,
     });
   });
@@ -109,6 +110,7 @@ describe("useSelectedGroupRuntime", () => {
         lifecycle_state: "paused",
         runtime_running: true,
         running_actor_count: 1,
+        error_actor_count: 0,
         has_running_foreman: true,
       },
     });
@@ -136,6 +138,7 @@ describe("useSelectedGroupRuntime", () => {
         lifecycle_state: "active",
         runtime_running: true,
         running_actor_count: 0,
+        error_actor_count: 0,
         has_running_foreman: false,
       },
     });
@@ -165,8 +168,26 @@ describe("useSelectedGroupRuntime", () => {
         lifecycle_state: "idle",
         runtime_running: false,
         running_actor_count: 0,
+        error_actor_count: 0,
         has_running_foreman: false,
       },
     });
+  });
+
+  it("clears an error the open Group no longer has, whatever the list still holds", () => {
+    const runtime = { lifecycle_state: "active", runtime_running: true, running_actor_count: 1 };
+    const patch = computeGroupRuntimePatch({
+      group: {
+        running: true,
+        state: "active",
+        runtime_status: { ...runtime, error_actor_count: 1 },
+      },
+      groupDoc: {
+        running: true,
+        state: "active",
+        runtime_status: { ...runtime, error_actor_count: 0 },
+      },
+    });
+    expect(patch.runtime_status?.error_actor_count).toBe(0);
   });
 });

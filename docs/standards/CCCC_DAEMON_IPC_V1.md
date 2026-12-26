@@ -2814,6 +2814,13 @@ and actual runtime observations, and include
 members remain independently observable. `actor.activity` uses the same signal;
 consumers MUST discard old runtime observations for that member. This reason
 is distinct from ordinary headless working-state uncertainty.
+
+`runtime_status.error_actor_count` counts the running members whose managed
+session or terminal program currently reports an error. Members of a native
+session and Web Model members are not counted. `actor.activity.data` carries
+the same count for its Group. A member's next turn removes it from the count.
+Reading the count MUST NOT start runtime work.
+
 `groups` and `group_show` include `runtime_status.available: false` when Group
 liveness cannot be fully observed, omitting unverified runtime counts/flags.
 Configuration-write responses use the same unknown projection. Missing

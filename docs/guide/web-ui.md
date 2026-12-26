@@ -225,7 +225,8 @@ editor; **Discard changes** remains explicit.
 
 The **Group status button** combines the status dot with run controls, without a dropdown arrow.
 When space allows, the header also shows the state text; narrow headers keep a compact button.
-The sidebar shows Group status below the name where applicable and places run actions in each Group’s **⋮** menu
+The sidebar shows Group status below the name where applicable, including how many running Agents
+report an error, and places run actions in each Group’s **⋮** menu
 and context menu. These actions target that exact Group without switching views. **Start Group** starts enabled
 Agents. An Agent whose command is missing or cannot be launched is left out and named with the reason;
 the others start. **Pause message delivery** pauses CCCC delivery; work already in progress may continue.

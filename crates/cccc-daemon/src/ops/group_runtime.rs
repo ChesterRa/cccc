@@ -3,7 +3,7 @@ use cccc_core::actors;
 use cccc_core::{GroupDoc, registry::GroupMeta};
 use serde_json::{Value, json};
 
-use crate::ops::actor_runtime_status;
+use crate::ops::{actor_runtime_status, working_state};
 
 pub fn status(home: &cccc_core::HomeLayout, group: &GroupDoc) -> Value {
     crate::session_owner::read_scope(|| status_snapshot(home, group))
@@ -28,6 +28,10 @@ fn status_snapshot(home: &cccc_core::HomeLayout, group: &GroupDoc) -> Value {
         "available": true,
         "runtime_running": !running.is_empty(),
         "running_actor_count": running.len(),
+        "error_actor_count": running
+            .iter()
+            .filter(|actor| working_state::member_reports_error(home, group, actor))
+            .count(),
         "has_running_foreman": running.iter().any(|actor| {
             actors::effective_role(group, &actor.id) == Some(cccc_contracts::ActorRole::Foreman)
         }),

@@ -1,31 +1,10 @@
-import { isWebModelRuntime, type Actor, type ChatMessageData, type LedgerEvent } from "../types";
+import type { Actor, ChatMessageData, LedgerEvent } from "../types";
 import { shouldShowInConversation } from "../hooks/chat/chatTabBasics";
 import { startupInputGeneration } from "../hooks/useStartupInputWaiting";
 import { isConnectMessage, isCrossInstanceInboundMessage } from "./crossInstanceMessages";
 import { isFormalChatMessageEvent } from "./chatSend";
 import { hasRenderableChatMessageContent } from "./ledgerEventHandlers";
-import { getTerminalProgramReport } from "./terminalProgramStatus";
-
-function localRuntime(actor: Actor): boolean {
-  return (
-    actor.running === true &&
-    !actor.internal_kind &&
-    !actor.external_session_id &&
-    !actor.external_session_kind &&
-    actor.runtime_state_source !== "external_session" &&
-    !isWebModelRuntime(actor.runtime) &&
-    !isWebModelRuntime(actor.effective_runtime)
-  );
-}
-
-function reportsError(actor: Actor): boolean {
-  return (
-    localRuntime(actor) &&
-    !actor.runtime_confirmation_required &&
-    (actor.effective_working_state === "error" ||
-      getTerminalProgramReport(actor)?.state === "error")
-  );
-}
+import { localRuntime, reportsError } from "./memberError";
 
 function localMessage(groupId: string, ev: LedgerEvent): boolean {
   const data = ev.data as ChatMessageData | undefined;

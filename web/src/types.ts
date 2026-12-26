@@ -11,6 +11,8 @@ export type GroupRuntimeStatus = {
   available?: boolean;
   runtime_running?: boolean;
   running_actor_count?: number;
+  /** Running members that report an error, counted as in `countReportedErrors`. */
+  error_actor_count?: number;
   has_running_foreman?: boolean;
 };
 

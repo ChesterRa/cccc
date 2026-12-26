@@ -14,6 +14,7 @@ import {
 import { replyObligationActor } from "../utils/crossInstanceMessages";
 import { CHET_PRINCIPAL, isChetAnswer } from "../utils/chetIdentity";
 import { unobservableGroupRuntime } from "../utils/groupStatus";
+import { countReportedErrors } from "../utils/memberError";
 import { isRuntimeUnobservable } from "../utils/terminalWorkingState";
 import { preferLaterTerminalReport } from "../utils/terminalProgramStatus";
 import { newerWebModelDeliveryStatus } from "../utils/webModelDeliveryStatus";
@@ -133,6 +134,9 @@ export const HEADLESS_RAW_EVENT_LIMIT = 400;
 // A notification lookup can wait for the page's existing read on a transient
 // error. Only refreshGroups may apply that read to the visible Group list.
 export let refreshGroupsInFlight: Promise<unknown> | null = null;
+/** Error counts the live stream reported while a Group list was being read. The answer may
+ * predate them, so they win over it. */
+export const errorCountsDuringRead = new Map<string, number>();
 export let refreshGroupsQueued = false;
 export const refreshActorsInFlight = new Set<string>();
 export const refreshActorsQueued = new Map<string, boolean>();
@@ -1273,6 +1277,7 @@ export function deriveRuntimeStatusFromActors(
     lifecycle_state: String(fallback?.lifecycle_state || "active"),
     runtime_running: runningActors.length > 0,
     running_actor_count: runningActors.length,
+    error_actor_count: countReportedErrors(runningActors),
     has_running_foreman: runningActors.some(
       (actor) =>
         String(actor.role || "")
@@ -1280,6 +1285,17 @@ export function deriveRuntimeStatusFromActors(
           .toLowerCase() === "foreman",
     ),
   };
+}
+
+export function withErrorCount<T extends Pick<GroupMeta, "runtime_status">>(
+  group: T,
+  count: number | undefined,
+): T {
+  const runtime = group.runtime_status;
+  // When its members cannot be observed, a count must not appear beside that.
+  if (!runtime || runtime.available === false || count === undefined) return group;
+  if ((runtime.error_actor_count ?? 0) === count) return group;
+  return { ...group, runtime_status: { ...runtime, error_actor_count: count } };
 }
 
 export function patchGroupRuntimeStatus(

@@ -64,6 +64,14 @@ export function shouldRefreshGroupsAfterPossibleResume(
   return resumable(groupDoc) || groups.some(resumable);
 }
 
+/** The error count an `actor.activity` frame reports; earlier versions send none. */
+export function activityErrorCount(ev: unknown): { groupId: string; count: number } | null {
+  const count = (ev as { error_actor_count?: unknown } | null)?.error_actor_count;
+  if (eventKind(ev) !== "actor.activity" || typeof count !== "number") return null;
+  const groupId = getGlobalEventGroupId(ev);
+  return groupId ? { groupId, count } : null;
+}
+
 export function shouldRefreshGroupsAfterGlobalEventsOpen(_hasConnectedOnce: boolean): boolean {
   return true;
 }

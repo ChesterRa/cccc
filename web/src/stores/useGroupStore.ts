@@ -24,7 +24,10 @@ import {
   mergeGroupOrder,
   mergeLedgerEventStatuses,
   normalizeGroupIdList,
+  errorCountsDuringRead,
   patchGroupRuntimeStatus,
+  refreshGroupsInFlight,
+  withErrorCount,
   presentationRequestEpochByGroup,
   reorderGroupSubset,
   resolveChatGroupId,
@@ -307,6 +310,20 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     });
   },
   setGroupDoc: (doc) => set({ groupDoc: doc }),
+  applyGroupErrorCount: (groupId, count) => {
+    if (refreshGroupsInFlight) errorCountsDuringRead.set(groupId, count);
+    set((state) => {
+      const groups = state.groups.map((group) =>
+        group.group_id === groupId ? withErrorCount(group, count) : group,
+      );
+      const groupDoc =
+        state.groupDoc?.group_id === groupId
+          ? withErrorCount(state.groupDoc, count)
+          : state.groupDoc;
+      const same = groups.every((group, index) => group === state.groups[index]);
+      return same && groupDoc === state.groupDoc ? state : { groups, groupDoc };
+    });
+  },
   updateGroupRuntimeState: (groupId, patch) =>
     set((state) => {
       const gid = String(groupId || "").trim();
@@ -334,6 +351,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
               running_actor_count: Number.isFinite(Number(patch.running_actor_count))
                 ? Number(patch.running_actor_count)
                 : Number(currentRuntime?.running_actor_count || 0),
+              error_actor_count: patch.error_actor_count ?? currentRuntime?.error_actor_count ?? 0,
               has_running_foreman:
                 patch.has_running_foreman ?? currentRuntime?.has_running_foreman ?? false,
             };
@@ -347,7 +365,8 @@ export const useGroupStore = create<GroupState>((set, get) => ({
               runtime_status: nextRuntime,
             }
           : state.groupDoc;
-      saveGroupView(gid, { groupDoc: nextGroupDoc });
+      // The open document belongs to one Group only; never save it under another.
+      if (nextGroupDoc !== state.groupDoc) saveGroupView(gid, { groupDoc: nextGroupDoc });
       if (nextGroups === state.groups && nextGroupDoc === state.groupDoc) {
         return state;
       }

@@ -72,17 +72,20 @@ export function sidebarGroupSubline(group: GroupMeta, t: TFunction<"layout">): s
     runtime.available === false
       ? 0
       : Math.max(0, Math.floor(Number(runtime.running_actor_count) || 0));
+  const errorCount = runningCount > 0 ? Math.floor(Number(runtime.error_actor_count) || 0) : 0;
+  const withErrors = (label: string) =>
+    errorCount > 0 ? `${label} · ${t("sidebarStatusErrors", { count: errorCount })}` : label;
   switch (status.key) {
     case "run":
       return runningCount > 0
-        ? t("sidebarStatusRunning", { count: runningCount })
+        ? withErrors(t("sidebarStatusRunning", { count: runningCount }))
         : t(GROUP_STATUS_LABEL_KEYS.run);
     case "idle":
       return runningCount > 0
-        ? t("sidebarStatusIdle", { count: runningCount })
+        ? withErrors(t("sidebarStatusIdle", { count: runningCount }))
         : t(GROUP_STATUS_LABEL_KEYS.idle);
     case "paused":
-      return t(GROUP_STATUS_LABEL_KEYS.paused);
+      return withErrors(t(GROUP_STATUS_LABEL_KEYS.paused));
     case "unknown":
       return t(GROUP_STATUS_LABEL_KEYS.unknown);
     case "stop":

@@ -111,6 +111,8 @@ export interface GroupState {
   setChatWindow: (w: ChatWindowState | null, groupId?: string) => void;
   setActors: (actors: Actor[]) => void;
   updateGroupRuntimeState: (groupId: string, patch: Partial<GroupRuntimeStatus>) => void;
+  /** From the live stream: newer than any Group list still being read. */
+  applyGroupErrorCount: (groupId: string, count: number) => void;
   incrementActorUnread: (actorIds: string[]) => void;
   incrementWebModelQueued: (actorIds: string[]) => void;
   updateActorActivity: (

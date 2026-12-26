@@ -85,6 +85,26 @@ fn global_event_projects_user_message_and_request_metadata() {
     }
 }
 
+#[test]
+fn the_global_stream_reports_the_error_count_of_member_activity_only() {
+    use serde_json::json;
+
+    let frame = |kind: &str, data: serde_json::Value| {
+        let mut event = cccc_contracts::Event::new(kind, "g_test");
+        event.data = data.as_object().cloned().expect("event data");
+        global_sse_event(&event).data["error_actor_count"].clone()
+    };
+    let activity = json!({"actors":[{"id":"peer"}],"error_actor_count":1});
+    assert_eq!(frame("actor.activity", activity.clone()), 1);
+    assert_eq!(
+        frame("actor.activity", json!({"actors":[],"error_actor_count":0})),
+        0
+    );
+    // Written by an earlier version, or by another kind of event.
+    assert!(frame("actor.activity", json!({"actors":[]})).is_null());
+    assert!(frame("chat.message", activity).is_null());
+}
+
 #[tokio::test]
 async fn an_already_open_group_stream_stops_after_its_token_is_removed() {
     let temp = tempfile::tempdir().expect("tempdir");

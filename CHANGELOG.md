@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- The Group list now also shows how many running agents report an error, for example at a
+  usage limit, including in Groups you do not have open and on a phone. The note goes away
+  when the agent starts working again.
+
 ## [0.4.91]
 
 ### Added

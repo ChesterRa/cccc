@@ -92,6 +92,24 @@ describe("GroupSidebarItem mobile actions", () => {
       },
       {
         group: {
+          group_id: "g_run_error",
+          title: "ErrorGroup",
+          running: true,
+          state: "active",
+          runtime_status: {
+            lifecycle_state: "active",
+            runtime_running: true,
+            running_actor_count: 2,
+            error_actor_count: 1,
+          },
+        } as GroupMeta,
+        expectedStatus: "run",
+        expectedTitle: "ErrorGroup · statusRunning",
+        expectedSubline: "sidebarStatusRunning · sidebarStatusErrors",
+        isActive: false,
+      },
+      {
+        group: {
           group_id: "g_run_nocount",
           title: "RunNoCount",
           running: true,
