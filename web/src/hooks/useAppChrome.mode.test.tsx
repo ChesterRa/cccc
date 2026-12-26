@@ -81,13 +81,19 @@ it("tracks the authenticated administrator separately from bootstrap settings ac
     expect(mocks.setIdentity).toHaveBeenLastCalledWith("token:0123456789abcdef");
     const successfulProbes = mocks.setAdmin.mock.calls.length;
     const identityWrites = mocks.setIdentity.mock.calls.length;
-    mocks.session.mockRejectedValue(new Error("offline"));
+    const accessWrites = mocks.setAccess.mock.calls.length;
+    mocks.session.mockRejectedValueOnce(new Error("offline"));
     await act(async () => window.dispatchEvent(new Event("focus")));
+    mocks.session.mockResolvedValue({ ok: false, error: { code: "NETWORK_ERROR" } });
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    // Coming back before the network does must not hide what this person may use.
+    expect(mocks.setAccess).toHaveBeenCalledTimes(accessWrites);
     expect(mocks.setAdmin).toHaveBeenCalledTimes(successfulProbes);
     // A failed probe keeps the confirmed credential instead of pausing or clearing drafts.
     expect(mocks.setIdentity).toHaveBeenCalledTimes(identityWrites);
     mocks.session.mockResolvedValue({ ok: false, error: { code: "unauthorized" } });
     await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(mocks.setAccess).toHaveBeenLastCalledWith(false);
     expect(mocks.setAdmin).toHaveBeenLastCalledWith(false);
     expect(mocks.setIdentity).toHaveBeenLastCalledWith(null);
   } finally {

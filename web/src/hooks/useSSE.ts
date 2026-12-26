@@ -250,10 +250,27 @@ export function useSSE({ activeTabRef, chatAtBottomRef, actorsRef }: UseSSEOptio
     }
   }
 
+  // What was published or cleared while the stream was down left no event here.
+  async function catchUpPresentation(groupId: string) {
+    const slots = () => {
+      const { selectedGroupId, groupPresentation } = useGroupStore.getState();
+      return selectedGroupId === groupId ? groupPresentation?.slots : undefined;
+    };
+    const before = slots();
+    if (!(await refreshPresentation(groupId)) || !before) return;
+    for (const { slot_id, card } of slots() || []) {
+      const known = before.find((slot) => slot.slot_id === slot_id)?.card;
+      if (card?.published_at === known?.published_at) continue;
+      if (card) markPresentationSlotAttention(groupId, slot_id);
+      else clearPresentationSlotAttention(groupId, slot_id);
+    }
+  }
+
   async function resyncAfterReconnect(groupId: string) {
     const visit = groupVisitRef.current;
     // A backlog change made while the stream was down left no event here.
     signalBacklogChanged(groupId);
+    void catchUpPresentation(groupId);
     await runReconnectCatchup(groupId, {
       invalidateContextRead: api.invalidateContextRead,
       reconcileLedgerTail: reconcileGroupLedger,

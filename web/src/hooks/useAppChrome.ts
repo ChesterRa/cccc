@@ -86,7 +86,6 @@ export function useAppChrome({
         !resp.ok &&
         !["unauthorized", "auth_required", "permission_denied"].includes(resp.error.code)
       ) {
-        if (latest) setCanAccessGlobalSettings(null);
         // A temporary probe failure is not an authorization change. Keep the
         // last confirmed display state; each operation is checked by Web.
         return null;
@@ -96,16 +95,16 @@ export function useAppChrome({
         const allowed =
           Boolean(session) &&
           Boolean(session?.can_access_global_settings ?? !(session?.login_active ?? false));
-        setCanAccessGlobalSettings(allowed);
-        setIsWebAdmin(session ? Boolean(session.is_admin) : false);
+        // Whose page this is comes first: a new credential forgets what the last one could do.
         const credential = webIdentityKey(session);
         adoptPageCredential(credential);
         setWebIdentityKey(credential);
+        setCanAccessGlobalSettings(allowed);
+        setIsWebAdmin(session ? Boolean(session.is_admin) : false);
         useObservabilityStore.getState().setRuntimeVisibilityFromSession(session);
       }
       return Boolean(session?.is_admin);
     } catch {
-      if (reading === sessionReads.current) setCanAccessGlobalSettings(null);
       return null;
     }
   }, [setCanAccessGlobalSettings, setIsWebAdmin, setWebIdentityKey]);

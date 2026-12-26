@@ -136,3 +136,15 @@ it("keeps the same token's unsent words when it signs in again", async () => {
   expect(frames[0]).toBe("A's unsent words");
   expect(host.querySelector("[data-composer]")?.textContent).toBe("A's unsent words");
 });
+
+it("gives another token nothing of what the previous one could do, before its own check answers", async () => {
+  const rights = () => {
+    const { canAccessGlobalSettings, isWebAdmin } = useUIStore.getState();
+    return [canAccessGlobalSettings, isWebAdmin];
+  };
+  useUIStore.setState({ canAccessGlobalSettings: true, isWebAdmin: true });
+  await signInAgainAs("aaaa");
+  expect(rights()).toEqual([true, true]);
+  await signInAgainAs("bbbb");
+  expect(rights()).toEqual([null, null]);
+});

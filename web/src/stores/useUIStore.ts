@@ -713,7 +713,13 @@ export const useUIStore = create<UIState>((set, get) => ({
   setWebReadOnly: (v) => set({ webReadOnly: v }),
   setCanAccessGlobalSettings: (v) => set({ canAccessGlobalSettings: v }),
   setIsWebAdmin: (v) => set({ isWebAdmin: v }),
-  setWebIdentityKey: (v) => set({ webIdentityKey: v }),
+  // What one credential may do says nothing about the next one.
+  setWebIdentityKey: (v) =>
+    set((state) =>
+      state.webIdentityKey === v
+        ? state
+        : { webIdentityKey: v, canAccessGlobalSettings: null, isWebAdmin: null },
+    ),
   setSSEStatus: (v) => set({ sseStatus: v }),
   setSSEError: (v) => set({ sseError: v }),
 }));
