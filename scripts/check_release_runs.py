@@ -24,7 +24,9 @@ REQUIRED = {
         "update-command (windows-2025, python, target/debug/cccc.exe)",
     },
 }
-WAIT_SECONDS = 40 * 60
+# Main and the tag may be pushed together. The candidate is then ready after 24 to 31
+# minutes, while Nightly has taken up to 70.
+WAIT_SECONDS = 75 * 60
 
 
 def api(path: str) -> dict:

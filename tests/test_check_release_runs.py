@@ -111,7 +111,7 @@ def test_superseded_success_during_wait_is_not_reused(monkeypatch):
 def test_bounded_wait(monkeypatch):
     pending = run("nightly.yml", status="waiting", conclusion=None)
     monkeypatch.setattr(gate, "api", Mock(side_effect=[runs(run()), runs(pending)] * 2))
-    monkeypatch.setattr(gate.time, "monotonic", Mock(side_effect=[10, 2409, 2410]))
+    monkeypatch.setattr(gate.time, "monotonic", Mock(side_effect=[10, 4509, 4510]))
     sleep = Mock()
     monkeypatch.setattr(gate.time, "sleep", sleep)
     with pytest.raises(ValueError, match="Timed out"):
@@ -135,7 +135,7 @@ def test_api_error_retries_both_workflows(monkeypatch, error):
 
 def test_api_errors_share_wait_deadline(monkeypatch):
     monkeypatch.setattr(gate, "api", Mock(side_effect=subprocess.CalledProcessError(1, "gh")))
-    monkeypatch.setattr(gate.time, "monotonic", Mock(side_effect=[10, 11, 2410]))
+    monkeypatch.setattr(gate.time, "monotonic", Mock(side_effect=[10, 11, 4510]))
     sleep = Mock()
     monkeypatch.setattr(gate.time, "sleep", sleep)
     with pytest.raises(ValueError, match="Timed out"):

@@ -550,7 +550,7 @@ def test_product_tag_publishes_one_verified_pypi_and_github_release() -> None:
         "build-desktop": "45",
         "prepare": "10",
         "verify": "10",
-        "main-checks": "45",
+        "main-checks": "80",
         "publish": "10",
     }
     assert release["jobs"]["build-linux"]["needs"] == "web"

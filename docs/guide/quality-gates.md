@@ -173,10 +173,16 @@ Model actor, MCP initialization, a real `cccc_code_exec` cell, and clean stop.
 
 ## Publishing a tag
 
-After CI passes on main, you can tag that commit while Nightly finishes.
-If a check has already failed, investigate it first. A pushed tag is public
+You can push the release commit and its tag together:
+
+```bash
+git push --atomic origin <commit>:refs/heads/main <commit>:refs/tags/v<version>
+```
+
+You can also push main first and tag the same commit once CI passes. If a check
+has already failed, investigate it before you tag. A pushed tag is public
 immediately. The **Release CCCC** workflow builds and verifies the candidate,
-then waits up to 40 minutes for CI and Nightly before uploading anything to
+then waits up to 75 minutes for CI and Nightly before uploading anything to
 PyPI, TestPyPI or GitHub Releases. It checks the latest push or manual run of
 each workflow on main for the exact tagged commit, including every required
 matrix job. Scheduled runs and pull requests do not qualify.
