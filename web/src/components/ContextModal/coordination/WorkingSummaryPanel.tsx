@@ -21,6 +21,7 @@ interface WorkingSummaryPanelProps {
   unassignedCount: number;
   editingBrief: boolean;
   briefDraft: BriefDraft;
+  briefUnsaved: boolean;
   syncBusy: boolean;
   onStartBriefEdit: () => void;
   onCancelBriefEdit: () => void;
@@ -34,6 +35,7 @@ export function WorkingSummaryPanel({
   brief,
   editingBrief,
   briefDraft,
+  briefUnsaved,
   syncBusy,
   onStartBriefEdit,
   onCancelBriefEdit,
@@ -42,10 +44,17 @@ export function WorkingSummaryPanel({
 }: WorkingSummaryPanelProps) {
   const { i18n } = useTranslation("modals");
   const [summaryExpanded, setSummaryExpanded] = useState(false);
+  // Null until the user folds or unfolds them: then the draft decides, so text typed before
+  // another view was shown is not hidden on return.
+  const [optionalChoice, setOptionalChoice] = useState<boolean | null>(null);
+  const optionalOpen =
+    optionalChoice ??
+    Boolean(briefDraft.currentFocus || briefDraft.projectBrief || briefDraft.projectBriefStale);
   const summaryId = useId();
   const summaryOpen = summaryExpanded || editingBrief;
   const editBrief = () => {
     setSummaryExpanded(true);
+    setOptionalChoice(null);
     onStartBriefEdit();
   };
   const hasOverview = Boolean(
@@ -63,7 +72,7 @@ export function WorkingSummaryPanel({
                 <p className={classNames("text-sm", ui.subtleTextClass)}>
                   {tr(
                     "context.emptySummaryHint",
-                    "Add project background and constraints to guide the next task.",
+                    "Add constraints that agents must follow, for example: Ask me before ordering.",
                   )}
                 </p>
               ) : brief?.updated_at ? (
@@ -75,7 +84,7 @@ export function WorkingSummaryPanel({
               ) : null}
             </div>
             <div className="flex items-center gap-2">
-              {editingBrief ? (
+              {briefUnsaved ? (
                 <span data-goal-unsaved className="text-xs font-medium">
                   {tr("context.unsaved", "Unsaved")}
                 </span>
@@ -106,8 +115,8 @@ export function WorkingSummaryPanel({
           </div>
 
           {editingBrief ? (
-            <div className="mt-4 grid gap-3 lg:grid-cols-2">
-              <label className="block text-sm lg:col-span-1">
+            <div className="mt-4 space-y-3">
+              <label className="block text-sm">
                 <span
                   className={classNames(
                     "mb-1 block text-xs font-medium uppercase tracking-wide",
@@ -122,26 +131,13 @@ export function WorkingSummaryPanel({
                     onBriefDraftChange((prev) => ({ ...prev, objective: event.target.value }))
                   }
                   className={ui.inputClass}
-                />
-              </label>
-              <label className="block text-sm lg:col-span-1">
-                <span
-                  className={classNames(
-                    "mb-1 block text-xs font-medium uppercase tracking-wide",
-                    ui.mutedTextClass,
+                  placeholder={tr(
+                    "context.objectivePlaceholder",
+                    "One sentence: what does success look like?",
                   )}
-                >
-                  {tr("context.currentFocus", "Current focus")}
-                </span>
-                <input
-                  value={briefDraft.currentFocus}
-                  onChange={(event) =>
-                    onBriefDraftChange((prev) => ({ ...prev, currentFocus: event.target.value }))
-                  }
-                  className={ui.inputClass}
                 />
               </label>
-              <label className="block text-sm lg:col-span-2">
+              <label className="block text-sm">
                 <span
                   className={classNames(
                     "mb-1 block text-xs font-medium uppercase tracking-wide",
@@ -156,65 +152,80 @@ export function WorkingSummaryPanel({
                     onBriefDraftChange((prev) => ({ ...prev, constraints: event.target.value }))
                   }
                   className={classNames(ui.textareaClass, "min-h-[110px]")}
-                  placeholder={tr("context.constraintsPlaceholder", "One per line")}
-                />
-              </label>
-              <label className="block text-sm lg:col-span-2">
-                <span
-                  className={classNames(
-                    "mb-1 block text-xs font-medium uppercase tracking-wide",
-                    ui.mutedTextClass,
+                  placeholder={tr(
+                    "context.constraintsPlaceholder",
+                    "One per line, for example: Ask me before ordering",
                   )}
-                >
-                  {tr("context.projectBrief", "Project background")}
-                </span>
-                <textarea
-                  value={briefDraft.projectBrief}
-                  onChange={(event) =>
-                    onBriefDraftChange((prev) => ({ ...prev, projectBrief: event.target.value }))
-                  }
-                  className={classNames(ui.textareaClass, "min-h-[180px]")}
                 />
               </label>
-              <label
-                className={classNames(
-                  "flex items-center gap-2 rounded-lg border px-3 py-2 text-sm lg:col-span-2",
-                  "glass-card text-[var(--color-text-primary)]",
-                )}
+              <details
+                open={optionalOpen}
+                onToggle={(event) => setOptionalChoice(event.currentTarget.open)}
               >
-                <input
-                  type="checkbox"
-                  checked={briefDraft.projectBriefStale}
-                  onChange={(event) =>
-                    onBriefDraftChange((prev) => ({
-                      ...prev,
-                      projectBriefStale: event.target.checked,
-                    }))
-                  }
-                />
-                {tr("context.projectBriefStale", "Mark project background as stale")}
-              </label>
+                <summary className={classNames("cursor-pointer text-sm", ui.subtleTextClass)}>
+                  {tr(
+                    "context.optionalBriefFields",
+                    "Current focus and project background (optional)",
+                  )}
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <label className="block text-sm">
+                    <span
+                      className={classNames(
+                        "mb-1 block text-xs font-medium uppercase tracking-wide",
+                        ui.mutedTextClass,
+                      )}
+                    >
+                      {tr("context.currentFocus", "Current focus")}
+                    </span>
+                    <input
+                      value={briefDraft.currentFocus}
+                      onChange={(event) =>
+                        onBriefDraftChange((prev) => ({
+                          ...prev,
+                          currentFocus: event.target.value,
+                        }))
+                      }
+                      className={ui.inputClass}
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span
+                      className={classNames(
+                        "mb-1 block text-xs font-medium uppercase tracking-wide",
+                        ui.mutedTextClass,
+                      )}
+                    >
+                      {tr("context.projectBrief", "Project background")}
+                    </span>
+                    <textarea
+                      value={briefDraft.projectBrief}
+                      onChange={(event) =>
+                        onBriefDraftChange((prev) => ({
+                          ...prev,
+                          projectBrief: event.target.value,
+                        }))
+                      }
+                      className={classNames(ui.textareaClass, "min-h-[110px]")}
+                    />
+                  </label>
+                  {brief?.project_brief_stale ? (
+                    <label className="flex items-center gap-2 text-sm text-[var(--color-text-primary)]">
+                      <input
+                        type="checkbox"
+                        checked={briefDraft.projectBriefStale}
+                        onChange={({ target: { checked } }) =>
+                          onBriefDraftChange((prev) => ({ ...prev, projectBriefStale: checked }))
+                        }
+                      />
+                      {tr("context.projectBriefStale", "Mark project background as stale")}
+                    </label>
+                  ) : null}
+                </div>
+              </details>
             </div>
           ) : !hasSummary ? null : (
             <div className="mt-3 space-y-3">
-              {brief?.project_brief ? (
-                <div>
-                  <div
-                    className={classNames(
-                      "text-xs font-medium uppercase tracking-wide",
-                      ui.mutedTextClass,
-                    )}
-                  >
-                    {tr("context.projectBrief", "Project background")}
-                  </div>
-                  <div
-                    data-goal-brief
-                    className={classNames("mt-1 whitespace-pre-wrap text-sm", ui.subtleTextClass)}
-                  >
-                    {brief.project_brief}
-                  </div>
-                </div>
-              ) : null}
               {brief?.constraints?.length ? (
                 <div>
                   <div className={classNames("text-xs font-medium", ui.mutedTextClass)}>
@@ -230,6 +241,24 @@ export function WorkingSummaryPanel({
                         {constraint}
                       </span>
                     ))}
+                  </div>
+                </div>
+              ) : null}
+              {brief?.project_brief ? (
+                <div>
+                  <div
+                    className={classNames(
+                      "text-xs font-medium uppercase tracking-wide",
+                      ui.mutedTextClass,
+                    )}
+                  >
+                    {tr("context.projectBrief", "Project background")}
+                  </div>
+                  <div
+                    data-goal-brief
+                    className={classNames("mt-1 whitespace-pre-wrap text-sm", ui.subtleTextClass)}
+                  >
+                    {brief.project_brief}
                   </div>
                 </div>
               ) : null}

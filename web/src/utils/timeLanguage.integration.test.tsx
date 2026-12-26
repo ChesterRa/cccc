@@ -53,6 +53,7 @@ it("updates timestamps in the summary, Inbox and headless trace when the UI lang
                 constraints: "",
                 projectBriefStale: false,
               }}
+              briefUnsaved={false}
               syncBusy={false}
               onStartBriefEdit={vi.fn()}
               onCancelBriefEdit={vi.fn()}

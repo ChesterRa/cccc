@@ -1871,8 +1871,10 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
 
 - **Tasks** is the default section. The goal, current focus and warnings stay
   visible above the board, except while editing, when the form holds them.
-  Expand **Coordination brief** for the project background and constraints, or
-  use Edit directly. The disclosure stays open while editing.
+  Expand **Coordination brief** for the constraints and project background, or
+  use Edit directly. The disclosure stays open while editing. The form puts the
+  goal and constraints first; current focus and project background are optional
+  and stay folded until they hold text.
   While there are tasks to show, Planned, Active and Done stay as columns, empty
   ones included, so each remains a drop target; when there are none, or none
   match the search and attention filters, the board says so instead. Dragging a

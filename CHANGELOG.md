@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   it is compacted. Your own instructions stay in place. Conversations that already exist
   may keep working as before until you start a new one, and so does Claude Code started
   through a Windows batch file.
+- The coordination brief's form puts the goal and constraints first and folds the optional
+  current focus and project background. It says "Unsaved" only after you change something.
 - The summary agents read when they start or resume work now lists all of the Group's
   constraints if they all fit, instead of at most six.
 

@@ -37,6 +37,7 @@ beforeEach(() => {
       constraints: "Unsaved constraint",
       projectBriefStale: false,
     },
+    briefUnsaved: false,
     syncBusy: false,
     onStartBriefEdit: vi.fn(),
     onCancelBriefEdit: vi.fn(),
@@ -121,6 +122,37 @@ it("offers editing for an empty collapsed summary without becoming navigation", 
   act(() => button("Edit").click());
   expect(props.onStartBriefEdit).toHaveBeenCalledOnce();
   expect(button("Coordination brief").getAttribute("aria-expanded")).toBe("true");
-  expect(host.textContent).toContain("Add project background");
+  expect(host.textContent).toContain("Add constraints");
   expect(props.onSaveBrief).not.toHaveBeenCalled();
+});
+
+it("puts the goal and constraints first and folds the optional fields until they hold text", () => {
+  props.editingBrief = true;
+  props.brief = { objective: "Open on time", constraints: ["Ask before ordering"] };
+  props.briefDraft = { ...props.briefDraft, currentFocus: "", projectBrief: "" };
+  render();
+  const optional = () => host.querySelector("details")!;
+  const labels = () => [...host.querySelectorAll("label > span")].map((el) => el.textContent);
+  expect(labels()).toEqual(["Objective", "Constraints", "Current focus", "Project background"]);
+  expect(optional().open).toBe(false);
+  expect(host.querySelector('input[type="checkbox"]')).toBeNull();
+  expect(host.querySelector("[data-goal-unsaved]")).toBeNull();
+
+  // Text typed before another view was shown is visible on return.
+  act(() => root.unmount());
+  root = createRoot(host);
+  props.briefDraft = { ...props.briefDraft, currentFocus: "Friday first" };
+  props.briefUnsaved = true;
+  render();
+  expect(optional().open).toBe(true);
+  expect(host.querySelector("[data-goal-unsaved]")).not.toBeNull();
+});
+
+it("still lets a background marked out of date be cleared", () => {
+  props.editingBrief = true;
+  props.briefDraft = { ...props.briefDraft, projectBriefStale: true };
+  render();
+  act(() => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  const update = vi.mocked(props.onBriefDraftChange).mock.calls[0][0];
+  expect(update(props.briefDraft).projectBriefStale).toBe(false);
 });

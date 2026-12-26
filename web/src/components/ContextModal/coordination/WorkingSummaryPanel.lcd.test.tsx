@@ -37,6 +37,7 @@ beforeEach(() => {
       constraints: "",
       projectBriefStale: false,
     },
+    briefUnsaved: false,
     syncBusy: false,
     onStartBriefEdit: vi.fn(),
     onCancelBriefEdit: vi.fn(),
@@ -91,6 +92,7 @@ it("opens the whole brief from the summary key and offers Edit only once", () =>
 
 it("hides the strip's Edit while editing and keeps Cancel and Save in the brief", () => {
   props.editingBrief = true;
+  props.briefUnsaved = true;
   render();
   expect(host.querySelector("[data-goal-edit-key]")).toBeNull();
   expect(host.querySelector("[data-goal-text]")).toBeNull();

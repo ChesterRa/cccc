@@ -249,7 +249,8 @@ For each task, define "done":
 
 ### Use the Shared Brief and Tasks
 
-- **Brief**: Record the objective, current focus and shared constraints.
+- **Brief**: Record the goal and the constraints every member must follow. Add a
+  current focus only when several pieces of work compete.
 - **Tasks**: Track work that needs an owner, completion criteria or a durable
   handoff; read a task in full before replacing its notes or checklist.
 - **Decisions and handoffs**: Keep the reason, evidence and next owner where

@@ -1770,6 +1770,7 @@ export function ContextModal({
                             unassignedCount={unassignedCount}
                             editingBrief={editingBrief}
                             briefDraft={briefDraft}
+                            briefUnsaved={hasBriefUnsaved}
                             syncBusy={syncBusy}
                             onStartBriefEdit={startBriefEdit}
                             onCancelBriefEdit={cancelBriefEdit}
