@@ -59,6 +59,7 @@ vi.mock("../../components/MessageSearch", () => ({ MessageSearch: () => null }))
 vi.mock("./ChatFilterTabs", () => ({ ChatFilterTabs: () => null }));
 vi.mock("./ChatSenderFilter", () => ({ ChatSenderFilter: () => null }));
 vi.mock("./ComposerFailedSends", () => ({ ComposerFailedSends: () => null }));
+vi.mock("./QuickAddAgents", () => ({ QuickAddAgents: () => null }));
 vi.mock("../../components/layout/ResizableSidePanel", () => ({
   ResizableSidePanel: ({
     children,

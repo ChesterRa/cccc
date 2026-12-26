@@ -70,15 +70,34 @@ describe("VirtualMessageListEmptyState", () => {
   });
 
   it("suggests a second member only to a Group that has one", async () => {
-    await renderEmpty({ onUseStarter: vi.fn(), runningMembers: 1, soleMember: true });
+    const quickAdd = vi.fn((fallback) => fallback);
+    await renderEmpty({ onUseStarter: vi.fn(), runningMembers: 1, soleMember: true, quickAdd });
     expect(host.querySelectorAll("[data-chat-starter]")).toHaveLength(1);
     expect(host.textContent).toContain("starterSoloTitle");
     expect(host.textContent).toContain("starterAddSecond");
 
     // Two members, one of them stopped: the work needs one, and adding a third is no help.
-    await renderEmpty({ onUseStarter: vi.fn(), runningMembers: 1 });
+    await renderEmpty({ onUseStarter: vi.fn(), runningMembers: 1, quickAdd });
     expect(host.textContent).toContain("starterSoloTitle");
     expect(host.textContent).not.toContain("starterAddSecond");
+  });
+
+  it("still offers a second member, and says who needs a terminal, before a starter fits", async () => {
+    const quickAdd = () => <button data-key>add</button>;
+    await renderEmpty({ soleMember: true, quickAdd, memberNotices: <b>codex-1 waits</b> });
+    expect(host.querySelector("[data-chat-starter]")).toBeNull();
+    expect(host.querySelector("[data-key]")).not.toBeNull();
+    expect(host.textContent).toContain("codex-1 waits");
+
+    // Filtered or before a Group is chosen, neither belongs here.
+    await renderEmpty({
+      soleMember: true,
+      quickAdd,
+      memberNotices: <b>codex-1 waits</b>,
+      isFilteredEmpty: true,
+    });
+    expect(host.querySelector("[data-key]")).toBeNull();
+    expect(host.textContent).not.toContain("codex-1 waits");
   });
 
   it("offers no opening where it could not be used or would not apply", async () => {

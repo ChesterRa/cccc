@@ -4,6 +4,7 @@ import {
   currentErrorDetail,
   currentRecipientErrors,
   currentReplyAttention,
+  sameTerminalNotice,
 } from "./currentReplyErrors";
 
 const error: Actor = {
@@ -128,6 +129,68 @@ describe("current member errors beside reply requests", () => {
     ).toBe(0);
     expect(currentRecipientErrors("g", request, members)).toEqual([error]);
     expect(currentRecipientErrors("g", cancelled, members)).toEqual([]);
+  });
+
+  it("offers the current startup terminal only for an explicitly unsubmitted send", () => {
+    const actor: Actor = {
+      ...error,
+      effective_working_state: "waiting",
+      runtime_startup_input: { generation: "pty-1" },
+    };
+    const status = {
+      ...pending,
+      reply_requested: false,
+      delivery_state: "failed",
+      waiting_reason: "not_submitted",
+    };
+    const sent: LedgerEvent = {
+      ...request,
+      data: { text: "Check this", message_mode: "send", to: ["builder"] },
+      _obligation_status: { builder: status },
+    };
+    const terminals = { visible: [actor], open: () => {} };
+    const notices = (next: LedgerEvent) =>
+      currentReplyAttention("g", [sent, next], [actor], terminals);
+    const latest = { ...sent, id: "second" };
+    expect([...notices(latest).keys()]).toEqual(["second"]);
+    expect(notices(latest).get("second")?.startup?.[0]).toMatchObject({
+      id: "builder",
+      generation: "pty-1",
+    });
+    expect(sameTerminalNotice(actor, actor)).toBe(true);
+    expect(
+      sameTerminalNotice(actor, { ...actor, runtime_startup_input: { generation: "pty-2" } }),
+    ).toBe(false);
+    expect(currentReplyAttention("g", [sent], [actor], { ...terminals, visible: [] }).size).toBe(0);
+    const lead = { id: "lead" };
+    const review = { ...sent, id: "review", by: "lead" };
+    expect(
+      currentReplyAttention("g", [review], [lead, actor], terminals).get("review")?.startup?.[0].id,
+    ).toBe("builder");
+    for (const change of [
+      { delivery_state: "accepted" },
+      { delivery_state: "ambiguous" },
+      { delivery_state: "claimed" },
+      { waiting_reason: "member_disabled" },
+      { waiting_reason: undefined },
+      { replied: true },
+      { cancelled: true },
+    ]) {
+      expect(
+        notices({ ...latest, _obligation_status: { builder: { ...status, ...change } } }).size,
+      ).toBe(0);
+    }
+    for (const change of [
+      { enabled: false },
+      { runtime_retired: true },
+      { runtime_confirmation_paused: true },
+      { runtime_startup_input: null },
+    ]) {
+      const hidden = { ...actor, ...change };
+      expect(
+        currentReplyAttention("g", [sent], [hidden], { ...terminals, visible: [hidden] }).size,
+      ).toBe(0);
+    }
   });
   it("shares one mark across sends and requests and ignores transient activity", () => {
     const sent = {

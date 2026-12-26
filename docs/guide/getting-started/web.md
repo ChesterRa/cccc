@@ -28,13 +28,21 @@ The pencil beside the name edits the Group's name and description.
 For a CLI Runtime other than DeepSeek Harness, first install its CLI on the
 machine running CCCC and complete its own sign-in or provider setup if required.
 
-Choose **Add Agent** in the middle of the new Group. Select an installed Runtime
-such as Claude Code, set an agent ID, review the configuration and add the Agent.
-This first Agent is the **foreman** and can work alone.
+The middle of the new Group lists the agent CLIs found on that computer. Press one
+to add and start it. This first Agent is the **foreman** and can work alone.
 
-For an independent review, use **+** in the Agent bar above the message box to
-add a second Agent. For example, Codex can check a change that Claude Code
-suggests. Give the second Agent its own ID.
+For an independent review, press another. For example, Codex can check a change that
+Claude Code suggests. You can also press the same one again for a second Agent on the
+same CLI. The list goes away once the Group has two Agents or a message.
+
+A listed CLI is installed, but it may not be signed in. If an Agent's
+terminal still needs your input while it starts, a notice in the empty chat says so.
+Select it to open that terminal.
+
+**More options…** opens the full form, where you can set the agent ID, the command or
+a saved profile, or choose a Web Model or an existing session. **+** in the Agent bar
+above the message box opens the same form at any time. If no CLI is found, the Group
+shows **Add Agent**, which also opens it.
 
 For CLI Runtimes, CCCC sets up the Agent's CCCC MCP tools each time it starts the
 Agent, so no separate setup command is needed. DeepSeek Harness is the exception:
@@ -42,9 +50,9 @@ run `cccc setup --runtime deepseek` once before its first start.
 
 ## 4. Start and communicate
 
-Choose **Start Group** in the middle of the page, or from the Group status button
-in the header, to launch enabled Agents. To inspect or control one Agent, open it
-from the Agent bar.
+Agents you add by pressing a CLI start at once. For others, choose **Start Group** in
+the middle of the page, or from the Group status button in the header. To inspect or
+control one Agent, open it from the Agent bar.
 
 Open **Messages**. If the Group sends to the foreman by default and the
 foreman is running, you can try a starter before the first message.

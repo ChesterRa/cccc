@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { createInstance } from "i18next";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -7,6 +9,7 @@ import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import chatEn from "../../i18n/locales/en/chat.json";
 import commonEn from "../../i18n/locales/en/common.json";
 import { MessageBubble } from "../MessageBubble";
+import { MessageFooter } from "./MessageBubbleChrome";
 
 const i18n = createInstance();
 
@@ -20,6 +23,54 @@ beforeAll(async () => {
       resources: { en: { chat: chatEn, common: commonEn } },
       interpolation: { escapeValue: false },
     });
+});
+
+it("waits eight seconds for this terminal, then opens it without a new event", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const open = vi.fn();
+  const render = (generation: string) =>
+    act(async () =>
+      root.render(
+        <I18nextProvider i18n={i18n}>
+          <MessageFooter
+            event={{ id: "first", group_id: "local", by: "user", kind: "chat.message", data: {} }}
+            obligationSummary={null}
+            visibleReadStatusEntries={[]}
+            readPreviewEntries={[]}
+            readPreviewOverflow={0}
+            isDark={false}
+            onShowRecipients={vi.fn()}
+            replyAttention={{ startup: [{ id: "coder", generation, open }] }}
+            displayNameMap={new Map([["coder", "Reviewer"]])}
+          />
+        </I18nextProvider>,
+      ),
+    );
+  try {
+    await render("one");
+    await act(async () => {
+      vi.advanceTimersByTime(7999);
+    });
+    expect(host.querySelector("button")).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    const button = host.querySelector("button");
+    expect(button?.textContent).toContain(
+      "Reviewer is not ready yet and may need you to sign in. Open its terminal",
+    );
+    button?.click();
+    expect(open).toHaveBeenCalledOnce();
+    await render("two");
+    expect(host.querySelector("button")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 type Outcome = { replied: boolean; cancelled: boolean };

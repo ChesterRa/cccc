@@ -13,6 +13,8 @@ export interface SetupChecklistProps {
   /** Every enabled member is a session in the user's own terminal here, and none is running. */
   needsNativeResume?: boolean;
   onAddAgent: () => void;
+  /** One key per agent CLI on this computer, in place of the button that opens the form. */
+  quickAdd?: (fallback: React.ReactNode) => React.ReactNode;
   onStartGroup: () => void;
   /** Opens the member page that names the session's state and its resume command. */
   onOpenNativeRecovery?: () => void;
@@ -29,6 +31,7 @@ export function SetupChecklist({
   needsStart,
   needsNativeResume = false,
   onAddAgent,
+  quickAdd,
   onStartGroup,
   onOpenNativeRecovery,
   variant = "compact",
@@ -55,6 +58,34 @@ export function SetupChecklist({
       }}
     >
       {t("common:copy")}
+    </button>
+  );
+
+  const quickKeys = isCompact || needsScope ? undefined : quickAdd;
+  const addHint = (
+    <div
+      className={classNames(
+        isCompact ? "text-[11px] truncate" : "mt-1 text-[11px]",
+        isDark ? "text-slate-500" : "text-gray-500",
+      )}
+      data-status-tone="muted"
+    >
+      {t("addForemanFirst")}
+    </div>
+  );
+  const addButton = (
+    <button
+      type="button"
+      className={classNames(
+        "flex-shrink-0 font-semibold border border-[rgb(35,36,37)] bg-[rgb(35,36,37)] text-white hover:border-black hover:bg-black dark:border-white dark:bg-white dark:text-[rgb(35,36,37)] dark:hover:border-white dark:hover:bg-white/92",
+        isCompact
+          ? "rounded-xl px-3 py-1.5 min-h-[36px] flex items-center text-[11px] pointer-fine:min-h-8 pointer-fine:text-[13px]"
+          : "mt-3 w-full rounded-xl px-4 py-2 text-sm pointer-fine:min-h-9 pointer-fine:py-1.5",
+      )}
+      onClick={onAddAgent}
+      data-lcd-primary
+    >
+      <span className="inline-block">{t("addAgentButton")}</span>
     </button>
   );
 
@@ -177,29 +208,20 @@ export function SetupChecklist({
               {isCompact ? t("addAgent") : ""}
             </div>
             {!isCompact && <div className="text-xs font-semibold">{t("addAgent")}</div>}
-            <div
-              className={classNames(
-                isCompact ? "text-[11px] truncate" : "mt-1 text-[11px]",
-                isDark ? "text-slate-500" : "text-gray-500",
-              )}
-              data-status-tone="muted"
-            >
-              {t("addForemanFirst")}
-            </div>
+            {!quickKeys && addHint}
           </div>
-          <button
-            type="button"
-            className={classNames(
-              "flex-shrink-0 font-semibold border border-[rgb(35,36,37)] bg-[rgb(35,36,37)] text-white hover:border-black hover:bg-black dark:border-white dark:bg-white dark:text-[rgb(35,36,37)] dark:hover:border-white dark:hover:bg-white/92",
-              isCompact
-                ? "rounded-xl px-3 py-1.5 min-h-[36px] flex items-center text-[11px] pointer-fine:min-h-8 pointer-fine:text-[13px]"
-                : "mt-3 w-full rounded-xl px-4 py-2 text-sm pointer-fine:min-h-9 pointer-fine:py-1.5",
-            )}
-            onClick={onAddAgent}
-            data-lcd-primary
-          >
-            <span className="inline-block">{t("addAgentButton")}</span>
-          </button>
+          {quickKeys ? (
+            <div className="mt-1">
+              {quickKeys(
+                <>
+                  {addHint}
+                  {addButton}
+                </>,
+              )}
+            </div>
+          ) : (
+            addButton
+          )}
         </div>
       )}
 

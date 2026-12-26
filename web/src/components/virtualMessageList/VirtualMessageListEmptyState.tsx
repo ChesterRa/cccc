@@ -11,6 +11,8 @@ export function VirtualMessageListEmptyState({
   runningMembers = 0,
   soleMember = false,
   onUseStarter,
+  quickAdd,
+  memberNotices,
   onLoadMore,
 }: {
   isLoadingHistory: boolean;
@@ -22,6 +24,10 @@ export function VirtualMessageListEmptyState({
   soleMember?: boolean;
   /** Puts an opening message in the empty composer. Absent where nobody can write. */
   onUseStarter?: (text: string) => void;
+  /** Keys that add one more agent, while the Group has a single member. */
+  quickAdd?: (fallback: React.ReactNode) => React.ReactNode;
+  /** Members that need their terminal before they can read a message. */
+  memberNotices?: React.ReactNode;
   onLoadMore?: () => void;
 }) {
   const { t } = useTranslation("chat");
@@ -45,6 +51,11 @@ export function VirtualMessageListEmptyState({
         ]
       : [[t("starterSoloTitle"), t("starterSoloBody"), t("starterSoloText")]];
 
+  const notices =
+    memberNotices && !isFilteredEmpty && !emptyMessage ? (
+      <div className="mt-3 w-full max-w-sm space-y-2 empty:hidden">{memberNotices}</div>
+    ) : null;
+
   return (
     <div className="flex h-full flex-col items-center justify-center pb-20 text-center">
       <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--glass-border-subtle)] bg-[var(--glass-tab-bg)] text-[var(--color-text-muted)]">
@@ -58,6 +69,7 @@ export function VirtualMessageListEmptyState({
           <p className="mt-1 text-xs text-[var(--color-text-tertiary)]">
             {t("emptyStateSubtitle")}
           </p>
+          {notices}
           <div className="mt-4 w-full max-w-sm space-y-2 text-left text-xs text-[var(--color-text-tertiary)]">
             {starters.map(([title, body, text]) => (
               <button
@@ -73,13 +85,15 @@ export function VirtualMessageListEmptyState({
                 <span className="min-w-0">{body}</span>
               </button>
             ))}
-            {soleMember ? (
-              <p className="border-t border-[var(--glass-border-subtle)] pt-2">
-                {t("starterAddSecond")}
-              </p>
-            ) : null}
           </div>
         </>
+      ) : (
+        notices
+      )}
+      {soleMember && quickAdd && !isFilteredEmpty && !emptyMessage ? (
+        <div className="mt-2 w-full max-w-sm border-t border-[var(--glass-border-subtle)] pt-2 text-left text-xs text-[var(--color-text-tertiary)] empty:hidden">
+          {quickAdd(onUseStarter ? <p>{t("starterAddSecond")}</p> : null)}
+        </div>
       ) : null}
       {hasMoreHistory && onLoadMore ? (
         <button

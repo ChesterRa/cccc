@@ -25,7 +25,8 @@ import {
   isBrowserWebModelRuntime,
 } from "../../types";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
-import { currentReplyAttention } from "../../utils/currentReplyErrors";
+import { currentReplyAttention, sameTerminalNotice } from "../../utils/currentReplyErrors";
+import { hasPendingActorSwitch } from "../../features/runtimeSwitch/runtimeSwitchState";
 import { VirtualMessageList } from "../../components/VirtualMessageList";
 import type { MessageSearchProps } from "../../components/MessageSearch";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
@@ -62,6 +63,8 @@ import { ChatSenderFilter } from "./ChatSenderFilter";
 import { pinnedEmptyKey } from "../../hooks/chat/chatMessageFilters";
 import { starterFits, startersReachForeman } from "../../hooks/chat/chatStarters";
 import { useChatTab } from "../../hooks/useChatTab";
+import { QuickAddAgents } from "./QuickAddAgents";
+import { MemberTerminalNotices } from "./MemberTerminalNotices";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -600,11 +603,21 @@ export function ChatTab({
       ? state.presentationAttention[selectedGroupId] || EMPTY_PRESENTATION_ATTENTION
       : EMPTY_PRESENTATION_ATTENTION,
   );
+  const switchingGroup = useGroupStore((state) =>
+    state.groupDoc?.runtime_switches?.length ? state.groupDoc : null,
+  );
+  const lifecycle = selectedGroupRuntimeStatus?.lifecycle_state;
   const replyAttentionByEventId = useMemo(
     () =>
       selectedGroupActorsSettled && !readOnly
         ? currentReplyAttention(selectedGroupId, liveWorkBucket?.events, actors, {
-            visible: runtimeActors,
+            visible: runtimeActors.filter(
+              (actor) =>
+                actor.runtime_confirmation_required ||
+                (lifecycle !== "paused" &&
+                  lifecycle !== "stopped" &&
+                  !hasPendingActorSwitch(switchingGroup, actor, selectedGroupId)),
+            ),
             open: (actor) => {
               const group = useGroupStore.getState();
               const current = group.actors.find((a) => a.id === actor.id);
@@ -614,7 +627,8 @@ export function ChatTab({
                 !group.selectedGroupActorStatusProvisional &&
                 !useUIStore.getState().webReadOnly &&
                 useObservabilityStore.getState().peerRuntimeVisibility === "visible" &&
-                current?.runtime_confirmation_required &&
+                current &&
+                sameTerminalNotice(actor, current) &&
                 actorGenerationIdentity(current) === actorGenerationIdentity(actor)
               )
                 jumpToRuntimeActor(actor.id);
@@ -626,6 +640,8 @@ export function ChatTab({
       liveWorkBucket?.events,
       readOnly,
       runtimeActors,
+      lifecycle,
+      switchingGroup,
       jumpToRuntimeActor,
       selectedGroupActorsSettled,
       selectedGroupId,
@@ -1589,6 +1605,16 @@ export function ChatTab({
     handleScrollButtonClick();
   }, [handleScrollButtonClick, reading.hidden, selectedGroupId]);
 
+  // A CLI starts in the project folder, which a Group of sessions on other computers can lack.
+  const quickAdd = (hint: string) => (fallback: React.ReactNode) =>
+    workspaceScope?.url ? (
+      <QuickAddAgents groupId={selectedGroupId} isDark={isDark} hint={hint} onMore={addAgent}>
+        {fallback}
+      </QuickAddAgents>
+    ) : (
+      fallback
+    );
+
   return (
     <div className="flex flex-col h-full w-full overflow-hidden bg-transparent">
       {/* Group work view and the secondary side panel. */}
@@ -1951,6 +1977,7 @@ export function ChatTab({
                                   needsStart={needsStart}
                                   needsNativeResume={needsNativeResume}
                                   onAddAgent={addAgent}
+                                  quickAdd={quickAdd(t("quickAddFirst"))}
                                   onStartGroup={onStartGroup}
                                   onOpenNativeRecovery={
                                     canAccessNativeRecovery ? openNativeRecovery : undefined
@@ -2055,6 +2082,16 @@ export function ChatTab({
                                     : undefined
                               }
                               onUseStarter={offersStarters ? handleUseStarter : undefined}
+                              quickAdd={readOnly ? undefined : quickAdd(t("quickAddSecond"))}
+                              memberNotices={
+                                readOnly ? undefined : (
+                                  <MemberTerminalNotices
+                                    groupId={selectedGroupId}
+                                    actors={runtimeActors}
+                                    onOpen={jumpToRuntimeActor}
+                                  />
+                                )
+                              }
                               onLoadMore={loadMoreHistory}
                             />
                           </MessagePathContext.Provider>

@@ -14,6 +14,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   how to open CCCC on your phone, with a QR code for the public address and where to find the
   token you sign in with. The Web quick start and the READMEs now cover this too.
 
+- A new Group now lists the agent CLIs found on that computer. Press one to add and start
+  it, without filling in a form, and press another, or the same one again, for a second
+  agent. The full form is still there under **More options…** and **+**. If an
+  agent's terminal still needs you before your first message, the empty chat says so and
+  takes you there.
+
 ### Changed
 
 - Agents are now told to chat like a text message and deliver like a contract:
@@ -38,11 +44,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - The summary agents read when they start or resume work now lists all of the Group's
   constraints if they all fit, instead of at most six.
 - In Messages, a message waiting for Claude Code confirmation or Hermes setup can now
-  take you straight to the member's terminal. A member's current error can also appear
-  under a message another member sent them in the same Group.
+  take you straight to the member's terminal. So can one that could not be delivered because
+  the member's terminal is not ready, for example while Codex waits for you to sign in. A
+  member's current error can also appear under a message another member sent them in the
+  same Group.
 
 ### Fixed
 
+- On a phone, the sidebar now closes when the Group you just created opens.
 - In CCCC Connect, the open remote instance now has its own **Waiting for you**
   list where you can answer requests. The sidebar identifies the instance its list covers.
 - When the connection drops as you send, the "could not confirm" warning and the restored

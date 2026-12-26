@@ -67,7 +67,7 @@ To upgrade, run `cccc update` if you used the install script. For a pip install,
 
 **Connect the sessions you already run** (experimental). Enable each app once: type `/setup` in the `cccc` status panel, or run `cccc sessions enable --runtime codex` (or `claude`, `pi`, `opencode`). Load the integration in the app as the [native sessions guide](https://chesterra.github.io/cccc/guide/local-sessions) shows for each one, then in the Web UI choose **Add Agent** and set **Run type** to **Native session**. The app keeps its own account, approvals and terminal. The guide also lists the minimum versions and the setting Codex needs.
 
-**Let CCCC run agents.** Install and sign in to the agent CLIs first. In the Web UI, choose **New** in the sidebar, pick a project directory and choose **Create Group**; then choose **Add Agent** with a detected runtime, **Start Group**, and write in **Messages**. Or from a terminal, with CCCC running:
+**Let CCCC run agents.** Install and sign in to the agent CLIs first. In the Web UI, choose **New** in the sidebar, pick a project directory and choose **Create Group**; then press each agent you want, which adds and starts it, and write in **Messages**. **More options…** opens the full form. Or from a terminal, with CCCC running:
 
 ```bash
 cd /path/to/your/repo

@@ -135,6 +135,8 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   isFilteredEmpty = false,
   emptyMessage,
   onUseStarter,
+  quickAdd,
+  memberNotices,
   onLoadMore,
   resetKey,
 }: VirtualMessageListInnerProps) {
@@ -1647,6 +1649,8 @@ const VirtualMessageListInner = function VirtualMessageListInner({
             runningMembers={actors.filter(isRunningMember).length}
             soleMember={actors.length === 1}
             onUseStarter={onUseStarter}
+            quickAdd={quickAdd}
+            memberNotices={memberNotices}
             onLoadMore={onLoadMore}
           />
         ) : (

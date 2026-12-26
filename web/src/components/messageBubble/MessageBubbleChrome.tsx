@@ -1,5 +1,6 @@
 import { runtimeConfirmationKeys } from "../../utils/runtimeConfirmationKeys";
 import type { ReplyAttention } from "../../utils/currentReplyErrors";
+import { useStartupInputDelay } from "../../hooks/useStartupInputWaiting";
 import { useTranslation } from "react-i18next";
 import type { ChatMessageData, LedgerEvent } from "../../types";
 import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
@@ -21,6 +22,34 @@ const STATUS_LABEL_CLASS =
 const OBLIGATION_TONE = { replied: "ok", open: "neutral", closed: "muted" } as const;
 // A label that names members wraps on a narrow row instead of cutting a name off.
 const NAMED_TEXT_CLASS = "min-w-0 whitespace-normal break-words";
+
+function TerminalWaitButton({
+  groupId,
+  id,
+  generation,
+  name,
+  open,
+}: {
+  groupId: string;
+  id: string;
+  generation: string;
+  name: string;
+  open: () => void;
+}) {
+  const { t } = useTranslation("chat");
+  if (!useStartupInputDelay(groupId, id, generation)) return null;
+  return (
+    <button
+      type="button"
+      className={classNames("touch-target-sm", STATUS_LABEL_CLASS)}
+      data-status-tone="warning"
+      title={t("runtimeDockOpenTerminal", { name })}
+      onClick={open}
+    >
+      <span className={NAMED_TEXT_CLASS}>{t("memberTerminalNotReady", { label: name })}</span>
+    </button>
+  );
+}
 
 export function MessageFooter({
   readOnly,
@@ -221,6 +250,7 @@ export function MessageFooter({
     unverified.length > 0 ||
     undelivered.length > 0 ||
     attention?.confirmations?.length ||
+    attention?.startup?.length ||
     currentError ||
     obligationSummary ||
     visibleReadStatusEntries.length > 0,
@@ -232,6 +262,7 @@ export function MessageFooter({
       data-message-footer
       className={classNames(
         "mt-1 flex w-full min-w-0 flex-wrap items-center gap-2 px-1 text-xs",
+        !!attention?.startup?.length && "has-[>div:empty]:hidden",
         event.by === "user" ? "flex-row-reverse" : "justify-start",
         "text-[var(--color-text-tertiary)]",
       )}
@@ -331,6 +362,14 @@ export function MessageFooter({
             </button>
           )
         ) : null}
+        {attention?.startup?.map((entry) => (
+          <TerminalWaitButton
+            key={entry.id}
+            groupId={event.group_id ?? ""}
+            name={displayNameMap.get(entry.id) || entry.id}
+            {...entry}
+          />
+        ))}
         {attention?.confirmations?.map(({ id, runtime, open }) => {
           const keys = runtimeConfirmationKeys(runtime);
           const label = displayNameMap.get(id) || id;

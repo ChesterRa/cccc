@@ -1254,7 +1254,11 @@ export function AppModals({
       closeModal("createGroup");
       await refreshGroups();
       // Like a click in the Group list, this also leaves a remote Group or the waiting list.
-      requestWorkspaceNavigation(() => (onSelectGroup ?? setSelectedGroupId)(groupId));
+      requestWorkspaceNavigation(() => {
+        (onSelectGroup ?? setSelectedGroupId)(groupId);
+        const ui = useUIStore.getState();
+        if (ui.isSmallScreen) ui.setSidebarOpen(false);
+      });
     } finally {
       setBusy("");
     }

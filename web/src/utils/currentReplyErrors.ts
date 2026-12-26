@@ -1,5 +1,6 @@
 import { isWebModelRuntime, type Actor, type ChatMessageData, type LedgerEvent } from "../types";
 import { shouldShowInConversation } from "../hooks/chat/chatTabBasics";
+import { startupInputGeneration } from "../hooks/useStartupInputWaiting";
 import { isConnectMessage, isCrossInstanceInboundMessage } from "./crossInstanceMessages";
 import { isFormalChatMessageEvent } from "./chatSend";
 import { hasRenderableChatMessageContent } from "./ledgerEventHandlers";
@@ -76,7 +77,28 @@ export function currentRecipientErrors(groupId: string, ev: LedgerEvent, actors:
 export type ReplyAttention = {
   errors?: string[];
   confirmations?: { id: string; runtime?: string; open: () => void }[];
+  startup?: { id: string; generation: string; open: () => void }[];
 };
+
+function waitingTerminal(actor: Actor): string {
+  if (
+    actor.enabled === false ||
+    actor.runtime_retired ||
+    actor.runtime_confirmation_paused ||
+    actor.runtime_confirmation_required ||
+    !localRuntime(actor) ||
+    reportsError(actor)
+  )
+    return "";
+  return startupInputGeneration(actor);
+}
+
+// A member can restart with the same registration and a different terminal.
+export function sameTerminalNotice(actor: Actor, current: Actor): boolean {
+  if (actor.runtime_confirmation_required) return current.runtime_confirmation_required === true;
+  const generation = waitingTerminal(actor);
+  return !!generation && generation === waitingTerminal(current);
+}
 
 // Each member gets at most one mark in the unfiltered live history. For plain
 // sends a later chat message is enough to withdraw it, even without a reply link.
@@ -90,7 +112,8 @@ export function currentReplyAttention(
   if (!events?.length) return result;
   const remaining = new Set(actors.filter(reportsError));
   for (const actor of terminals?.visible ?? []) {
-    if (actor.runtime_confirmation_required && localRuntime(actor)) remaining.add(actor);
+    if ((actor.runtime_confirmation_required && localRuntime(actor)) || waitingTerminal(actor))
+      remaining.add(actor);
   }
   const held = new Map<Actor, string>();
   const spoke = new Set<string>();
@@ -106,15 +129,21 @@ export function currentReplyAttention(
       const status = ev._obligation_status[actor.id];
       if (!status || ev.by === actor.id) continue;
       const pending = stillWaiting(ev, actor) && (status.reply_requested || !spoke.has(actor.id));
-      if (actor.runtime_confirmation_required) {
-        // Prefer the user's own held message. A handoff may be the only one.
-        if (pending && status.delivery_state === "claimed") {
+      if (actor.runtime_confirmation_required || waitingTerminal(actor)) {
+        // A startup gate alone says nothing about a particular delivery. Only a
+        // retryable failure proves that the attempt ended before submission.
+        const heldHere = actor.runtime_confirmation_required
+          ? status.delivery_state === "claimed"
+          : status.delivery_state === "failed" && status.waiting_reason === "not_submitted";
+        if (pending && heldHere) {
           if (ev.by === "user" || !held.has(actor)) held.set(actor, ev.id);
           if (ev.by !== "user") continue;
         }
+        remaining.delete(actor);
+        continue;
       }
       remaining.delete(actor);
-      if (!pending || actor.runtime_confirmation_required) continue;
+      if (!pending) continue;
       const attention = result.get(ev.id) ?? {};
       (attention.errors ??= []).push(actor.id);
       result.set(ev.id, attention);
@@ -123,11 +152,20 @@ export function currentReplyAttention(
   if (terminals) {
     for (const [actor, id] of held) {
       const attention = result.get(id) ?? {};
-      (attention.confirmations ??= []).push({
-        id: actor.id,
-        runtime: actor.effective_runtime || actor.runtime,
-        open: () => terminals.open(actor),
-      });
+      const open = () => terminals.open(actor);
+      if (actor.runtime_confirmation_required) {
+        (attention.confirmations ??= []).push({
+          id: actor.id,
+          runtime: actor.effective_runtime || actor.runtime,
+          open,
+        });
+      } else {
+        (attention.startup ??= []).push({
+          id: actor.id,
+          generation: startupInputGeneration(actor),
+          open,
+        });
+      }
       result.set(id, attention);
     }
   }

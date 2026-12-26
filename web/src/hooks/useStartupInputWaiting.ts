@@ -19,10 +19,19 @@ export function startupInputGeneration(actor?: Actor | null): string {
 /** Whether this Actor's terminal has been waiting for its startup input past the grace period. */
 export function useStartupInputWaiting(groupId: string, actor?: Actor | null): boolean {
   const generation = startupInputGeneration(actor);
+  const elapsed = useStartupInputDelay(groupId, actor?.id ?? "", generation);
+  // Qoder's terminal controls must be available at once for manual release.
+  return elapsed || (!!generation && actor?.runtime_startup_input?.manual_release === true);
+}
+
+/** Messages always allow time for an ordinary start, even for a manual-release terminal. */
+export function useStartupInputDelay(
+  groupId: string,
+  actorId: string,
+  generation: string,
+): boolean {
   // The process is per member; members of different Groups can share a name and start time.
-  const key = generation
-    ? [String(groupId || ""), String(actor?.id || ""), generation].join("\u0000")
-    : "";
+  const key = generation ? [groupId, actorId, generation].join("\u0000") : "";
   const [, rerender] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     if (!key) return;
@@ -40,9 +49,6 @@ export function useStartupInputWaiting(groupId: string, actor?: Actor | null): b
     return () => window.clearTimeout(timer);
   }, [key]);
   if (!key) return false;
-  // A terminal that never releases on its own (Qoder: CCCC cannot see when it is ready) is
-  // shown at once instead of after the grace period. The daemon marks it per running process.
-  if (actor?.runtime_startup_input?.manual_release) return true;
   const seen = firstSeenAt.get(key);
   return seen !== undefined && Date.now() - seen >= STARTUP_INPUT_WAIT_SHOWN_AFTER_MS;
 }

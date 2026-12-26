@@ -87,6 +87,8 @@ export interface VirtualMessageListProps {
   emptyMessage?: string;
   /** Offers an opening message for an empty chat; absent where it could reach the wrong people. */
   onUseStarter?: (text: string) => void;
+  quickAdd?: (fallback: React.ReactNode) => React.ReactNode;
+  memberNotices?: React.ReactNode;
   /** False means no request started; started requests continue to report state through props. */
   onLoadMore?: () => void | false | Promise<void | false>;
 }
