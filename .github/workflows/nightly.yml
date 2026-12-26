@@ -162,6 +162,14 @@ jobs:
           $env:PATH = (Join-Path $cli "node_modules/.bin") + ";" + $env:PATH
           python -IBu scripts/tests/managed_cli_turns.py --first-reply --keep-restart --require-keep --binary target/release/cccc.exe
 
+      - name: Check Chet instructions through npm Claude Code (loopback model, network available)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $env:PATH = (Join-Path $env:RUNNER_TEMP "managed-cli/node_modules/.bin") + ";" + $env:PATH
+          python -IBu scripts/tests/chet_claude.py --binary target/release/cccc.exe --compare 0.4.90
+
       - name: Send a first message to a Claude Code session opened in an ordinary shell (loopback model, network available)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh

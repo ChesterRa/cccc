@@ -102,10 +102,13 @@ pub(super) async fn cleanup(home: &HomeLayout, cwd: &Path) -> io::Result<()> {
         }
         Err(error) => return Err(error),
     }
-    match std::fs::remove_file(&owner.settings_path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+    let instructions = command::instructions_path(&owner.settings_path);
+    for file in [&owner.settings_path, &instructions] {
+        match std::fs::remove_file(file) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
     }
     std::fs::remove_file(path)
 }

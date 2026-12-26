@@ -240,12 +240,12 @@ impl AnalystSession {
             }
         };
         if purpose == SessionPurpose::VoiceSecretary {
-            launched
-                .cleanup_paths
-                .push(claude::settings_path(home, &settings_key));
-            launched
-                .cleanup_paths
-                .push(claude::secretary_owner_path(&binding.root)?);
+            let settings = claude::settings_path(home, &settings_key);
+            launched.cleanup_paths.extend([
+                claude::instructions_path(&settings),
+                settings,
+                claude::secretary_owner_path(&binding.root)?,
+            ]);
         }
         // A resumed job's saved options, model included, were verified
         // against these arguments before the session opened. Without its

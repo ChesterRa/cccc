@@ -114,18 +114,30 @@ pub(in crate::ops::codex_voice_analyst) fn prepare_with_host(
         "--mcp-config".into(),
         json!({"mcpServers":{"cccc":mcp_server}}).to_string(),
     ]);
+    if purpose == SessionPurpose::VoiceSecretary {
+        arguments.push("--strict-mcp-config".into());
+    }
+    // cmd.exe ends a command at the first line break, which would also drop
+    // the arguments after this one.
+    let batch = is_batch_launcher(&filename);
     match purpose {
         SessionPurpose::VoiceAnalyst => {
-            arguments.extend(["--append-system-prompt".into(), ANALYST_INSTRUCTIONS.into()])
+            append_instructions(
+                &mut arguments,
+                ANALYST_INSTRUCTIONS,
+                &settings_path,
+                batch.then_some(cwd),
+            )?;
         }
-        SessionPurpose::VoiceSecretary => arguments.extend([
-            "--strict-mcp-config".into(),
-            "--append-system-prompt".into(),
-            super::super::launch_secretary::INSTRUCTIONS.into(),
-        ]),
-        // A Windows batch launcher cannot carry line breaks in an argument. The
-        // first delivery still brings the rules there.
-        SessionPurpose::Actor if is_batch_launcher(&filename) => {}
+        SessionPurpose::VoiceSecretary => append_instructions(
+            &mut arguments,
+            super::super::launch_secretary::INSTRUCTIONS,
+            &settings_path,
+            batch.then_some(cwd),
+        )?,
+        // The first delivery still brings the rules to a member started
+        // through a batch launcher.
+        SessionPurpose::Actor if batch => {}
         SessionPurpose::Actor => {
             append_system_prompt(&mut arguments, &cccc_core::system_prompt::standing_rules());
         }
@@ -144,6 +156,57 @@ pub(in crate::ops::codex_voice_analyst) fn prepare_with_host(
 
 fn is_batch_launcher(filename: &str) -> bool {
     filename.ends_with(".cmd") || filename.ends_with(".bat")
+}
+
+/// `batch_cwd` is the working directory of a launch through a batch launcher,
+/// which gets the text in a file. Claude reads the file again whenever it wakes
+/// the session, even without CCCC, so it lives and dies with the settings.
+fn append_instructions(
+    arguments: &mut Vec<String>,
+    text: &str,
+    settings_path: &Path,
+    batch_cwd: Option<&Path>,
+) -> io::Result<()> {
+    const FILE_FLAG: &str = "--append-system-prompt-file";
+    let Some(cwd) = batch_cwd else {
+        append_system_prompt(arguments, text);
+        return Ok(());
+    };
+    // The user's own text may have line breaks too, and Claude uses only the
+    // last file, so this one carries everything, in the order Claude uses:
+    // file, then inline.
+    let mut parts = Vec::new();
+    if let Some(path) = take_last_value(arguments, FILE_FLAG) {
+        parts.push(std::fs::read_to_string(cwd.join(path))?);
+    }
+    parts.extend(take_last_value(arguments, "--append-system-prompt"));
+    parts.push(text.to_owned());
+    let path = instructions_path(settings_path);
+    cccc_core::fs::atomic_write(&path, parts.join("\n\n").as_bytes())?;
+    arguments.extend([FILE_FLAG.into(), path.to_string_lossy().into_owned()]);
+    Ok(())
+}
+
+/// Removes every use of a flag that takes a value and returns the last value,
+/// the one Claude would use. Parsed arguments always have the value.
+fn take_last_value(arguments: &mut Vec<String>, flag: &str) -> Option<String> {
+    let mut last = None;
+    let mut kept = Vec::with_capacity(arguments.len());
+    let mut given = std::mem::take(arguments).into_iter();
+    while let Some(argument) = given.next() {
+        if argument == flag {
+            last = given.next();
+        } else if let Some(value) = argument
+            .strip_prefix(flag)
+            .and_then(|rest| rest.strip_prefix('='))
+        {
+            last = Some(value.to_owned());
+        } else {
+            kept.push(argument);
+        }
+    }
+    *arguments = kept;
+    last
 }
 
 /// Adds text to Claude's system prompt after any the user's command already
@@ -195,10 +258,15 @@ pub(in crate::ops::codex_voice_analyst) fn settings_path(
         .join(format!("{}.json", &digest[..24]))
 }
 
+pub(in crate::ops::codex_voice_analyst) fn instructions_path(settings_path: &Path) -> PathBuf {
+    settings_path.with_extension("md")
+}
+
 pub(super) fn remove_settings_owner(home: &HomeLayout, settings_owner: &str) -> io::Result<()> {
     let digest = format!("{:x}", Sha256::digest(settings_owner.as_bytes()));
     let root = home.daemon_dir().join("claude-managed");
     remove_file_if_present(&root.join(format!("{}.json", &digest[..24])))?;
+    remove_file_if_present(&root.join(format!("{}.md", &digest[..24])))?;
     let path = root.join(&digest[..24]);
     match std::fs::remove_dir_all(path) {
         Ok(()) => Ok(()),
@@ -986,6 +1054,87 @@ mod tests {
         assert!(first.settings_path.is_file());
         remove_settings_owner(&home, "actor:g1:claude-1").expect("remove owner settings");
         assert!(!first.settings_path.exists());
+    }
+
+    #[test]
+    fn a_batch_launcher_gets_all_instructions_in_a_file_beside_the_settings() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let settings = settings_path(&home, "voice-analyst");
+        let file = instructions_path(&settings);
+        let text = ANALYST_INSTRUCTIONS;
+        std::fs::write(temp.path().join("mine.md"), "my\nfile").expect("user file");
+        for (given, before) in [
+            (vec![], ""),
+            (vec!["--append-system-prompt", "my\ntext"], "my\ntext\n\n"),
+            (vec!["--append-system-prompt-file=mine.md"], "my\nfile\n\n"),
+            (
+                vec![
+                    "--append-system-prompt=old",
+                    "--append-system-prompt=my\ntext",
+                    "--append-system-prompt-file",
+                    "mine.md",
+                ],
+                "my\nfile\n\nmy\ntext\n\n",
+            ),
+        ] {
+            let mut arguments = vec!["--model".to_owned(), "opus".to_owned()];
+            arguments.extend(given.into_iter().map(str::to_owned));
+            append_instructions(&mut arguments, text, &settings, Some(temp.path())).expect("file");
+            assert_eq!(
+                arguments,
+                [
+                    "--model",
+                    "opus",
+                    "--append-system-prompt-file",
+                    &file.to_string_lossy()
+                ]
+            );
+            assert_eq!(
+                std::fs::read_to_string(&file).expect("text"),
+                format!("{before}{text}")
+            );
+        }
+        let mut missing = vec!["--append-system-prompt-file=gone.md".to_owned()];
+        append_instructions(&mut missing, text, &settings, Some(temp.path()))
+            .expect_err("the user's file is not dropped silently");
+        remove_settings_owner(&home, "voice-analyst").expect("remove owner");
+        assert!(!file.exists());
+
+        let mut direct = vec!["--append-system-prompt".to_owned(), "mine".to_owned()];
+        append_instructions(&mut direct, text, &settings, None).expect("inline");
+        assert_eq!(direct[1], format!("mine\n\n{text}"));
+        assert!(direct.len() == 2 && !file.exists());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_line_break_cuts_a_batch_command_unless_the_instructions_are_in_a_file() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let settings = settings_path(&home, "voice-analyst");
+        let shim = temp.path().join("claude.cmd");
+        std::fs::write(&shim, "@echo off\r\n>\"%~dp0got.txt\" echo %*\r\n").expect("batch shim");
+        for batch in [false, true] {
+            let mut arguments = Vec::new();
+            append_instructions(
+                &mut arguments,
+                "first\n\nlast",
+                &settings,
+                batch.then_some(temp.path()),
+            )
+            .expect("text");
+            arguments.push("--bg".into());
+            let environment = cccc_runtime::unicode_environment().collect();
+            process_command(&shim.to_string_lossy(), &arguments, &environment)
+                .expect("command")
+                .status()
+                .await
+                .expect("run shim");
+            let got = std::fs::read_to_string(temp.path().join("got.txt")).expect("arguments");
+            assert!(got.contains("--append-system-prompt"), "{got}");
+            assert_eq!(got.contains("--bg"), batch, "{got}");
+        }
     }
 
     #[test]

@@ -129,6 +129,10 @@ pub(super) fn settings_path(home: &cccc_core::HomeLayout, owner: &str) -> PathBu
     command::settings_path(home, owner)
 }
 
+pub(super) fn instructions_path(settings: &Path) -> PathBuf {
+    command::instructions_path(settings)
+}
+
 /// The configuration directory, holding credentials and transcripts, that a
 /// managed launch with `environment` uses. `host` is the environment its
 /// launcher inherits; without one, this process's.
