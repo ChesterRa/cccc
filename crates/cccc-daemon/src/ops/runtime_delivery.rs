@@ -1034,6 +1034,23 @@ pub fn pending_sources(
     inbox::pending_deliveries(home, group, &actor.id, limit).map_err(OpError::io)
 }
 
+/// Read unsettled `claimed` deliveries from the Group ledger without mutating
+/// state or creating a lock file. The runtime delivery lock that
+/// `read_stranded_claims` expects is not needed here: callers run as Group
+/// reads, which exclude daemon writers, and a torn line returns an error.
+pub(super) fn unsettled_claims(
+    home: &HomeLayout,
+    group: &GroupDoc,
+) -> Result<Vec<(String, String, String)>, OpError> {
+    let store = GroupStore::new(home.clone()).map_err(OpError::io)?;
+    let ledger_path = store.ledger_path(&group.group_id).map_err(OpError::io)?;
+    let pending = read_stranded_claims(&ledger_path).map_err(OpError::io)?;
+    Ok(pending
+        .into_iter()
+        .map(|((actor_id, source_event_id), transport)| (actor_id, source_event_id, transport))
+        .collect())
+}
+
 #[cfg(test)]
 fn legacy_pending_sources(
     home: &HomeLayout,

@@ -22,6 +22,11 @@ pub enum GroupAction {
         /// Target Group ID.
         group_id: String,
     },
+    /// Report whether a Group has no known active, pending, or indeterminate work.
+    Quiet {
+        /// Target Group ID.
+        group_id: String,
+    },
     /// Update the Group title or topic.
     Update {
         /// Target Group ID; omit to use the current Group.

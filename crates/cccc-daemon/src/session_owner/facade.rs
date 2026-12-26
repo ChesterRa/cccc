@@ -588,6 +588,18 @@ pub(crate) fn recovery_groups() -> Vec<String> {
     super::controller::recovery_groups()
 }
 
+/// Whether a delivery recovery is pending for `group_id`; `None` when it
+/// cannot be determined.
+pub(crate) fn recovery_pending(group_id: &str) -> Option<bool> {
+    #[cfg(unix)]
+    return super::controller::recovery_pending(group_id);
+    #[cfg(not(unix))]
+    {
+        let _ = group_id;
+        Some(false)
+    }
+}
+
 pub(crate) fn recoveries(home: &HomeLayout, group: &str) -> io::Result<Vec<DeliveryRecovery>> {
     if enabled(home) {
         return super::controller::recoveries(home, group);
