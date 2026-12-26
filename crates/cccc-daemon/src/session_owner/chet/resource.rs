@@ -116,7 +116,14 @@ impl Holder {
             }
             let launch: Launch = serde_json::from_value(command["launch"].take())?;
             self.starting.store(true, Ordering::Release);
-            let result = runtime.block_on(Running::launch(home, launch));
+            let home = home.clone();
+            let task =
+                codex_voice_analyst::spawn_launch(
+                    async move { Running::launch(&home, launch).await },
+                );
+            let result = runtime
+                .block_on(task)
+                .unwrap_or_else(|error| Err(anyhow::anyhow!("Chet launch task failed: {error}")));
             if let Ok(session) = &result {
                 *self.current.lock().map_err(|_| OwnerUnavailable)? = Some(session.clone());
             }
@@ -462,5 +469,70 @@ impl Running {
             Action::Stop { .. } => unreachable!("retirement is serialized at the holder"),
         }
         Ok(Value::Null)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Grok exits with the thread that started it, and request threads end
+    /// after a few idle seconds.
+    #[test]
+    fn a_launch_starts_programs_from_the_managed_runtimes_threads() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        // A launch needs the CCCC program, which only the environment can give a test.
+        if std::env::var_os("CCCC_LAUNCHER_PATH").is_none() {
+            let launcher = temp.path().join("cccc");
+            std::fs::write(&launcher, "").expect("launcher");
+            let test = "session_owner::chet::resource::tests::a_launch_starts_programs_from_the_managed_runtimes_threads";
+            let status = std::process::Command::new(std::env::current_exe().expect("test program"))
+                .args(["--exact", test, "--nocapture"])
+                .env("CCCC_LAUNCHER_PATH", launcher)
+                .status()
+                .expect("child test");
+            assert!(status.success());
+            return;
+        }
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        home.initialize().expect("initialize");
+        let started_by = temp.path().join("started-by");
+        let program = temp.path().join("codex");
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\nfor task in /proc/$PPID/task/*; do\n  case \" $(cat \"$task/children\") \" in\n    *\" $$ \"*) cat \"$task/comm\" > '{}' ;;\n  esac\ndone\nexit 1\n",
+                started_by.display()
+            ),
+        )
+        .expect("program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let launch = json!({"op":"launch","launch":Launch {
+            config: LaunchConfig {
+                workdir: temp.path().into(),
+                runtime: ActorRuntime::Codex,
+                runtime_mode: Default::default(),
+                command: vec![program.to_string_lossy().into_owned()],
+                environment: BTreeMap::new(),
+                resume_thread_id: None,
+                grok_resume_workspace_path: None,
+            },
+            host: cccc_runtime::unicode_environment().collect(),
+            info: HeldLaunch {
+                runtime: ActorRuntime::Codex,
+                mode: Default::default(),
+                fingerprint: [0; 32],
+                linked: false,
+                grok_workspace: None,
+                identity: String::new(),
+                attempt: Uuid::new_v4(),
+            },
+        }});
+        let result = Holder::default().execute(&home, launch).expect("reply");
+        assert!(result.get("failure").is_some(), "{result}");
+        let thread = std::fs::read_to_string(&started_by).expect("the program ran");
+        // The kernel keeps 15 characters of "cccc-managed-agent".
+        assert_eq!(thread.trim(), "cccc-managed-ag");
     }
 }

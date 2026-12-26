@@ -77,6 +77,16 @@ pub(crate) fn managed_runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+/// Starts a launch on the runtime's own threads, which last as long as the
+/// process. `block_on` would run it on the caller instead, with a smaller stack,
+/// and Grok on Linux exits when the thread that started it does.
+pub(crate) fn spawn_launch<F>(launch: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: Future<Output: Send> + Send + 'static,
+{
+    managed_runtime().spawn(launch)
+}
+
 pub(crate) fn claude_confirmation_launch(error: &io::Error) -> Option<&claude::ConfirmationLaunch> {
     claude::confirmation_launch(error)
 }

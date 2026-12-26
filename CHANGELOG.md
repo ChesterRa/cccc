@@ -26,6 +26,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- On Linux, Chet running on Grok now stays up while CCCC is stopped for a restart or
+  update that keeps agents. Its Grok process ended about ten seconds after CCCC stopped,
+  which also cancelled an answer in progress.
 - An agent's direct message that named no recipient could go to every member of a
   conversation it already had, if you had added members to that conversation and set its
   default recipient to everyone. CCCC now refuses the message.
