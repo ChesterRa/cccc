@@ -34,6 +34,7 @@ const props: AppHeaderProps = {
   onOpenSettings: noop,
   canAccessAccount: true,
   onOpenAccount: noop,
+  onOpenPhoneAccess: noop,
   onOpenMobileMenu: noop,
 };
 let root: Root;
@@ -114,21 +115,32 @@ describe("header settings menu", () => {
     expect(document.querySelector("[data-app-settings-menu]")).toBeNull();
   });
 
-  it("leads with the account and all settings, then the appearance choices", async () => {
+  it("goes from the menu to opening CCCC on a phone", async () => {
+    const onOpenPhoneAccess = vi.fn();
+    await mount({ onOpenPhoneAccess });
+    const panel = await openMenu();
+    await act(async () => buttonByText(panel, "openOnPhone").click());
+    expect(onOpenPhoneAccess).toHaveBeenCalledOnce();
+    expect(document.querySelector("[data-app-settings-menu]")).toBeNull();
+  });
+
+  it("leads with the account, the phone and all settings, then the appearance choices", async () => {
     await mount({});
     const panel = await openMenu();
     const order = [
       ...panel.querySelectorAll(
-        "[data-app-settings-account], [data-app-settings-open-all], [data-appearance-preferences]",
+        "[data-app-settings-account], [data-app-settings-phone], [data-app-settings-open-all], [data-appearance-preferences]",
       ),
     ].map((element) =>
       element.hasAttribute("data-app-settings-account")
         ? "account"
-        : element.hasAttribute("data-app-settings-open-all")
-          ? "all settings"
-          : "appearance",
+        : element.hasAttribute("data-app-settings-phone")
+          ? "phone"
+          : element.hasAttribute("data-app-settings-open-all")
+            ? "all settings"
+            : "appearance",
     );
-    expect(order).toEqual(["account", "all settings", "appearance"]);
+    expect(order).toEqual(["account", "phone", "all settings", "appearance"]);
   });
 
   it("keeps browser preferences usable without granting settings or account access", async () => {
@@ -140,6 +152,7 @@ describe("header settings menu", () => {
       ).not.toBeNull();
     }
     expect(buttonByText(panel, "account")).toBeUndefined();
+    expect(buttonByText(panel, "openOnPhone")).toBeUndefined();
     expect(buttonByText(panel, "allSettings").disabled).toBe(true);
     await act(async () => root.render(<AppHeader {...props} canAccessAccount={false} />));
     const scoped = await openMenu();

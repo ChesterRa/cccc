@@ -552,7 +552,8 @@ export function SettingsModal({
     if (nextScope === "global") {
       setScope("global");
       setAccountReturnToWebAccess(false);
-      setFocusReachOnOpen(false);
+      // Whoever asks for this page from outside came for remote access, not the overview.
+      setFocusReachOnOpen(nextTab === "webAccess");
       if (nextTab) setGlobalTab(nextTab as GlobalTabId);
     } else if (nextScope === "group") {
       setScope("group");

@@ -27,6 +27,7 @@ const props: AppHeaderProps = {
   onOpenSettings: noop,
   canAccessAccount: false,
   onOpenAccount: noop,
+  onOpenPhoneAccess: noop,
   onOpenMobileMenu: noop,
 };
 let host: HTMLDivElement;

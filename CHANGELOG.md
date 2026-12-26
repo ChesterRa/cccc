@@ -11,12 +11,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - A dot beside a Group's name shows that an agent has sent you a message there that you have
   not seen yet, and the phone's menu button shows it too. Reading the message clears the dot
   on your other screens as well. A page left open on its own does not clear it.
+- **Settings and more** on a computer now has **Open on your phone**. It opens the page where you
+  link an account, turn on remote access and scan the code.
 
 ### Changed
 
 - The Group list now also shows how many running agents report an error, for example at a
   usage limit, including in Groups you do not have open and on a phone. The note goes away
   when the agent starts working again.
+- The Account and Web Access pages now say, before you link a CCCC account, that it lets you
+  open CCCC on this computer from your phone.
 
 ### Fixed
 

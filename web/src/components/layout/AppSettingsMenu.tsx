@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AccountIcon, SettingsIcon } from "../Icons";
+import { AccountIcon, SettingsIcon, SmartphoneIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { AppearancePreferences, type AppearancePreferencesProps } from "./AppearancePreferences";
@@ -11,6 +11,7 @@ export function AppSettingsMenu({
   accountLabel,
   canOpenSettings,
   onOpenAccount,
+  onOpenPhoneAccess,
   onOpenSettings,
   ...appearance
 }: AppearancePreferencesProps & {
@@ -18,6 +19,7 @@ export function AppSettingsMenu({
   accountLabel?: string | null;
   canOpenSettings: boolean;
   onOpenAccount: () => void;
+  onOpenPhoneAccess: () => void;
   onOpenSettings: () => void;
 }) {
   const { t } = useTranslation("layout");
@@ -108,6 +110,23 @@ export function AppSettingsMenu({
                 </span>
               ) : null}
             </span>
+          </button>
+        ) : null}
+        {/* Remote access lives under Web Access, a name few people connect with their phone. */}
+        {canAccessAccount ? (
+          <button
+            type="button"
+            className={row}
+            onClick={() => openDialog(onOpenPhoneAccess)}
+            data-app-settings-phone
+          >
+            <span
+              aria-hidden="true"
+              className="flex size-8 shrink-0 items-center justify-center text-[var(--color-text-secondary)]"
+            >
+              <SmartphoneIcon size={17} />
+            </span>
+            <span className="flex-1">{t("openOnPhone")}</span>
           </button>
         ) : null}
         <button

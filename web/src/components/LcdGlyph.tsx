@@ -1,6 +1,6 @@
 // Selected Pixelarticons 2.4.2 paths, MIT, Copyright (c) 2019 Gerrit Halfmann.
 // See /ui/licenses/logos/Pixelarticons-MIT.txt. The maximize, minimize, pin, columns-2,
-// square-frame and list-checks glyphs, the upward arrow on archive-restore and the arrows on
+// square-frame, list-checks and smartphone glyphs, the upward arrow on archive-restore and the arrows on
 // file-link and folder-link are original.
 const paths = {
   search: [
@@ -64,6 +64,7 @@ const paths = {
     "M11 11h2v8h-2zM9 13h2v2H9zm4 0h2v2h-2zm-6 2h2v2H7zm8 0h2v2h-2z",
   ],
   trash: ["M18 22H6V20H18V22ZM9 6H15V4H17V6H22V8H20V20H18V8H6V20H4V8H2V6H7V4H9V6ZM15 4H9V2H15V4Z"],
+  smartphone: ["M7 2h10v2H7zm0 18h10v2H7zM5 4h2v16H5zm12 0h2v16h-2zm-6 12h2v2h-2z"],
   monitor: ["M4 2h16v2H4zm0 14h16v2H4zM2 4h2v12H2zm18 0h2v12h-2zm-9 14h2v2h-2zm-3 2h8v2H8z"],
   lock: ["M5 8h14v2H5zm0 12h14v2H5zM3 10h2v10H3zm16 0h2v10h-2zM7 4h2v4H7zm2-2h6v2H9zm6 2h2v4h-2z"],
   "circle-info": [

@@ -166,9 +166,9 @@ On desktop, Group editing, search, context and runtime controls stay directly in
 in CCCC Connect. The settings entry manages the current Group; the sidebar menu manages the Group
 whose menu you opened. Only incoming invitations ask which local Group should accept
 the connection.
-**Settings and more** opens with your account, where your access includes it, the full
-settings entry and **Help and feedback**, then Appearance:
-theme and language stay in view. **Help and feedback** opens a page with links to GitHub Issues,
+**Settings and more** opens with your account and **Open on your phone**, where your access
+includes them, the full settings entry and **Help and feedback**, then Appearance:
+theme and language stay in view. **Open on your phone** leads to [remote access](#remote-access). **Help and feedback** opens a page with links to GitHub Issues,
 Telegram and Discord; what you post in any of them is public. **More appearance settings** unfolds the colors of the
 theme in use, body font, message area width, motion, ‘Waiting for you’ indicators and
 text size. The menu opens folded each time. A choice applies with one click or tap and
@@ -2226,8 +2226,9 @@ Your computer gets a fixed HTTPS address you can open from other networks. It su
 you can save it to the Home Screen and turn on notifications.
 
 Managed remote access is available on Linux, macOS and Windows x64. To use it,
-open **Settings → This instance → Web Access** and link this installation
-to your CCCC account in the Reach section. Approve the request on the website,
+open **Settings and more → Open on your phone** on a computer, or
+**Settings → This instance → Web Access**. Select **Set up remote access** to link this
+computer to your CCCC account. Approve the request on the website,
 then return to the same local panel. Linking from the computer itself creates an
 administrator Access Token if there was none; copy it under **Access Tokens** to sign in
 on another device. If the panel asks for a token, create one there. Choose

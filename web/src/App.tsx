@@ -728,6 +728,7 @@ export default function App({
           hostStatusAllowed={hostStatusAllowed}
           accountLabel={connectEmbedded ? embeddedAccountLabel : connect.accountLabel}
           onOpenAccount={() => openSettingsTarget({ scope: "global", tab: "account" })}
+          onOpenPhoneAccess={() => openSettingsTarget({ scope: "global", tab: "webAccess" })}
           onOpenMobileMenu={() => openModal("mobileMenu")}
           appendComposerFiles={handleAppendComposerFiles}
           setMentionFilter={setMentionFilter}

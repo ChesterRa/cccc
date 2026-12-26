@@ -31,6 +31,7 @@ const headerProps: AppHeaderProps = {
   onOpenSettings: noop,
   canAccessAccount: true,
   onOpenAccount: noop,
+  onOpenPhoneAccess: noop,
   onOpenMobileMenu: noop,
 };
 

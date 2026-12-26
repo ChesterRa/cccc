@@ -241,22 +241,7 @@ export function AccountTab({
         ) : null}
 
         <div className={settingsWorkspacePanelClass(isDark)}>
-          <h4 className="text-sm font-semibold text-[var(--color-text-primary)]">CCCC Connect</h4>
-          <p className="mt-1 text-xs leading-5 text-[var(--color-text-muted)]">
-            {t("account.connect.description")}
-          </p>
-          {kind === "linked" ? (
-            <ConnectStatus
-              key={`${accountOrigin}/${membership?.device_id}`}
-              active={isActive}
-              deviceId={membership?.device_id || ""}
-              refreshedAt={membership?.checked_at || ""}
-            />
-          ) : null}
-          <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
-            {t("account.connect.webAccess")}
-          </p>
-          <div className="mt-4 flex flex-col gap-3 border-t border-[var(--glass-border-subtle)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h4 className="text-sm font-semibold text-[var(--color-text-primary)]">
                 {t("webAccess.reach.title")}
@@ -286,6 +271,23 @@ export function AccountTab({
                 ? t("account.continueWebAccess")
                 : t("account.openWebAccess")}
             </button>
+          </div>
+          <div className="mt-4 border-t border-[var(--glass-border-subtle)] pt-4">
+            <h4 className="text-sm font-semibold text-[var(--color-text-primary)]">CCCC Connect</h4>
+            <p className="mt-1 text-xs leading-5 text-[var(--color-text-muted)]">
+              {t("account.connect.description")}
+            </p>
+            {kind === "linked" ? (
+              <ConnectStatus
+                key={`${accountOrigin}/${membership?.device_id}`}
+                active={isActive}
+                deviceId={membership?.device_id || ""}
+                refreshedAt={membership?.checked_at || ""}
+              />
+            ) : null}
+            <p className="mt-2 text-xs leading-5 text-[var(--color-text-muted)]">
+              {t("account.connect.webAccess")}
+            </p>
           </div>
         </div>
 

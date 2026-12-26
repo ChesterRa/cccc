@@ -99,10 +99,11 @@ remaining Agents. Return to **Messages** to read replies or continue the discuss
 CCCC keeps running on your computer. With a CCCC account, that computer gets a fixed HTTPS
 address you can open from other networks. This works on Linux, macOS and Windows x64.
 
-1. On the computer, open **Settings and more → Account** and select **Sign in & link this
-   installation**. Open the approval page, sign in and approve.
-2. Back in CCCC, select **Continue to Web Access**, then **Turn on remote access**. Wait until
-   the page shows the public address.
+1. On the computer, open **Settings and more → Open on your phone**. If you don't see it, open
+   **Settings → This instance → Web Access**. Select **Set up remote access**, open the approval
+   page, sign in and approve.
+2. Back on the same page in CCCC, select **Turn on remote access**. Wait until it shows the
+   public address.
 3. Open **Access Tokens** on the same page and select **Copy token** for the administrator.
    Linking from the computer itself creates this token if there was none. It gives full access
    to CCCC on this computer, so move it to the phone privately, for example with a password

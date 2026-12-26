@@ -63,6 +63,7 @@ describe("appearance choices inside their real hosts", () => {
           canAccessAccount
           canOpenSettings
           onOpenAccount={noop}
+          onOpenPhoneAccess={noop}
           onOpenSettings={noop}
         />
       ) : (

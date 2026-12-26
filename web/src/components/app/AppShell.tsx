@@ -112,6 +112,7 @@ type AppShellProps = {
   hostStatusAllowed: boolean;
   accountLabel?: string | null;
   onOpenAccount: () => void;
+  onOpenPhoneAccess: () => void;
   onOpenMobileMenu: () => void;
   appendComposerFiles: (files: File[]) => void;
   setMentionFilter: React.Dispatch<React.SetStateAction<string>>;
@@ -203,6 +204,7 @@ export function AppShell({
   hostStatusAllowed,
   accountLabel,
   onOpenAccount,
+  onOpenPhoneAccess,
   onOpenMobileMenu,
   appendComposerFiles,
   setMentionFilter,
@@ -385,6 +387,7 @@ export function AppShell({
                 canAccessAccount={canAccessAccount}
                 accountLabel={accountLabel}
                 onOpenAccount={onOpenAccount}
+                onOpenPhoneAccess={onOpenPhoneAccess}
                 onOpenMobileMenu={onOpenMobileMenu}
                 hostStatusAllowed={hostStatusAllowed}
                 voiceKey={voiceMenuKey}

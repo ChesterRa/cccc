@@ -56,6 +56,7 @@ import {
   Search,
   Send,
   Settings2,
+  Smartphone,
   Sparkles,
   Square,
   SquareTerminal,
@@ -173,6 +174,7 @@ export const CameraIcon = createIcon(Camera, 1.9, "camera");
 export const ReplyIcon = createIcon(Reply, 1.5, "undo");
 export const AlertIcon = createIcon(CircleAlert, 2, "square-alert");
 export const AccountIcon = createIcon(CircleUserRound, 1.8, "user");
+export const SmartphoneIcon = createIcon(Smartphone, 1.5, "smartphone");
 export const InfoIcon = createIcon(Info, 2, "circle-info");
 export const ImageIcon = createIcon(Image, 1.5, "image");
 export const FileIcon = createIcon(File, 1.5, "file");
