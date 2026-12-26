@@ -765,6 +765,7 @@
   "any": "不限",
   "loadOlderResults": "加载更早的结果",
   "noResults": "无结果",
+  "noRecentUserMessages": "最近的消息里没有和你有关的",
   "noResultsHint": "试试换个关键词或筛选条件。",
   "replyToSender": "回复 {{name}}",
   "openMessageContext": "打开消息上下文",

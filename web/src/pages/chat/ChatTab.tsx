@@ -373,6 +373,7 @@ export function ChatTab({
     chatHighlightEventId,
     isLoadingHistory,
     hasMoreHistory,
+    userHistoryCursor,
     loadMoreHistory,
     chatEmptyState,
 
@@ -2105,6 +2106,9 @@ export function ChatTab({
                               onScrollSnapshot={handleScrollSnapshot}
                               isLoadingHistory={listIsLoadingHistory}
                               hasMoreHistory={listHasMoreHistory}
+                              userHistoryCursor={
+                                chatCovered || showSearch ? undefined : userHistoryCursor
+                              }
                               hasActiveFilters={hasChatFilter && !chatWindowProps}
                               isFilteredEmpty={isFilteredEmptyState}
                               emptyMessage={

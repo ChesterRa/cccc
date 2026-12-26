@@ -765,6 +765,7 @@
   "any": "Any",
   "loadOlderResults": "Load older results",
   "noResults": "No results",
+  "noRecentUserMessages": "No recent messages to or from you",
   "noResultsHint": "Try different keywords or filters.",
   "replyToSender": "Reply to {{name}}",
   "openMessageContext": "Open message context",

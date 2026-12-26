@@ -166,6 +166,100 @@ const props = (): VirtualMessageListProps => ({
 const anchorMarked = () =>
   host.querySelector('[data-message-id="m1"]')!.hasAttribute("data-highlighted");
 
+const userPage = async (
+  load: () => void,
+  cursor: string | null,
+  overrides: Partial<VirtualMessageListProps> = {},
+) => {
+  await act(async () =>
+    root.render(
+      <VirtualMessageList
+        {...props()}
+        viewKey="g1:live:user:[]"
+        initialScrollAnchorId={undefined}
+        hasActiveFilters
+        hasMoreHistory
+        isFilteredEmpty
+        messages={[]}
+        userHistoryCursor={cursor}
+        onLoadMore={load}
+        {...overrides}
+      />,
+    ),
+  );
+  await act(async () => flushFrames());
+};
+
+it("advances through empty matches by the raw cursor, once each", async () => {
+  const load = vi.fn();
+  for (let page = 0; page < 3; page++) {
+    await userPage(load, String(page), { isLoadingHistory: true });
+    expect(load).toHaveBeenCalledTimes(page);
+    await userPage(load, String(page));
+    expect(load).toHaveBeenCalledTimes(page + 1);
+  }
+  expect(host.textContent).toContain("noRecentUserMessages");
+  host.querySelector("button")!.click();
+  expect(load).toHaveBeenCalledTimes(4);
+  await userPage(load, "2", { viewKey: "g2:live:user:[]", groupId: "g2" });
+  expect(load).toHaveBeenCalledTimes(5);
+});
+
+it("leaves older results available at the automatic limit", async () => {
+  const load = vi.fn();
+  await userPage(load, null);
+  expect(load).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("noRecentUserMessages");
+  host.querySelector("button")!.click();
+  expect(load).toHaveBeenCalledOnce();
+});
+
+it.each(["next", null])(
+  "shows the newest message once a page fills the screen, also the last automatic one (%s)",
+  async (cursor) => {
+    const rows = { messages: props().messages, isFilteredEmpty: false };
+    viewportHeight = 1000;
+    await userPage(vi.fn(), "first", rows);
+    for (let left = 60; left && frames.size; left--) await act(async () => flushFrames());
+    expect(frames.size).toBe(0);
+    scrollToBottom.mockClear();
+    viewportHeight = 400;
+    await userPage(vi.fn(), cursor, rows);
+    expect(scrollToBottom).toHaveBeenCalled();
+  },
+);
+
+it("stops on an unanswered page and leaves a manual retry, without claiming history ran out", async () => {
+  const load = vi.fn();
+  await userPage(load, "first");
+  await userPage(load, "first", { isLoadingHistory: true });
+  await userPage(load, "first");
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain("loadOlderResults");
+  expect(host.textContent).toContain("noRecentUserMessages");
+  await userPage(load, "end", { hasMoreHistory: false });
+  expect(host.textContent).toContain("noResults");
+  expect(host.textContent).not.toContain("loadOlderResults");
+});
+
+it("fills a short list, but leaves even a slightly scrollable one and a reader's place alone", async () => {
+  const load = vi.fn();
+  const rows = { messages: props().messages, isFilteredEmpty: false };
+  viewportHeight = 1000;
+  await userPage(load, "a", rows);
+  expect(load).toHaveBeenCalledOnce();
+  viewportHeight = 960;
+  await userPage(load, "b", rows);
+  expect(load).toHaveBeenCalledOnce();
+  viewportHeight = 1000;
+  await userPage(load, "c", { ...rows, viewKey: "anchor", initialScrollAnchorId: "m1" });
+  expect(load).toHaveBeenCalledOnce();
+  await userPage(load, "d", { ...rows, viewKey: "touch", isLoadingHistory: true });
+  host.querySelector('[role="log"]')!.dispatchEvent(new Event("wheel"));
+  await userPage(load, "d", { ...rows, viewKey: "touch" });
+  expect(load).toHaveBeenCalledOnce();
+});
+
 it("opens on its place although the list scrolls itself before that frame", async () => {
   await act(async () => root.render(<VirtualMessageList {...props()} />));
   // As when the virtualizer applies its initial offset: a scroll away from the bottom cancels

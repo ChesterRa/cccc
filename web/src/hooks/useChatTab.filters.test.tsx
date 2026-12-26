@@ -115,6 +115,67 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+it("offers the oldest unfiltered chat cursor only on the live User-related tab", async () => {
+  const group = useGroupStore.getState();
+  await act(async () =>
+    group.setEvents(
+      [
+        { kind: "group.create", id: "metadata" },
+        { ...message("first", "worker"), data: { text: "internal", to: ["leader"] } },
+        message("2", "leader"),
+      ],
+      "a",
+    ),
+  );
+  expect(chat.userHistoryCursor).toBeUndefined();
+  await act(async () => chat.setChatFilter("user"));
+  expect(chat.chatMessages.map((event) => event.id)).toEqual(["2"]);
+  expect(chat.userHistoryCursor).toBe("first");
+  await act(async () => chat.setChatSenderFilter(["leader"]));
+  expect(chat.userHistoryCursor).toBeUndefined();
+  await act(async () => chat.setChatSenderFilter([]));
+  expect(chat.userHistoryCursor).toBe("first");
+  await act(async () => useUIStore.getState().setGroupWorkView("a", "terminals"));
+  expect(chat.userHistoryCursor).toBeUndefined();
+  await act(async () => useUIStore.getState().setGroupWorkView("a", "messages"));
+  const bucket = useGroupStore.getState().chatByGroup.a;
+  await act(async () =>
+    useGroupStore.setState({ chatByGroup: { a: { ...bucket, hasLoadedTail: false } } }),
+  );
+  expect(chat.userHistoryCursor).toBeUndefined();
+});
+
+it("limits automatic reads by the history still in memory and refills after eviction", async () => {
+  const load = vi.spyOn(useGroupStore.getState(), "loadMoreHistory").mockResolvedValue(undefined);
+  const group = useGroupStore.getState();
+  const page = Array.from({ length: 600 }, (_, index) => message(String(index), "worker"));
+  await act(async () => chat.setChatFilter("user"));
+  await act(async () => group.setEvents(page.slice(1), "a"));
+  expect(chat.userHistoryCursor).toBe("1");
+  await act(async () => group.setEvents(page, "a"));
+  expect(chat.userHistoryCursor).toBeNull();
+  await act(async () => chat.setChatFilter("all"));
+  await act(async () => chat.setChatFilter("user"));
+  expect(chat.userHistoryCursor).toBeNull();
+  await chat.loadMoreHistory?.();
+  expect(load).toHaveBeenCalledWith("a");
+
+  for (let i = 0; i < 8; i++) {
+    await act(async () => group.setSelectedGroupId("other-" + i));
+  }
+  expect(useGroupStore.getState().chatByGroup.a).toBeUndefined();
+  await act(async () => group.setSelectedGroupId("a"));
+  const bucket = useGroupStore.getState().chatByGroup.a;
+  await act(async () =>
+    useGroupStore.setState({
+      chatByGroup: {
+        a: { ...bucket, events: page.slice(-120), hasLoadedTail: true, hasMoreHistory: true },
+      },
+    }),
+  );
+  expect(chat.userHistoryCursor).toBe("480");
+});
+
 it("keeps sender history separate, then restores complete raw history on clear", async () => {
   const workBefore = chat.liveWorkEvents;
   await act(async () => chat.setChatSenderFilter(["leader"]));

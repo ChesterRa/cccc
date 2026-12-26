@@ -190,6 +190,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     inChatWindow: false,
     isLoadingHistory: false,
     hasMoreHistory: false,
+    userHistoryCursor: undefined,
     loadMoreHistory: undefined,
     chatEmptyState: captured.emptyGroup ? "business_empty" : "ready",
     busy: "",

@@ -513,6 +513,12 @@ Reconnect catch-up also covers messages beyond the bounded raw cache. Live arriv
 are confirmed through a batched cursor read before joining the filtered rows, so
 an older replay cannot appear as the newest message. Failed reads keep a retry
 action; changing the filter or Group discards the departed view's pending reads.
+
+Open **User-related** without a sender filter to see recent messages to or from you.
+If they fill less than one screen, CCCC reads earlier pages until the list scrolls,
+history runs out or the Group has about 600 messages loaded, including messages between agents.
+If a read fails, use **Load older results** to try again.
+
 When a filtered list has earlier pages, **Load older results** above the messages reads another
 page, even if only a few messages are visible or a page has no matches. A short **All** list offers
 the same action when older messages remain.

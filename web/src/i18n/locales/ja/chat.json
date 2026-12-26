@@ -765,6 +765,7 @@
   "any": "すべて",
   "loadOlderResults": "古い結果を読み込む",
   "noResults": "結果はありません",
+  "noRecentUserMessages": "最近のメッセージに、あなたとのやり取りはありません",
   "noResultsHint": "別のキーワードや絞り込み条件を試してください。",
   "replyToSender": "{{name}}に返信",
   "openMessageContext": "メッセージコンテキストを開く",

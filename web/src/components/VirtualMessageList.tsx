@@ -131,6 +131,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   onSendScrollRequestConsumed,
   isLoadingHistory = false,
   hasMoreHistory = true,
+  userHistoryCursor,
   hasActiveFilters = false,
   isFilteredEmpty = false,
   emptyMessage,
@@ -305,6 +306,8 @@ const VirtualMessageListInner = function VirtualMessageListInner({
   // to the latest then has nothing to do until such a message is counted. Any scroll proves the
   // list scrolls; a virtual list is long, though it may lack its height while it measures.
   const [unscrollable, setUnscrollable] = useState(false);
+  // An empty string means no attempt yet, null leaves this view to the reader.
+  const fillingFrom = useRef<string | null>("");
   useLayoutEffect(() => {
     const el = parentRef.current;
     setUnscrollable(!!el && !shouldVirtualize && el.scrollHeight - el.clientHeight < 8);
@@ -346,6 +349,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       const item = row.getBoundingClientRect();
       if (item.top < box.top + topInset - 1 || item.bottom > box.bottom - bottomInset + 1)
         return false;
+      fillingFrom.current = null;
       markArrival(eventId);
       return true;
     },
@@ -651,6 +655,45 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     if (contentRef.current) observer.observe(contentRef.current);
     return () => observer.disconnect();
   }, [bottomInset, displayMessages.length, shouldVirtualize, topInset]);
+
+  // This list is keyed by Group and filter. Fill a short first screen one page at a time,
+  // without treating it like a scroll up (which detaches the reader from the latest message).
+  const fillUserHistory = useEffectEvent(() => {
+    const el = parentRef.current;
+    if (
+      !el?.clientHeight ||
+      userHistoryCursor === undefined ||
+      !onLoadMore ||
+      isLoadingHistory ||
+      initialScrollAnchorId ||
+      initialScrollTargetId ||
+      followModeRef.current !== "follow" ||
+      engagedRef.current ||
+      fillingFrom.current === null ||
+      fillingFrom.current === userHistoryCursor
+    )
+      return;
+
+    if (displayMessages.length && el.scrollHeight > el.clientHeight + 1) {
+      if (fillingFrom.current) scheduleForceStickToBottom();
+      fillingFrom.current = null;
+      return;
+    }
+    if (!userHistoryCursor || !hasMoreHistory) return;
+    // On a failed read the cursor stays here. Leave another attempt to the button.
+    fillingFrom.current = userHistoryCursor;
+    void onLoadMore();
+  });
+  // Start the next page before painting an empty result between two reads.
+  useLayoutEffect(() => {
+    if (userHistoryCursor === undefined || isLoadingHistory) return;
+    if (!document.hidden) return fillUserHistory();
+    const resume = () => {
+      if (!document.hidden) fillUserHistory();
+    };
+    document.addEventListener("visibilitychange", resume);
+    return () => document.removeEventListener("visibilitychange", resume);
+  }, [userHistoryCursor, isLoadingHistory, shortForHistory]);
 
   const applyRestoredAnchor = useCallback(
     ({ anchorId, offsetPx }: { anchorId: string; offsetPx: number }) => {
@@ -1645,7 +1688,12 @@ const VirtualMessageListInner = function VirtualMessageListInner({
             isLoadingHistory={isLoadingHistory}
             hasMoreHistory={hasMoreHistory}
             isFilteredEmpty={isFilteredEmpty}
-            emptyMessage={emptyMessage}
+            emptyMessage={
+              emptyMessage ??
+              (userHistoryCursor !== undefined && hasMoreHistory
+                ? t("noRecentUserMessages")
+                : undefined)
+            }
             runningMembers={actors.filter(isRunningMember).length}
             soleMember={actors.length === 1}
             onUseStarter={onUseStarter}

@@ -31,6 +31,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ### Fixed
 
+- **User-related** could say there were no results when agents had exchanged many messages
+  since the last one to or from you. It now looks further back automatically and tells you
+  when only recent messages have been checked.
 - If an agent's terminal was waiting for you while it started, for example to trust the
   folder, the hint on the messages page guessed that it needed a sign-in, and disappeared
   once you sent a message, although that message was still waiting. When the terminal

@@ -81,6 +81,8 @@ export interface VirtualMessageListProps {
   onSendScrollRequestConsumed?: (requestId: number) => void;
   isLoadingHistory?: boolean;
   hasMoreHistory?: boolean;
+  /** Oldest chat ID in User-related, null at the automatic limit, absent in other views. */
+  userHistoryCursor?: string | null;
   /** The live list is narrowed by a message or sender filter. */
   hasActiveFilters?: boolean;
   isFilteredEmpty?: boolean;
