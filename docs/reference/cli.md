@@ -208,10 +208,10 @@ cccc reach off         # Stop publication without removing local identity
 serves the authenticated Web surface through the tunnel; it does not upload your
 repository or your ledger.
 
-The token-bearing Web URL is shown here; keep it private. ChatGPT/Web Model
-connector credentials are agent-specific and are managed from that agent's Web
-Model settings. Windows helper installation is not included in this release
-candidate, so Reach is unavailable there.
+The Web URL contains no token. Sign in to that CCCC instance to use it.
+ChatGPT/Web Model connector credentials are agent-specific and are managed from
+that agent's Web Model settings. The helper is provided for Linux, macOS and
+Windows x64.
 
 ### `cccc connect`
 

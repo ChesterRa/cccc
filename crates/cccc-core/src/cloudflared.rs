@@ -65,6 +65,11 @@ pub fn artifact_for(system: &str, machine: &str) -> Option<Artifact> {
             artifact_sha256: "9042c2c5d8b2de78e60f313d5fb31b6c5c1cebde787a3caf1f2c9588084ac442",
             binary_sha256: "b61054d3d6326ea558cb49826eebf5676e0d0a36d51b546975096ca3e0e3c89d",
         }),
+        ("windows", "x86_64" | "amd64") => Some(Artifact {
+            name: "cloudflared-windows-amd64.exe",
+            artifact_sha256: "c29eee2b121f5436a642eed69fd9767da7e7b8c510fa50aaa130337f931357b5",
+            binary_sha256: "c29eee2b121f5436a642eed69fd9767da7e7b8c510fa50aaa130337f931357b5",
+        }),
         _ => None,
     }
 }
@@ -73,7 +78,8 @@ pub fn binary_path(home: &HomeLayout) -> PathBuf {
     home.root()
         .join("libexec")
         .join("cloudflared")
-        .join("cloudflared")
+        // Windows starts only a file whose name ends in .exe.
+        .join(format!("cloudflared{}", std::env::consts::EXE_SUFFIX))
 }
 
 pub fn install_dir(home: &HomeLayout) -> PathBuf {
@@ -250,13 +256,15 @@ mod tests {
     }
 
     #[test]
-    fn pins_linux_and_darwin_only() {
+    fn pins_linux_darwin_and_windows() {
         let linux = artifact_for("linux", "x86_64").expect("linux");
         assert_eq!(linux.artifact_sha256, linux.binary_sha256);
         let darwin = artifact_for("darwin", "arm64").expect("darwin");
         assert_ne!(darwin.artifact_sha256, darwin.binary_sha256);
         assert_eq!(artifact_for("darwin", "aarch64"), Some(darwin));
-        assert!(artifact_for("windows", "x86_64").is_none());
+        let windows = artifact_for("windows", "x86_64").expect("windows");
+        assert_eq!(windows.artifact_sha256, windows.binary_sha256);
+        assert!(artifact_for("windows", "aarch64").is_none());
     }
 
     #[test]

@@ -159,14 +159,11 @@ pub(super) fn process_is_alive(pid: u32) -> bool {
 
 #[cfg(windows)]
 pub(super) fn process_is_alive(pid: u32) -> bool {
-    cccc_runtime::background_command("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
-        .output()
-        .is_ok_and(|output| {
-            output.status.success()
-                && !String::from_utf8_lossy(&output.stdout).contains("No tasks are running")
-                && String::from_utf8_lossy(&output.stdout).contains(&pid.to_string())
-        })
+    // As on Unix, a process this user cannot query still exists.
+    cccc_windows_process::creation_time(pid).map_or_else(
+        |error| error.kind() != std::io::ErrorKind::NotFound,
+        |_| true,
+    )
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -240,21 +237,9 @@ fn process_executable(pid: u32) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn process_executable(pid: u32) -> Option<PathBuf> {
-    cccc_runtime::background_command("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &format!("(Get-CimInstance Win32_Process -Filter 'ProcessId = {pid}').ExecutablePath"),
-        ])
-        .output()
+    cccc_windows_process::image_path(pid)
+        .and_then(std::fs::canonicalize)
         .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| {
-            let path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-            (!path.is_empty()).then_some(path)
-        })
-        .and_then(|path| std::fs::canonicalize(path).ok())
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -349,6 +334,11 @@ pub(super) fn ensure(
 
 fn write_token(home: &HomeLayout, token: &str) -> Result<PathBuf, RuntimeError> {
     let path = token_path(home);
+    // The token file takes its access list from this directory, and a custom
+    // CCCC_HOME can lie where every user may read.
+    #[cfg(windows)]
+    cccc_windows_process::private_directory(&cloudflared::install_dir(home))
+        .map_err(|error| RuntimeError::process(error.to_string()))?;
     let mut bytes = token.as_bytes().to_vec();
     bytes.push(b'\n');
     fs::atomic_write(&path, &bytes).map_err(|error| RuntimeError::process(error.to_string()))?;
@@ -505,13 +495,10 @@ fn signal_stop(pid: u32, force: bool) -> Result<(), RuntimeError> {
 }
 
 #[cfg(windows)]
-fn signal_stop(pid: u32, force: bool) -> Result<(), RuntimeError> {
-    let mut command = cccc_runtime::background_command("taskkill");
-    command.args(["/PID", &pid.to_string(), "/T"]);
-    if force {
-        command.arg("/F");
-    }
-    let output = command
+fn signal_stop(pid: u32, _force: bool) -> Result<(), RuntimeError> {
+    // The helper has no window and no console, so it cannot receive a request to close.
+    let output = cccc_runtime::background_command("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
         .output()
         .map_err(|error| RuntimeError::process(error.to_string()))?;
     if output.status.success() || !process_is_alive(pid) {
@@ -580,6 +567,72 @@ pub(super) fn stop(home: &HomeLayout) -> Result<(), RuntimeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_helper_is_recognised_while_it_runs_and_stops_on_request() {
+        // SIDs, because account names follow the system language. .NET itself, because
+        // Windows PowerShell started below PowerShell 7 may not load Get-Acl.
+        let everyone_may_open = |path: &Path| {
+            let output = cccc_runtime::background_command("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "[System.IO.File]::GetAccessControl($env:CCCC_TEST_PATH).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }",
+                ])
+                .env("CCCC_TEST_PATH", path)
+                .output()
+                .expect("access rules");
+            assert!(output.status.success(), "{output:?}");
+            let sids = String::from_utf8_lossy(&output.stdout).into_owned();
+            // SYSTEM is on every list here; without it nothing was read.
+            assert!(
+                sids.lines().any(|sid| sid.trim() == "S-1-5-18"),
+                "{output:?}"
+            );
+            sids.lines().any(|sid| sid.trim() == "S-1-1-0")
+        };
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("共享 home")).expect("home");
+        home.initialize().expect("home");
+        let shared = cccc_runtime::background_command("icacls")
+            .arg(home.root())
+            .args(["/grant", "*S-1-1-0:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F"])
+            .output()
+            .expect("icacls");
+        assert!(shared.status.success(), "{shared:?}");
+        // cmd.exe stands in for the helper: like it, a console program without a window.
+        let helper = cloudflared::binary_path(&home);
+        std::fs::create_dir_all(helper.parent().expect("parent")).expect("dir");
+        let system = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"));
+        std::fs::copy(system.join("System32").join("cmd.exe"), &helper).expect("helper");
+        assert!(everyone_may_open(&helper));
+        write_token(&home, "secret-token").expect("token");
+        assert!(!everyone_may_open(&token_path(&home)));
+        let argv = [
+            helper.to_string_lossy().into_owned(),
+            "/D".into(),
+            "/C".into(),
+            "ping -n 60 127.0.0.1".into(),
+        ];
+        assert!(start_command(&home, &argv).expect("start").running);
+        let pid = tracked_process(&home)
+            .expect("marker")
+            .expect("tracked")
+            .pid;
+        assert!(process_is_alive(pid));
+        assert!(status(&home).running);
+        assert_eq!(
+            process_matches_executable(pid, &system.join("explorer.exe")),
+            Some(false)
+        );
+        stop(&home).expect("stop");
+        assert!(!process_is_alive(pid));
+        assert!(!status(&home).running);
+        assert!(!pid_path(&home).exists());
+        assert!(!token_path(&home).exists());
+    }
 
     #[cfg(unix)]
     #[test]

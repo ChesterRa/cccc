@@ -285,6 +285,31 @@ jobs:
         timeout-minutes: 10
         run: python -IBu scripts/tests/attended_update.py release-recovery target/debug/cccc.exe
 
+      - name: Verify the Remote Access helper on Windows
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $result = cargo test --package cccc-pair-daemon --lib --locked windows_helper_is_recognised_while_it_runs_and_stops_on_request -- --test-threads=1 --color never
+          $exitCode = $LASTEXITCODE
+          $result
+          if ($exitCode -ne 0) { exit $exitCode }
+          if (-not ($result -match '^test .*::windows_helper_is_recognised_while_it_runs_and_stops_on_request \.\.\. ok$')) {
+            throw 'The Windows Remote Access helper test did not run'
+          }
+          # Downloads the official program; no account, tunnel or public address.
+          $env:CCCC_HOME = Join-Path $env:RUNNER_TEMP '远程 access'
+          target/debug/cccc.exe daemon start
+          if ($LASTEXITCODE -ne 0) { throw 'The daemon did not start' }
+          try {
+            target/debug/cccc.exe reach install
+            if ($LASTEXITCODE -ne 0) { throw 'The Remote Access helper was not installed' }
+            & (Join-Path $env:CCCC_HOME 'libexec/cloudflared/cloudflared.exe') --version
+            if ($LASTEXITCODE -ne 0) { throw 'The installed helper does not run' }
+          } finally {
+            target/debug/cccc.exe daemon stop
+          }
+
       - name: Verify Windows terminal device pairing and saved reconnect
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         timeout-minutes: 10

@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Added
+
+- Managed Remote Access, the public address that comes with a CCCC account, can now be
+  turned on in CCCC for Windows x64.
+
 ### Changed
 
 - Agents are now told to chat like a text message and deliver like a contract:

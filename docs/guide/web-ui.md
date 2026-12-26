@@ -2330,7 +2330,8 @@ a tab. The temporary header token is removed from browser session storage after
 the cookie is established. Access tokens are not accepted in ordinary API, SSE,
 or WebSocket query strings and should never be placed in shared URLs.
 
-For managed remote access, open **Settings → This instance → Web Access** and link this installation
+Managed remote access is available on Linux, macOS and Windows x64. To use it,
+open **Settings → This instance → Web Access** and link this installation
 to your CCCC account in the Reach section. Approve the request on the website,
 then return to the same local panel. If an administrator Access Token already
 exists, reuse it; otherwise complete the displayed token prerequisite. Choose
