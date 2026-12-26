@@ -2442,8 +2442,10 @@
   opacity: 0.65;
 }
 
-/* Counts of requests waiting on you take the one "waiting on you" colour. */
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-pending-state] {
+/* Counts of requests waiting on you take the one "waiting on you" colour, on the open Group's
+   row too, whose text otherwise takes the row's ink. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-pending-state],
+:root[data-ui-style="lcd"] [data-lcd-scope] .glass-group-item-active [data-pending-state] {
   border-radius: 0;
   background: var(--lcd-wait);
   color: var(--lcd-on-wait);

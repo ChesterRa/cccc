@@ -36,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   once you sent a message, although that message was still waiting. When the terminal
   reports what it is waiting for, as Kimi Code's does, the hint now names it and stays
   until the agent is ready.
+- On the Group you have open, the number of requests waiting for your reply was hard to
+  read: dark on brown, or light on amber in the dark theme.
 - A Group created elsewhere, for example by an agent or from the command line, could stay
   missing from the list on a page that was already open.
 - With CCCC open in two tabs of one browser, archiving or reordering Groups in one tab could be
