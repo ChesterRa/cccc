@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   agent. The full form is still there under **More options…** and **+**. If an
   agent's terminal still needs you before your first message, the empty chat says so and
   takes you there.
+- Both the desktop settings menu and the phone menu now include **Help and feedback**. It
+  opens a public page with links to GitHub Issues and the Telegram community. The only URL
+  parameter is the page language.
 
 ### Changed
 

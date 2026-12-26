@@ -166,9 +166,10 @@ On desktop, Group editing, search, context and runtime controls stay directly in
 in CCCC Connect. The settings entry manages the current Group; the sidebar menu manages the Group
 whose menu you opened. Only incoming invitations ask which local Group should accept
 the connection.
-**Settings and more** opens with your account, where your access includes it, and the full
-settings entry, then Appearance:
-theme and language stay in view. **More appearance settings** unfolds the colors of the
+**Settings and more** opens with your account, where your access includes it, the full
+settings entry and **Help and feedback**, then Appearance:
+theme and language stay in view. **Help and feedback** opens a page with links to GitHub Issues
+and the Telegram community; what you post in either is public. **More appearance settings** unfolds the colors of the
 theme in use, body font, message area width, motion, ‘Waiting for you’ indicators and
 text size. The menu opens folded each time. A choice applies with one click or tap and
 keeps the menu open; arrow keys move a choice's selection. Narrow headers use the overflow

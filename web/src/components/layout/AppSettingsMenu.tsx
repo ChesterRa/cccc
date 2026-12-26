@@ -4,6 +4,7 @@ import { AccountIcon, SettingsIcon } from "../Icons";
 import { IconButton } from "../ui/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { AppearancePreferences, type AppearancePreferencesProps } from "./AppearancePreferences";
+import { SupportLink } from "./SupportLink";
 
 export function AppSettingsMenu({
   canAccessAccount,
@@ -124,6 +125,19 @@ export function AppSettingsMenu({
           </span>
           <span className="flex-1">{t("allSettings")}</span>
         </button>
+        <SupportLink className={row} onOpen={() => setOpen(false)}>
+          {(icon, label) => (
+            <>
+              <span
+                aria-hidden="true"
+                className="flex size-8 shrink-0 items-center justify-center text-[var(--color-text-secondary)]"
+              >
+                {icon}
+              </span>
+              <span className="flex-1">{label}</span>
+            </>
+          )}
+        </SupportLink>
         {divider}
         <AppearancePreferences {...appearance} />
       </PopoverContent>

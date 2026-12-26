@@ -16,6 +16,7 @@ import {
   CloseIcon,
 } from "../Icons";
 import { GroupStatusIndicator } from "./GroupStatusIndicator";
+import { SupportLink } from "./SupportLink";
 import { AppWindow } from "lucide-react";
 import { BookmarkIcon, LcdIcon } from "../Icons";
 
@@ -289,6 +290,14 @@ export function MobileMenuSheet({
                 </div>
               </button>
             ) : null}
+            <SupportLink className={rowButtonClass} onOpen={onClose}>
+              {(icon, label) => (
+                <div className="flex items-center gap-3">
+                  {icon}
+                  <span>{label}</span>
+                </div>
+              )}
+            </SupportLink>
           </section>
 
           <section className={sectionCardClass}>
