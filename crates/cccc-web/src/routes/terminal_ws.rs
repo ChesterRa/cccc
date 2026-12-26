@@ -11,7 +11,7 @@ use tokio::io::AsyncReadExt;
 use super::terminal_ws_bootstrap::{SNAPSHOT_V1, read_snapshot, snapshot_bootstrap};
 use super::terminal_ws_flow::{OutputFlow, output_ack_cursor};
 use super::terminal_ws_protocol::{
-    TerminalInputContext, frame, handle_stream_input, send_output_frame,
+    TerminalInputContext, asks_state, frame, handle_stream_input, send_output_frame, send_writable,
     terminal_attachment_status, terminal_size_frame,
 };
 use crate::AppState;
@@ -142,6 +142,7 @@ async fn serve(
             .and_then(Value::as_bool)
             .unwrap_or(false);
     attach_result["terminal_writable"] = json!(writable);
+    attach_result["terminal_state_query"] = json!(true);
     let Some(attachment_id) = attach_result.get("attachment_id").and_then(Value::as_u64) else {
         send_terminal_error(
             &mut socket,
@@ -236,10 +237,7 @@ async fn serve(
                 ).await else { continue; };
                 if mode == "control" && status.writable != writable {
                     writable = status.writable;
-                    let payload = json!({"terminal_writable": writable});
-                    if socket.send(Message::Binary(frame(b'6', payload.to_string().as_bytes()).into())).await.is_err() {
-                        break;
-                    }
+                    if !send_writable(&mut socket, writable).await { break; }
                 }
                 if size_updates
                     && let Some(size) = status.size.filter(|size| Some(*size) != shown_size)
@@ -254,6 +252,10 @@ async fn serve(
                 let Some(Ok(message)) = message else { break; };
                 if let Some(cursor) = output_ack_cursor(&message) {
                     output_flow.acknowledge(cursor);
+                    continue;
+                }
+                if asks_state(&message) {
+                    if !send_writable(&mut socket, writable).await { break; }
                     continue;
                 }
                 if !handle_stream_input(

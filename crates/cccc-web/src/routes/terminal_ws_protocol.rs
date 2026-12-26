@@ -6,6 +6,20 @@ use tokio::io::{AsyncWrite, AsyncWriteExt};
 use super::terminal_ws_flow::OutputFlow;
 use crate::AppState;
 
+/// Opcode 6 from a browser asks for the writable frame back. The attach frame says that it is
+/// answered. Only an answer tells an idle terminal from a connection that died without a close.
+pub(super) fn asks_state(message: &Message) -> bool {
+    matches!(message, Message::Binary(data) if data.first() == Some(&b'6'))
+}
+
+pub(super) async fn send_writable(socket: &mut WebSocket, writable: bool) -> bool {
+    let state = json!({"terminal_writable": writable}).to_string();
+    socket
+        .send(Message::Binary(frame(b'6', state.as_bytes()).into()))
+        .await
+        .is_ok()
+}
+
 pub(super) struct TerminalInputContext<'a> {
     pub(super) state: &'a AppState,
     pub(super) group_id: &'a str,

@@ -24,6 +24,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   missing from the list on a page that was already open.
 - With CCCC open in two tabs of one browser, archiving or reordering Groups in one tab could be
   undone by the other.
+- A terminal could keep showing an old screen as if it were live after your phone or laptop had
+  slept or changed networks. It now notices within seconds and catches up. If an
+  agent's or the Group's terminal is then read-only, **Take control** lets you type again.
 - What agents published to Presentation while the page was in the background or offline did not
   appear until you reloaded the page.
 - The New, Chet and Voice buttons could disappear for some seconds when you came back to a page

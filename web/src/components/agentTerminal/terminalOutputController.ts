@@ -25,7 +25,6 @@ export function createTerminalOutputController(args: {
   outputWriter: TerminalOutputStreamWriter;
   getTerminal: () => Terminal | null;
   isCurrentGeneration: () => boolean;
-  canControl: () => boolean;
   onDecoded: (data: string) => void;
   setWritable: (writable: boolean) => void;
   onCollaboration?: (collaboration: Record<string, unknown>) => void;
@@ -33,7 +32,7 @@ export function createTerminalOutputController(args: {
   resetReady: () => void;
   scheduleReady: () => void;
   /** The host accepted this attachment; called once its bootstrap metadata is valid. */
-  onAttached?: () => void;
+  onAttached?: (result: Record<string, unknown>) => void;
   fitAfterSnapshot?: () => void;
   /**
    * Whether this attachment's PTY owner reports later size changes. Called on
@@ -67,7 +66,7 @@ export function createTerminalOutputController(args: {
       args.ws.close(1002, "Invalid terminal bootstrap metadata");
       return;
     }
-    args.onAttached?.();
+    args.onAttached?.(result);
     if (plan.resetTerminal && !plan.snapshot) {
       try {
         args.getTerminal()?.reset();
@@ -89,9 +88,6 @@ export function createTerminalOutputController(args: {
     const writable = Boolean(result.terminal_writable);
     args.setWritable(writable);
     args.setServerResponseOwnership?.(result.terminal_response_owner === "server_v1");
-    if (args.canControl() && !writable && result.terminal_input_blocked !== true) {
-      args.onDecoded("\r\n[terminal] read-only connection.\r\n");
-    }
     // Contiguous reconnects append to the retained screen; hiding it would
     // manufacture a blank frame even when there is no new terminal output.
     if (previousCursor === null || plan.resetTerminal) args.resetReady();

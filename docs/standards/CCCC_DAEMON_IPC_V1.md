@@ -9985,6 +9985,10 @@ Notes:
 - The WebSocket bridge sends opcode `6` with `{terminal_writable}` whenever takeover or disconnect
   changes the attachment's writer ownership. Clients MUST update their writable state from this
   frame instead of retaining the handshake value for the lifetime of the connection.
+- `terminal_state_query=true` in the attach frame means the WebSocket bridge answers a
+  client-to-server opcode `6` with a current opcode `6` frame. A browser can then tell an idle
+  terminal from a connection that died without a close. The bridge MUST NOT forward the question
+  to the PTY.
 
 **Group terminals.** A Group terminal is an administrator-operated shell in the Group's workspace.
 The daemon runs at most one such shell per Group, independently of Group actor

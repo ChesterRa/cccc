@@ -15,7 +15,6 @@ function setup(deliveredCursor: number | null = null) {
     outputWriter: { write: vi.fn(), flush: vi.fn() },
     getTerminal: () => ({ reset }) as never,
     isCurrentGeneration: () => true,
-    canControl: () => true,
     onDecoded,
     setWritable,
     resetReady,
@@ -53,7 +52,7 @@ describe("terminal output controller", () => {
     expect(resetReady).toHaveBeenCalledOnce();
   });
 
-  it("does not describe a temporarily busy Analyst terminal as a read-only attachment", () => {
+  it("never prints its own state into the agent's screen", () => {
     const { controller, onDecoded, setWritable } = setup();
 
     controller.handleAttachResult({
@@ -61,7 +60,6 @@ describe("terminal output controller", () => {
       replay_end_cursor: 0,
       initial_output: { kind: "replay", bytes: 0, cursor: 0 },
       terminal_writable: false,
-      terminal_input_blocked: true,
     });
 
     expect(setWritable).toHaveBeenCalledWith(false);
@@ -86,7 +84,6 @@ describe("terminal output controller", () => {
         } as never,
         getTerminal: () => terminal as never,
         isCurrentGeneration: () => true,
-        canControl: () => true,
         onDecoded: vi.fn(),
         setWritable: vi.fn(),
         resetReady: vi.fn(),

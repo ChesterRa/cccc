@@ -3,6 +3,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { Terminal } from "@xterm/xterm";
+import { TERMINAL_FRAME_WRITABLE } from "../../utils/terminalConnection";
 import { useAgentTerminalConnection } from "./useAgentTerminalConnection";
 import {
   beginFrameAccess,
@@ -780,3 +781,142 @@ it.each(["daemon_unavailable", "actor_not_running"])(
     }
   },
 );
+
+it("asks an open connection whether it is alive, and replaces one that does not answer", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  const sockets: QuietSocket[] = [];
+  class QuietSocket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 0;
+    asked = 0;
+    onopen?: () => void;
+    onclose?: ((event: { code: number }) => void) | null;
+    onmessage?: ((event: { data: string | ArrayBuffer }) => void) | null;
+    constructor(public url: string) {
+      sockets.push(this);
+    }
+    send(data: Uint8Array) {
+      if (data.length === 1 && data[0] === TERMINAL_FRAME_WRITABLE) this.asked += 1;
+    }
+    close() {
+      this.readyState = 2;
+    }
+  }
+  vi.stubGlobal("WebSocket", QuietSocket);
+  let hidden = false;
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() =>
+    hidden ? "hidden" : "visible",
+  );
+  const show = (visible: boolean) =>
+    act(async () => {
+      hidden = !visible;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  const wait = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  const terminalRef = {
+    current: {
+      cols: 80,
+      rows: 24,
+      reset: vi.fn(),
+      write: (_data: unknown, done?: () => void) => done?.(),
+      onData: () => ({ dispose() {} }),
+      onResize: () => ({ dispose() {} }),
+    } as unknown as Terminal,
+  };
+  let controls: ReturnType<typeof useAgentTerminalConnection>;
+  function Probe() {
+    const [reconnectTrigger, setReconnectTrigger] = useState(0);
+    controls = useAgentTerminalConnection({
+      activated: true,
+      isRunning: true,
+      isHeadless: false,
+      groupId: "g1",
+      actorId: "a",
+      actorRuntime: "codex",
+      canControl: true,
+      termEpoch: 0,
+      reconnectTrigger,
+      setReconnectTrigger,
+      terminalRef,
+      inspectActorTail: false,
+      takeoverOnAttach: false,
+      setTerminalSignal: vi.fn(),
+      clearTerminalSignal: vi.fn(),
+    });
+    return null;
+  }
+  const open = (socket: QuietSocket, extra: object) =>
+    act(async () => {
+      socket.readyState = 1;
+      socket.onopen?.();
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: "terminal.attach",
+          ok: true,
+          result: { terminal_writable: true, replay_cursor: 42, replay_end_cursor: 42, ...extra },
+        }),
+      });
+    });
+  const answer = (socket: QuietSocket) => {
+    const state = new TextEncoder().encode('{"terminal_writable":true}');
+    return act(async () =>
+      socket.onmessage?.({ data: new Uint8Array([TERMINAL_FRAME_WRITABLE, ...state]).buffer }),
+    );
+  };
+  const query = (socket: QuietSocket) => new URL(socket.url).searchParams;
+  const answers = { terminal_state_query: true };
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(<Probe />));
+    await open(sockets[0], answers);
+
+    // Nobody looks: nothing is asked. Back in front, an answer keeps the connection.
+    await show(false);
+    await wait(60000);
+    expect(sockets[0].asked).toBe(0);
+    await show(true);
+    expect(sockets[0].asked).toBe(1);
+    await answer(sockets[0]);
+    await wait(5000);
+    expect(sockets).toHaveLength(1);
+
+    // Hidden again before the answer could arrive proves nothing.
+    await show(false);
+    await show(true);
+    await show(false);
+    await wait(5000);
+    expect(sockets).toHaveLength(1);
+
+    // No answer: a new connection continues the same screen, and takes the keyboard from nobody.
+    await show(true);
+    await wait(5000);
+    expect(sockets).toHaveLength(2);
+    expect(query(sockets[1]).get("since")).toBe("42");
+    expect(query(sockets[1]).get("takeover")).toBeNull();
+    await open(sockets[1], answers);
+    // The dead one closing late must not disturb it.
+    await act(async () => sockets[0].onclose?.({ code: 1006 }));
+    await wait(1000);
+    expect(controls!.connectionStatus).toBe("connected");
+    expect(sockets).toHaveLength(2);
+
+    // A page that was in front all along finds out too, as after a laptop slept.
+    await wait(20000);
+    expect(sockets).toHaveLength(3);
+
+    // A server that does not answer such questions is not asked, and not taken for dead.
+    await open(sockets[2], {});
+    await show(false);
+    await show(true);
+    await wait(60000);
+    expect(sockets[2].asked).toBe(0);
+    expect(sockets).toHaveLength(3);
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});

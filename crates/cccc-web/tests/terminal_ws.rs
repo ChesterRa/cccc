@@ -261,6 +261,15 @@ async fn websocket_attach_streams_full_replay_and_keeps_legacy_clients_compatibl
     assert!(!read_writable_payload(&mut first_control).await);
     let _ = takeover.send(Message::Close(None)).await;
     assert!(read_writable_payload(&mut first_control).await);
+
+    // A browser that slept asks whether its connection is alive; the answer repeats its state.
+    for (socket, writable) in [(&mut first_control, true), (&mut second_control, false)] {
+        socket
+            .send(Message::Binary(b"6".as_slice().into()))
+            .await
+            .expect("ask for the state");
+        assert_eq!(read_writable_payload(socket).await, writable);
+    }
     let _ = second_control.send(Message::Close(None)).await;
     let _ = first_control.send(Message::Close(None)).await;
 

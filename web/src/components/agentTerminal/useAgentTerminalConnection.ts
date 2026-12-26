@@ -24,6 +24,7 @@ import {
   isTerminalAttachStartupRaceErrorCode,
   shouldSuppressTerminalAttachErrorOutput,
   shouldRetryTerminalClose,
+  TERMINAL_FRAME_WRITABLE,
 } from "../../utils/terminalConnection";
 import {
   bootstrapActorTerminalSignal,
@@ -45,6 +46,9 @@ const MAX_RECONNECT_ATTEMPTS = 10;
 const STARTUP_RACE_RECONNECT_DELAY_MS = 750;
 // A member still starting gets its first retries sooner; later ones back off like any other.
 const STARTUP_RACE_QUICK_ATTEMPTS = 2;
+// How often a page in front asks whether its terminal connection is alive, and how long it waits.
+const TERMINAL_ALIVE_CHECK_MS = 15000;
+const TERMINAL_ANSWER_TIMEOUT_MS = 5000;
 
 export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
   const framePaused = useFrameAccessPaused();
@@ -222,6 +226,8 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
       replayEndCursor: null,
     };
     let connectionGeneration = 0;
+    let askIfAlive: (() => void) | null = null;
+    let answerTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = async () => {
       if (disposed || frameAccessPaused()) return;
@@ -280,6 +286,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
         let serverOwnsTerminalResponses = false;
         // Per attachment: the PTY owner says in its handshake whether it reports size changes.
         let ptySizeUpdates = false;
+        let answersState = false;
         ws.binaryType = "arraybuffer";
         wsRef.current = ws;
 
@@ -372,10 +379,11 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           isCurrentGeneration: () => generation === connectionGeneration,
           // An open socket is not an attachment: the host can still refuse it and close. Only an
           // accepted attach on the current connection restores the retry budget.
-          onAttached: () => {
-            if (!disposed && generation === connectionGeneration) reconnectAttemptRef.current = 0;
+          onAttached: (result) => {
+            if (disposed || generation !== connectionGeneration) return;
+            reconnectAttemptRef.current = 0;
+            answersState = result.terminal_state_query === true;
           },
-          canControl: () => canControlRef.current,
           onDecoded: handleDecoded,
           onCollaboration: (collaboration) => onCollaborationRef.current?.(collaboration),
           setWritable: (writable) => {
@@ -441,6 +449,8 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
 
         ws.onmessage = (event) => {
           if (disposed) return;
+          if (answerTimer) clearTimeout(answerTimer);
+          answerTimer = null;
 
           if (event.data instanceof ArrayBuffer) {
             outputController.handleBinaryFrame(event.data);
@@ -480,7 +490,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           }
         };
 
-        ws.onclose = (event) => {
+        const closed = (code: number) => {
           if (disposed) return;
           try {
             outputWriter.flush();
@@ -492,7 +502,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
             actorRunning: isRunningRef.current,
             isHeadless,
             attachNonRetryable: terminalAttachNoRetryRef.current,
-            closeCode: event.code,
+            closeCode: code,
           });
 
           resumable = shouldRetry;
@@ -520,6 +530,26 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           } else {
             setConnectionStatus("disconnected");
           }
+        };
+
+        ws.onclose = (event) => closed(event.code);
+        // A phone that slept or a network that changed can leave a dead socket open, showing an
+        // old screen as if it were live. Any frame is an answer. Without one the socket counts
+        // as closed, and its own late close must not touch the next one.
+        askIfAlive = () => {
+          if (!answersState || ws.readyState !== WebSocket.OPEN) return;
+          if (answerTimer) clearTimeout(answerTimer);
+          ws.send(new Uint8Array([TERMINAL_FRAME_WRITABLE]));
+          answerTimer = setTimeout(() => {
+            answerTimer = null;
+            if (document.visibilityState === "hidden" || wsRef.current !== ws) return;
+            ws.onclose = null;
+            ws.onmessage = null;
+            ws.onerror = null;
+            ws.close();
+            closed(1006);
+            resume();
+          }, TERMINAL_ANSWER_TIMEOUT_MS);
         };
 
         ws.onerror = () => {
@@ -589,7 +619,9 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     // reconnects through connect(), so the delivered offset carries over and the screen and
     // scroll position stay. A close not worth retrying, and a socket open or opening, are left.
     const resume = () => {
-      if (disposed || document.visibilityState === "hidden" || !resumable) return;
+      if (disposed || document.visibilityState === "hidden") return;
+      askIfAlive?.();
+      if (!resumable) return;
       const ws = wsRef.current;
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING))
         return;
@@ -603,9 +635,15 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     };
     window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
+    // A laptop can sleep and wake without the page ever being hidden.
+    const aliveCheck = window.setInterval(() => {
+      if (document.visibilityState !== "hidden" && !answerTimer) askIfAlive?.();
+    }, TERMINAL_ALIVE_CHECK_MS);
 
     return () => {
       disposed = true;
+      window.clearInterval(aliveCheck);
+      if (answerTimer) clearTimeout(answerTimer);
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
       if (reconnectTimeoutRef.current) {

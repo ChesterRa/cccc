@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::terminal_ws_flow::{OutputFlow, output_ack_cursor};
-use super::super::terminal_ws_protocol::{frame, send_output_frame};
+use super::super::terminal_ws_protocol::{asks_state, frame, send_output_frame, send_writable};
 use crate::AppState;
 
 pub(super) async fn serve(
@@ -81,9 +81,9 @@ async fn serve_attachment(
         "attachment_id":id,
         "terminal_mode":if query.mode.trim().eq_ignore_ascii_case("viewer") { "viewer" } else { "control" },
         "terminal_writable":writable,
-        "terminal_input_blocked":attachment_writable && !opened.allowed,
         "writer_replaced":opened.replaced,
         "terminal_response_owner":"server_v1",
+        "terminal_state_query":true,
         "replay_cursor":opened.start,
         "replay_end_cursor":opened.end,
     });
@@ -175,6 +175,10 @@ async fn serve_attachment(
                         }
                         continue;
                     }
+                    if asks_state(&message) {
+                        if !send_writable(&mut socket, writable).await { return; }
+                        continue;
+                    }
                     if !handle_input(&mut socket, session, id, attachment_writable, &mut writable, message).await {
                         return;
                     }
@@ -202,14 +206,7 @@ async fn serve_attachment(
         let next_writable = attachment_writable && update.allowed;
         if next_writable != writable {
             writable = next_writable;
-            let payload = json!({"terminal_writable":writable});
-            if socket
-                .send(Message::Binary(
-                    frame(b'6', payload.to_string().as_bytes()).into(),
-                ))
-                .await
-                .is_err()
-            {
+            if !send_writable(&mut socket, writable).await {
                 return;
             }
         }
@@ -262,13 +259,7 @@ async fn handle_input(
                 Ok(InputOutcome::Written) => true,
                 Ok(InputOutcome::Blocked) => {
                     *writable = false;
-                    let payload = json!({"terminal_writable":false});
-                    socket
-                        .send(Message::Binary(
-                            frame(b'6', payload.to_string().as_bytes()).into(),
-                        ))
-                        .await
-                        .is_ok()
+                    send_writable(socket, false).await
                 }
                 Ok(InputOutcome::Replaced) => {
                     send_input_error(

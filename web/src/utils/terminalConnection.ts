@@ -57,7 +57,7 @@ export const TERMINAL_FRAME_RESIZE = 50; // "2"
 export const TERMINAL_FRAME_ATTACH = 51; // "3"
 export const TERMINAL_FRAME_INPUT_ACK = 52; // "4"
 export const TERMINAL_FRAME_OUTPUT_ACK = 53; // "5"
-export const TERMINAL_FRAME_WRITABLE = 54; // "6"
+export const TERMINAL_FRAME_WRITABLE = 54; // "6"; from the browser, a request for it
 export const TERMINAL_FRAME_SNAPSHOT = 55; // "7"
 
 const terminalTextEncoder = new TextEncoder();

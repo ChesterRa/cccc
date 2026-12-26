@@ -8,7 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::terminal_ws_bootstrap::{SNAPSHOT_V1, read_snapshot, snapshot_bootstrap};
 use super::terminal_ws_flow::{OutputFlow, output_ack_cursor};
-use super::terminal_ws_protocol::{daemon_call, frame, send_output_frame};
+use super::terminal_ws_protocol::{asks_state, daemon_call, frame, send_output_frame};
 use crate::{AppState, auth::Principal};
 
 const PAGE_BYTES: usize = 64 * 1024;
@@ -170,6 +170,7 @@ pub(super) async fn serve(
         return;
     };
     let mut writable = result["terminal_writable"].as_bool().unwrap_or(false);
+    result["terminal_state_query"] = json!(true);
     // Sent on the first check that reports it, then whenever it changes.
     let mut collaboration: Option<Value> = None;
     let mut flow = OutputFlow::new(query.output_flow.as_deref());
@@ -234,6 +235,10 @@ pub(super) async fn serve(
                 let Some(Ok(message)) = message else { break; };
                 if !principal.current_admin(&state.home).unwrap_or(false) { break; }
                 if let Some(cursor) = output_ack_cursor(&message) { flow.acknowledge(cursor); continue; }
+                if asks_state(&message) {
+                    if !send_writable(&mut socket, writable, collaboration.as_ref()).await { break; }
+                    continue;
+                }
                 match terminal_input(&message) {
                     TerminalMessage::Input(payload) if writable => {
                         let written = if terminal.framed_input {
