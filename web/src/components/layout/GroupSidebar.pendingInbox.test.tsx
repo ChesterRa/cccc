@@ -74,20 +74,16 @@ it("offers the list of every Group's requests with the total, expanded and colla
     expect(entry.getAttribute("aria-current")).toBeNull();
     await act(async () => entry.click());
     expect(onOpen).toHaveBeenCalledTimes(1);
-    await render({ pendingInbox: { active: true, entryName: "Desk A", onOpen } });
-    expect(row.textContent).toContain("pendingInboxLocal Desk A");
+    await render({ pendingInbox: { active: true, onOpen } });
     expect(
       host.querySelector('[data-sidebar-pending-inbox=""] button')!.getAttribute("aria-current"),
     ).toBe("page");
 
     // Collapsed, the total moves from the expand button to the entry.
-    await render({
-      isCollapsed: true,
-      pendingInbox: { active: false, entryName: "Desk A", onOpen },
-    });
+    await render({ isCollapsed: true, pendingInbox: { active: false, onOpen } });
     const rail = host.querySelector<HTMLButtonElement>('[data-sidebar-pending-inbox="collapsed"]')!;
     expect(rail.querySelector("[data-pending-state]")?.textContent).toContain("3");
-    expect(rail.getAttribute("aria-label")).toContain("pendingInboxLocal Desk A");
+    expect(rail.getAttribute("aria-label")).toContain("pendingInbox");
     expect(expand().querySelector("[data-pending-state]")).toBeNull();
     expect(expand().getAttribute("aria-label")).toBe("expandSidebar");
     await act(async () => rail.click());

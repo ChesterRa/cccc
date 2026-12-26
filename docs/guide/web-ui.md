@@ -523,11 +523,11 @@ drawer. Each Group's count is part of its button. Select the button to open the 
 Answer in the list or choose **Show in chat** for context. Requests and their answers
 also appear in the conversation under **All**.
 
-With other instances in **CCCC Connect**, the sidebar's **Waiting for you** label includes
-the entry instance's name and opens its list. To answer on a connected instance, open it and
-use the inbox button in its own Group header. **Back** returns to that Group. Each
-instance loads its own requests and receives its own replies. An empty list on one
-instance says nothing about the others.
+With other instances in **CCCC Connect**, **Waiting for you** in the sidebar covers the
+instance you opened CCCC on, like the Groups listed under it. To answer on a connected
+instance, open it and use the inbox button in its own Group header. **Back** returns to
+that Group. Each instance loads its own requests and receives its own replies. An empty
+list on one instance says nothing about the others.
 
 If **Search Messages** fails to load while you are answering, it closes and
 you can finish your answer in the conversation.

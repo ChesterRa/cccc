@@ -23,6 +23,7 @@ const sse = vi.hoisted(() => ({ connect: vi.fn(), cleanup: vi.fn() }));
 type RemoteSelection = { instanceId: string; groupId: string; epoch: number; revision: number };
 const remote = vi.hoisted(() => ({
   select: (() => {}) as (selection: RemoteSelection | null) => void,
+  instances: [] as object[],
 }));
 const voice = vi.hoisted(() => ({
   controller: { isEngaged: false, analystError: "" },
@@ -38,7 +39,7 @@ vi.mock("./features/connect/useConnectWorkbench", async () => {
       const [selected, setSelected] = useState<RemoteSelection | null>(null);
       remote.select = setSelected;
       const selectLocal = useCallback(() => setSelected(null), []);
-      return { selected, selectLocal, accountLabel: null };
+      return { selected, selectLocal, accountLabel: null, instances: remote.instances };
     },
   };
 });
@@ -107,6 +108,7 @@ vi.mock("./components/layout/GroupSidebar", () => ({
 }));
 vi.mock("./features/pendingReplies/PendingInbox", () => ({
   PendingInbox: (props: {
+    otherInstances?: boolean;
     onBack?: () => void;
     voiceMenuKey?: ReactNode;
     voiceStatusBar?: ReactNode;
@@ -114,7 +116,7 @@ vi.mock("./features/pendingReplies/PendingInbox", () => ({
     onOpenGroup: (groupId: string) => void;
     onOpenMessage: (groupId: string, eventId: string) => void;
   }) => (
-    <section data-waiting-list>
+    <section data-waiting-list data-other-instances={props.otherInstances}>
       {props.onBack && <button onClick={props.onBack}>Back to remote chat</button>}
       {props.voiceMenuKey}
       {props.voiceStatusBar}
@@ -257,6 +259,7 @@ beforeEach(async () => {
   useObservabilityStore.setState({ loaded: true });
   useWorkspaceNavigation.setState({ owners: new Set(), pending: null });
   sse.connect.mockReset();
+  remote.instances = [];
   sse.cleanup.mockReset();
   voice.controller.isEngaged = false;
   voice.controller.analystError = "";
@@ -313,6 +316,16 @@ it("opens and leaves the target's inbox without navigating the entry or mounting
   await act(async () => useUIStore.setState({ showPendingPrompts: false }));
   expect(button("Remote inbox")).toBeUndefined();
 });
+
+it.each([false, true])(
+  "tells the list whether other instances are connected: %s",
+  async (other) => {
+    if (other) remote.instances = [{ instance_id: "desk_b" }];
+    await start();
+    await click("Waiting list");
+    expect(waitingList()!.getAttribute("data-other-instances")).toBe(String(other));
+  },
+);
 
 it("keeps the Group behind the list loaded, its messages unread, and shows it again on return", async () => {
   await start();

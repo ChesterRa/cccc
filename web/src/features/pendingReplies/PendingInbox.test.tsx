@@ -79,7 +79,11 @@ const openedGroups: string[] = [];
 async function render(
   orderedGroups: GroupMeta[],
   summaries: Record<string, Summary>,
-  options: { archived?: string[]; store?: ReturnType<typeof createPendingReplyStore> } = {},
+  options: {
+    archived?: string[];
+    store?: ReturnType<typeof createPendingReplyStore>;
+    otherInstances?: boolean;
+  } = {},
 ) {
   await act(async () =>
     root.render(
@@ -88,6 +92,7 @@ async function render(
           <PendingInbox
             orderedGroups={orderedGroups}
             archivedGroupIds={options.archived ?? []}
+            otherInstances={options.otherInstances}
             isDark={false}
             groupLabelById={{}}
             onOpenSidebar={() => {}}
@@ -239,6 +244,16 @@ it("says once when an answer is confirmed, and hands focus on when the card leav
   expect(cards()).toEqual([]);
   expect(document.activeElement).toBe(host.querySelector("h1"));
   expect(host.textContent).toContain("pendingInboxEmpty");
+});
+
+it("does not let an empty list speak for the other instances", async () => {
+  const list = groups(["g_alpha", "Alpha"]);
+  const none: Record<string, Summary> = { g_alpha: { state: "fresh", pending: 0, revision: "r1" } };
+  await render(list, none, { otherInstances: true });
+  expect(host.querySelector("h1")!.textContent).toBe("pendingInbox");
+  expect(host.querySelector("p")!.textContent).toBe("pendingInboxEmptyHere");
+  await render(list, none);
+  expect(host.querySelector("p")!.textContent).toBe("pendingInboxEmpty");
 });
 
 it("hands focus to the card after the one that left, also after cards above it left", async () => {

@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   computer has to stay on and awake.
 - On a phone, the messages page offers to set up notifications even before anyone asks
   for your reply. **Not now** hides the offer in that browser.
+- With other instances in CCCC Connect, **Waiting for you** no longer carries the name of the
+  instance you are on. When the list is empty, it says to open the others to check theirs.
 
 ### Fixed
 

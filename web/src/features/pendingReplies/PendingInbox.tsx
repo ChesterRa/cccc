@@ -164,7 +164,7 @@ function InboxSection({
 
 /** Requests waiting for the user in every Group this page can see, answered in place. */
 export function PendingInbox({
-  entryName,
+  otherInstances = false,
   onBack,
   orderedGroups,
   archivedGroupIds,
@@ -177,7 +177,8 @@ export function PendingInbox({
   onOpenGroup,
   onOpenMessage,
 }: {
-  entryName?: string;
+  /** Other instances are connected, so an empty list here must not speak for them. */
+  otherInstances?: boolean;
   onBack?: () => void;
   orderedGroups: readonly GroupMeta[];
   archivedGroupIds: readonly string[];
@@ -198,7 +199,6 @@ export function PendingInbox({
     [orderedGroups, archivedGroupIds],
   );
   const shownRef = useRef<Shown>(new Map());
-  const heading = entryName ? t("pendingInboxLocal", { instance: entryName }) : t("pendingInbox");
   const listRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -273,11 +273,10 @@ export function PendingInbox({
         {voiceMenuKey}
         <h1
           ref={headingRef}
-          title={heading}
           tabIndex={-1}
           className="min-w-0 truncate text-base font-semibold text-[var(--color-text-primary)] outline-none"
         >
-          {heading}
+          {t("pendingInbox")}
         </h1>
         {total ? <PendingIndicatorText indicator={total} /> : null}
       </div>
@@ -340,9 +339,7 @@ export function PendingInbox({
               ))}
               {readable.length === 0 && unknown.length === 0 ? (
                 <p className="break-words py-8 text-center text-sm text-[var(--color-text-secondary)]">
-                  {entryName
-                    ? t("pendingInboxLocalEmpty", { instance: entryName })
-                    : t("pendingInboxEmpty")}
+                  {t(otherInstances ? "pendingInboxEmptyHere" : "pendingInboxEmpty")}
                 </p>
               ) : null}
             </>
