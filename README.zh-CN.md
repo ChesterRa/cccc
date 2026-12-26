@@ -4,7 +4,7 @@
 
 ### 像群聊一样指挥你的编码智能体
 
-Claude Code、Codex 等智能体在同一个工作组里分工、互相审查，每条消息都有记录。需要你回答的问题，智能体可以集中放进**待你答复**。
+一个写，一个专门挑毛病，你来拿主意。CCCC 把 Claude Code、Codex 和你手上的其他编码智能体放进同一个聊天，就跑在你自己的电脑上。
 
 [![PyPI](https://img.shields.io/pypi/v/cccc-pair?label=PyPI&color=232425)](https://pypi.org/project/cccc-pair/)
 [![Rust 1.91+](https://img.shields.io/badge/Rust-1.91%2B-232425?logo=rust&logoColor=white)](https://github.com/ChesterRa/cccc/blob/main/Cargo.toml)
@@ -22,25 +22,24 @@ Claude Code、Codex 等智能体在同一个工作组里分工、互相审查，
 
 <div align="center">
 
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="打开完整的 CCCC 桌面界面截图"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="CCCC 桌面工作组里的任务委派、成员复核和评审附件" width="74%" align="top"></a>
-&nbsp;
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" title="打开完整的 CCCC 移动端界面截图"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" alt="CCCC 手机界面的待答问题和可选答案" width="20%" align="top"></a>
+<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" title="打开完整大小的图片"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero-narrow.webp"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" alt="Claude Code 请 Codex 检查新做的退款按钮，Codex 发现快速点两下会给客户退两次款，Claude Code 随即修好；手机上只剩一个问题等你回答" width="100%"></picture></a>
 
-<sub>英文界面 · 示例数据</sub>
+<sub>Codex 把新按钮连点两下，查出多退了一次款。真实界面（英文），示例对话。</sub>
 
 </div>
 
-## CCCC 能做什么
+## 你会得到什么
 
-- **一个工作组，一份记录。** 消息和事件写进工作组的只追加账本，任务和共享上下文也一起保存，重启后工作还在。
-- **投递方式明确。** 发送（Send）会尽快提醒收件人，发送 + 回复（Send + Reply）还会跟踪回复，邮件（Mail）留在智能体的收件箱里，不打断它；投递、已读和回复分别作为独立的事实记录。
-- **用自己的会话，或交给 CCCC。** 把你已经在运行的 Claude Code、Codex、Pi、OMP 和 OpenCode 会话接进来，或者让 CCCC 在多种 CLI 和 Web 运行时上运行智能体，两种都能在同一个工作组里协作。
-- **要你决定的事，集中等你。** 需要你回答的问题集中在**待你答复**里，在电脑或手机上的 Web UI 中直接作答。
-- **人在外面，手机连回自己的电脑。** 关联 CCCC 账户并开启远程访问，运行 CCCC 的这台电脑就有自己的 HTTPS 网址。用手机就能看工作组、答问题、派活。不关联也不影响本机使用。[设置步骤（英文）](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone)。
-- **一个 daemon，多个入口。** Web UI、终端状态面板、CLI、MCP 工具和 IM 桥接共享同一份状态；IM 桥接在工作组和 Telegram、Slack、Discord 等聊天之间收发消息。全局助手 Chet 可以打字，也可以语音对话；CCCC Connect 跨机器、跨团队连接工作组。
-- **本地优先。** 运行时状态保存在 `CCCC_HOME`（默认 `~/.cccc/`），不在你的代码仓库里。一条安装命令，无需 Rust 工具链、数据库服务器、消息队列或 Docker。
+- **多一双眼睛。** 不同厂家的智能体在同一个聊天里干活、互相检查。谁查了什么、查出了什么，你都看得见。
+- **等你的事，归在一处。** 需要你答复的请求集中在**待你答复**，电脑、手机上都能答。
+- **就用你手上的智能体。** Claude Code、Codex、GitHub Copilot、OpenCode、Kimi Code、Grok Build、Antigravity、Qoder、Cline、Amp，还有[另外十种命令行智能体](https://chesterra.github.io/cccc/guide/runtimes)，都用你自己的账号登录。已经开着的 Claude Code、Codex、Pi、OMP 或 OpenCode 会话，也能接进来。
+- **有据可查。** 消息、任务和附件跟着工作组留下来，重启也在；哪件事答了、哪件还没答，看得见。
+- **跑在自己电脑上，在外面也连得回来。** CCCC 在你自己的机器上运行，数据放在 `~/.cccc/`，不进你的代码仓库，不用注册账户。想在外面用手机打开时，再关联一个：[设置步骤（英文）](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone)。
+- **不止一个入口。** 终端状态面板、命令行、MCP 工具，还能接 Telegram、Slack、Discord 等聊天软件。照看所有工作组的助手 Chet，打字、说话都行。CCCC Connect 把不同电脑、不同团队的工作组连起来。
 
 ## 安装
+
+一条命令，不需要数据库、Docker 或 Rust 工具链。
 
 ```bash
 # macOS / Linux

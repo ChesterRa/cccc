@@ -4,7 +4,7 @@
 
 ### Coordinate your coding agents like a group chat
 
-Claude Code, Codex and other agents share one Group: they split the work, review each other, and every message stays on the record. Agents can collect the questions that need your answer under **Waiting for you**.
+One agent writes, another tries to break it, and you make the calls. CCCC puts Claude Code, Codex and the other coding agents you already use in one chat, on your own computer.
 
 [![PyPI](https://img.shields.io/pypi/v/cccc-pair?label=PyPI&color=232425)](https://pypi.org/project/cccc-pair/)
 [![Rust 1.91+](https://img.shields.io/badge/Rust-1.91%2B-232425?logo=rust&logoColor=white)](https://github.com/ChesterRa/cccc/blob/main/Cargo.toml)
@@ -22,25 +22,24 @@ Claude Code, Codex and other agents share one Group: they split the work, review
 
 <div align="center">
 
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="Open the full CCCC desktop interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="A CCCC desktop Group showing a delegated task, an agent review and the attached review notes" width="74%" align="top"></a>
-&nbsp;
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" title="Open the full CCCC mobile interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" alt="A question with answer choices under Waiting in the CCCC mobile view" width="20%" align="top"></a>
+<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" title="Open the picture at full size"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero-narrow.webp"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" alt="Claude Code asks Codex to check a new refund button. Codex finds that two quick clicks refund the customer twice, and Claude Code fixes it. On a phone, one question waits for an answer." width="100%"></picture></a>
 
-<sub>English UI · Example data</sub>
+<sub>Codex clicks the new button twice and finds a double refund. Real interface, example conversation.</sub>
 
 </div>
 
-## What CCCC does
+## What you get
 
-- **One Group, one record.** Messages and events go into the Group's append-only ledger, with its tasks and shared context, so the work survives restarts.
-- **Explicit delivery.** Send tries to reach the recipient right away, Send + Reply also tracks the answer, and Mail waits in an agent's Inbox without interrupting; delivery, reading and replies are recorded as separate facts.
-- **Your sessions or CCCC's.** Connect the Claude Code, Codex, Pi, OMP and OpenCode sessions you already run, or let CCCC run agents on many CLI and Web runtimes, in the same Group.
-- **Decisions wait for you.** Questions that need you collect under **Waiting for you**, and you answer them in the Web UI, on a computer or a phone.
-- **Your phone reaches your computer.** Link an optional CCCC account and turn on remote access, and the computer that runs CCCC gets its own HTTPS address. Away from home, you can read your Groups, answer questions and hand out work. [Set it up](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone).
-- **One daemon, many entry points.** The Web UI, a terminal status panel, the CLI, MCP tools and IM bridges share its state; IM bridges carry a Group's messages to and from chats such as Telegram, Slack and Discord. Chet, a global assistant, takes text or voice, and CCCC Connect links Groups across machines and teams.
-- **Local-first.** Runtime state stays in `CCCC_HOME` (default `~/.cccc/`), outside your repository. One install command; no Rust toolchain, database server, message broker or Docker.
+- **A second pair of eyes.** Agents from different makers work in one chat and check each other. You can see who checked what, and what they found.
+- **What needs you, in one place.** Requests for your answer collect under **Waiting for you**, and you reply on your computer or your phone.
+- **The agents you already have.** Claude Code, Codex, GitHub Copilot, OpenCode, Kimi Code, Grok Build, Antigravity, Qoder, Cline, Amp and [ten more command-line agents](https://chesterra.github.io/cccc/guide/runtimes), signed in with your own accounts. A Claude Code, Codex, Pi, OMP or OpenCode session you already have open can join as well.
+- **A record that lasts.** Messages, tasks and attachments stay with the Group, through restarts too, and you can see which requests were answered.
+- **Your computer, from anywhere.** CCCC runs on your own machine, keeps its data in `~/.cccc/`, outside your repositories, and needs no account. Link one when you want to open it from your phone while you are out: [set it up](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone).
+- **More ways in.** A terminal status panel, a CLI, MCP tools, and bridges to Telegram, Slack, Discord and other chats. Chet, an assistant for all your Groups, takes text or voice. CCCC Connect links Groups across computers and teams.
 
 ## Install
+
+One command. No database, Docker or Rust toolchain needed.
 
 ```bash
 # macOS / Linux

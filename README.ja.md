@@ -4,7 +4,7 @@
 
 ### コーディングエージェントをグループチャットのように指揮する
 
-Claude Code や Codex などのエージェントがひとつのグループで分担し、互いにレビューします。メッセージはすべて記録に残ります。あなたの回答が必要な質問は、エージェントが **あなたの回答待ち** にまとめられます。
+ひとつのエージェントが書き、別のエージェントが弱点を突き、決めるのはあなたです。CCCC は、Claude Code や Codex など、いまお使いのコーディングエージェントをひとつのチャットに集め、あなたのパソコンで動きます。
 
 [![PyPI](https://img.shields.io/pypi/v/cccc-pair?label=PyPI&color=232425)](https://pypi.org/project/cccc-pair/)
 [![Rust 1.91+](https://img.shields.io/badge/Rust-1.91%2B-232425?logo=rust&logoColor=white)](https://github.com/ChesterRa/cccc/blob/main/Cargo.toml)
@@ -22,25 +22,24 @@ Claude Code や Codex などのエージェントがひとつのグループで�
 
 <div align="center">
 
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="CCCC デスクトップ画面の全体画像を開く"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="デスクトップの CCCC グループに表示されたタスクの依頼、エージェント同士のレビュー、添付のレビュー資料" width="74%" align="top"></a>
-&nbsp;
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" title="CCCC モバイル画面の全体画像を開く"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" alt="モバイル版 CCCC の回答待ちの質問と選択肢" width="20%" align="top"></a>
+<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" title="画像を原寸で開く"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero-narrow.webp"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" alt="Claude Code が新しい返金ボタンの確認を Codex に頼み、Codex は 2 回続けて押すと二重に返金されることを見つけ、Claude Code が直します。スマートフォンでは、残った質問がひとつ回答を待っています" width="100%"></picture></a>
 
-<sub>英語 UI · サンプルデータ</sub>
+<sub>Codex が新しいボタンを 2 回続けて押し、二重返金を見つけます。実際の画面（英語）、会話は例です。</sub>
 
 </div>
 
-## CCCC でできること
+## CCCC で得られるもの
 
-- **ひとつのグループに、ひとつの記録。** メッセージとイベントはグループの追記専用の台帳に記録され、タスクと共有コンテキストも一緒に保存されます。再起動しても作業は残ります。
-- **明確な配信。** 送信（Send）は受け手にすぐ知らせようとし、送信 + 返信（Send + Reply）は返信まで追跡し、メール（Mail）は作業を中断させずにエージェントの受信箱で待ちます。配信・既読・返信は、それぞれ別の事実として記録します。
-- **自分のセッションも、CCCC のエージェントも。** 自分で動かしている Claude Code、Codex、Pi、OMP、OpenCode のセッションをつなぐことも、CLI や Web の多くのランタイムで CCCC にエージェントを動かしてもらうこともでき、どちらも同じグループで使えます。
-- **判断が必要なことは、まとめてあなたへ。** あなたの回答が必要な質問は **あなたの回答待ち** に集まり、パソコンでもスマートフォンでも Web UI からその場で答えられます。
-- **外出先のスマートフォンから、自分のパソコンへ。** CCCC アカウントを連携してリモートアクセスをオンにすると、CCCC を動かしているパソコンに専用の HTTPS アドレスが付きます。スマートフォンでグループを確認し、質問に答え、仕事を頼めます。連携しなくても、ローカルではそのまま使えます。[設定手順（英語）](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone)。
-- **ひとつの daemon、いくつもの入口。** Web UI、ターミナルのステータスパネル、CLI、MCP ツール、IM ブリッジが同じ状態を共有します。IM ブリッジは、グループと Telegram、Slack、Discord などのチャットの間でメッセージをやり取りします。グローバルアシスタントの Chet には文字でも音声でも話しかけられ、CCCC Connect はマシンやチームをまたいでグループをつなぎます。
-- **ローカルファースト。** ランタイムの状態は、リポジトリの外の `CCCC_HOME`（既定は `~/.cccc/`）に置かれます。インストールはコマンドひとつで、Rust ツールチェーン、データベースサーバー、メッセージブローカー、Docker は不要です。
+- **もうひとつの目。** メーカーの違うエージェントがひとつのチャットで作業し、互いに確かめます。だれが何を確かめ、何を見つけたかが見えます。
+- **あなたの返事が要るものは、ひとところに。** 回答を求める依頼は **あなたの回答待ち** に集まり、パソコンでもスマートフォンでも答えられます。
+- **いまお使いのエージェントのまま。** Claude Code、Codex、GitHub Copilot、OpenCode、Kimi Code、Grok Build、Antigravity、Qoder、Cline、Amp と、[ほか 10 種のコマンドラインエージェント](https://chesterra.github.io/cccc/guide/runtimes)を、ご自身のアカウントで使えます。すでに開いている Claude Code、Codex、Pi、OMP、OpenCode のセッションも参加できます。
+- **あとから確かめられる記録。** メッセージ、タスク、添付ファイルはグループに残り、再起動しても消えません。どの依頼に返事が来たかも見えます。
+- **自分のパソコンで動き、外からも開ける。** CCCC はあなたのパソコンで動き、データはリポジトリの外の `~/.cccc/` に置かれ、アカウントは要りません。外出先のスマートフォンから開きたいときに連携します。[設定手順（英語）](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone)。
+- **ほかの入口も。** ターミナルのステータスパネル、CLI、MCP ツール、Telegram・Slack・Discord などのチャットとのブリッジ。すべてのグループを受け持つアシスタント Chet には、文字でも声でも頼めます。CCCC Connect は、パソコンやチームをまたいでグループをつなぎます。
 
 ## インストール
+
+コマンドひとつで入ります。データベース、Docker、Rust ツールチェーンは不要です。
 
 ```bash
 # macOS / Linux

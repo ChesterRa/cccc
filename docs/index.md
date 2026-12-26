@@ -47,9 +47,6 @@ features:
 ---
 
 <figure class="home-screens">
-  <div class="home-screens-images">
-    <a class="home-screens-desktop" href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" title="Open the full CCCC desktop interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/overview.webp" alt="A CCCC desktop Group showing a delegated task, an agent review and the attached review notes" width="3520" height="2200" loading="lazy"></a>
-    <a class="home-screens-phone" href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" title="Open the full CCCC mobile interface screenshot"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/iphone.webp" alt="A question with answer choices under Waiting in the CCCC mobile view" width="780" height="1688" loading="lazy"></a>
-  </div>
-  <figcaption>English UI · Example data</figcaption>
+  <a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" title="Open the picture at full size"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero-narrow.webp" width="1140" height="2331"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" alt="Claude Code asks Codex to check a new refund button. Codex finds that two quick clicks refund the customer twice, and Claude Code fixes it. On a phone, one question waits for an answer." width="1676" height="1168" loading="lazy"></picture></a>
+  <figcaption>Codex clicks the new button twice and finds a double refund. Real interface, example conversation.</figcaption>
 </figure>
