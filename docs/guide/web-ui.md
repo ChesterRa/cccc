@@ -108,9 +108,13 @@ For a message you sent to a local agent, select its status below the text
 when shown, or choose **Show recipient status** in **More**. A successful delivery means
 the agent's Runtime accepted the message. The agent may still be working
 on an earlier request.
-A reply shows up to two lines of the message it answers; clicking or tapping that
-quote, or pressing Enter on it, opens the original message. With a mouse or trackpad
-and enough room in the message column, **Reply**, **Forward** and a copy icon appear
+A reply shows up to two lines of the message it answers. Click or tap the quote, or press Enter
+on it, to see the original. If a filter hides it or it predates the loaded messages, the Group
+conversation opens it with nearby messages. Choose **Back to filtered conversation** or
+**Return to latest** to go back. When already viewing nearby messages, a quote can only take
+you to an original loaded in that view.
+
+With a mouse or trackpad and enough room in the message column, **Reply**, **Forward** and a copy icon appear
 beside the message header on hover or keyboard focus, after the time or before your name,
 in the free space next to it, so nothing shifts; a long header wraps to leave them room.
 The icon copies the message content as the menu item did before. **Quick reply**, **Pin message**,
@@ -346,8 +350,8 @@ the page, and while the connection is down; **Close the terminal** ends it. **Br
 a supported single-line command in an agent's or Chet's reply places it in a bar under the terminal;
 paste it when the shell is waiting for a command, then press Enter yourself.
 
-**Keep agents and Group terminals running** and `cccc daemon stop --keep-agents`
-preserve the same shell while CCCC restarts. Select the terminal tile to reconnect. To use the current
+The choices in **Settings > This instance > Update** that keep agents running and
+`cccc daemon stop --keep-agents` preserve the same shell while CCCC restarts. Select the terminal tile to reconnect. To use the current
 build, finish or save your work, choose **Close the terminal** and confirm,
 then select the terminal tile again and choose **Open terminal**. For the first upgrade
 from a build with daemon-owned Group terminals, finish the work in those shells
@@ -529,6 +533,9 @@ can access on this instance. On a phone, the sidebar button shows the total and 
 drawer. Each Group's count is part of its button. Select the button to open the Group.
 Answer in the list or choose **Show in chat** for context. Requests and their answers
 also appear in the conversation under **All**.
+If a member attaches a screenshot or file to a question, you can open it right
+there in either view. The terminal shows the number of files. Open the Web
+to see them before you answer.
 
 With other instances in **CCCC Connect**, **Waiting for you** in the sidebar covers the
 instance you opened CCCC on, like the Groups listed under it. To answer on a connected
@@ -1933,11 +1940,13 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   On phone-width screens, where the columns stack, Active comes first.
 
   Search matches the title, task ID, outcome, notes, assignee, priority,
-  handoff target and individual checklist items, even completed ones. Each
-  matching task appears once. If the title and ID don't match, the card
-  quotes the first matching field. When only the checklist matches, the
-  excerpt comes from the first matching item. Opening that card brings
-  the quoted item into view without putting the cursor in its text.
+  handoff target and individual checklist items, even completed ones. Separate
+  words with spaces to find tasks that contain them all, in any order. For
+  example, `README rewrite` can match **README** in the title and **rewrite**
+  in a checklist item. Each matching task appears once. The card shows a match
+  for the whole phrase if possible. Otherwise it quotes the first word missing
+  from the title and ID. Opening a card that quotes a checklist item brings
+  that item into view without putting the cursor in its text.
   Other matches open the task at the top as usual.
 
   When you open a done or archived task with an outcome, the outcome appears

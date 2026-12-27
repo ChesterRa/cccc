@@ -525,6 +525,125 @@ fn reviewed_receipt_keeps_the_first_insight_and_only_the_derived_reference() {
     }
 }
 
+fn file_question() -> Value {
+    json!({
+        "to":"user", "mode":"request_reply", "text":"Compare the two layouts.",
+        "question":{"v":1,"prompt":"Which layout should we use?"},
+        "question_files":["shots/desktop.png","shots/phone.png"],
+        "idempotency_key":"layout"
+    })
+}
+
+#[tokio::test]
+async fn a_question_with_files_keeps_the_message_receipt_and_replays_the_original_files() {
+    let f = Fixture::new().await;
+    let mut args = file_question();
+    args["question_files"][0] = json!(shot(&f.root, "desktop"));
+    let sent = f
+        .call_tool("cccc_message_send", args.clone())
+        .await
+        .expect("ask");
+    let receipt = &sent["structuredContent"];
+    let event = &receipt["event"];
+    assert!(receipt.get("continuation").is_none());
+    assert_eq!(event["scope_key"], "project");
+    assert_eq!(event["by"], "worker");
+    let data = &event["data"];
+    assert_eq!(data["question"]["context"], "Compare the two layouts.");
+    assert_eq!(data["attachments"][0]["title"], "desktop.png");
+    assert_eq!(data["attachments"][1]["title"], "phone.png");
+    assert!(data.get("question_files").is_none());
+    assert!(data.get("paths").is_none());
+    std::fs::remove_file(shot(&f.root, "desktop")).expect("remove");
+    std::fs::write(shot(&f.root, "phone"), b"changed").expect("replace");
+    let retry = f
+        .call_tool("cccc_message_send", args.clone())
+        .await
+        .expect("retry");
+    assert_eq!(retry["structuredContent"]["duplicate"], true);
+    assert_eq!(&retry["structuredContent"]["event"], event);
+    args["question"]["prompt"] = json!("Changed?");
+    let conflict = f
+        .call_tool("cccc_message_send", args)
+        .await
+        .expect_err("different question");
+    assert_eq!(conflict.code, "idempotency_conflict");
+    assert_eq!(f.messages(&f.group_id), 1);
+    assert_eq!(f.blobs(&f.group_id), 2);
+}
+
+#[tokio::test]
+async fn unused_question_files_are_absent_and_one_path_works_as_for_file_send() {
+    let f = Fixture::new().await;
+    for empty in [Value::Null, json!([])] {
+        let args = json!({"to":"user","text":"Update", "question_files":empty});
+        let sent = f
+            .call_tool("cccc_message_send", args)
+            .await
+            .expect("plain message");
+        let data = &sent["structuredContent"]["event"]["data"];
+        assert!(data.get("question_files").is_none());
+        assert!(data.get("attachments").is_none());
+    }
+    let mut input = file_question();
+    input["question_files"] = json!("shots/phone.png");
+    let sent = f
+        .call_tool("cccc_message_send", input)
+        .await
+        .expect("one file");
+    let files = &sent["structuredContent"]["event"]["data"]["attachments"];
+    assert_eq!(files[0]["title"], "phone.png");
+    assert_eq!(files.as_array().expect("attachments").len(), 1);
+}
+
+#[tokio::test]
+async fn question_files_require_a_local_question_and_a_valid_list_before_any_upload() {
+    let f = Fixture::new().await;
+    for (key, value) in [
+        ("question", Value::Null),
+        ("question_files", json!(["shots/phone.png", " "])),
+        ("question_files", json!(vec!["shots/desktop.png"; 11])),
+        ("question_files", json!(["shots/phone.png", "missing.txt"])),
+        ("question_files", json!(["shots/phone.png", f.outside])),
+        ("question_files", json!(["state/blobs/example"])),
+        ("paths", json!(["shots/tablet.png"])),
+        ("attachments", json!([])),
+        ("event_id", json!("parent")),
+        ("dst_group_id", json!(f.destination_id)),
+        ("dst_instance_id", json!("remote")),
+        ("mode", json!("send")),
+        ("to", json!("lead")),
+    ] {
+        let mut args = file_question();
+        args[key] = value;
+        f.call_tool("cccc_message_send", args).await.expect_err(key);
+    }
+    let no_question = f
+        .call_tool(
+            "cccc_message_send",
+            json!({
+                "to":"user", "text":"Plain", "question_files":["shots/desktop.png"]
+            }),
+        )
+        .await
+        .expect_err("no question");
+    assert_eq!(no_question.code, "invalid_args");
+    assert!(no_question.message.contains("cccc_file_send"));
+    let mut other_tool = file_question();
+    other_tool["path"] = other_tool
+        .as_object_mut()
+        .expect("args")
+        .remove("question_files")
+        .expect("files");
+    assert_eq!(
+        f.call(other_tool).await.expect_err("wrong tool").code,
+        "invalid_question"
+    );
+    assert_eq!(f.messages(&f.group_id), 0);
+    assert_eq!(f.messages(&f.destination_id), 0);
+    assert_eq!(f.blobs(&f.group_id), 0);
+}
+
 #[tokio::test]
 async fn file_send_carries_several_files_in_one_message_after_checking_all() {
     let fixture = Fixture::new().await;

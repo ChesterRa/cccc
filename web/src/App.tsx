@@ -1,6 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import i18n from "i18next";
-import { reloadPage } from "./features/connect/reloadPage";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { DropOverlay } from "./components/DropOverlay";
 const AppModals = lazy(() =>
@@ -604,7 +603,7 @@ export default function App({
               onDismiss={dismissDaemonVersionMismatch}
             />
           ) : webUpdateAvailable ? (
-            <WebUpdateNotice onDismiss={dismissWebUpdate} onReload={reloadPage} />
+            <WebUpdateNotice onDismiss={dismissWebUpdate} />
           ) : releaseUpdate.notice ? (
             <ReleaseUpdateNotice
               notice={releaseUpdate.notice}

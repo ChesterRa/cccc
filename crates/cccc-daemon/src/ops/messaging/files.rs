@@ -19,10 +19,20 @@ pub(crate) fn read(
     paths: &[Value],
     maximum_bytes: u64,
 ) -> Result<PreparedFiles, OpError> {
-    let scope = crate::ops::actor_runtime::caller_scope(group, by)?
-        .ok_or_else(|| OpError::new("missing_scope", "caller has no effective workspace"))?;
-    let root = scope.path;
+    read_under(root(group, by)?, paths, maximum_bytes)
+}
 
+pub(super) fn root(group: &GroupDoc, by: &str) -> Result<PathBuf, OpError> {
+    crate::ops::actor_runtime::caller_scope(group, by)?
+        .map(|scope| scope.path)
+        .ok_or_else(|| OpError::new("missing_scope", "caller has no effective workspace"))
+}
+
+pub(super) fn read_under(
+    root: PathBuf,
+    paths: &[Value],
+    maximum_bytes: u64,
+) -> Result<PreparedFiles, OpError> {
     let mut sources: Vec<(PathBuf, Vec<u8>)> = Vec::with_capacity(paths.len());
     let mut total = 0_u64;
     for raw_path in paths {

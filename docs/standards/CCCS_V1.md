@@ -393,6 +393,8 @@ See [CCCC_CONNECT_V1.md](CCCC_CONNECT_V1.md) for authority and recovery.
 
 A `request_reply` message to the user alone MAY carry a structured `question`,
 so the user chooses an answer instead of composing one.
+Supporting files belong to the same message's `attachments` (§6.1).
+They do not change the question structure or its generated text.
 
 ```ts
 type ReplyQuestionV1 = {

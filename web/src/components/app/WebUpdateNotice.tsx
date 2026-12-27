@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { reloadPageOnRequest } from "../../features/connect/reloadPage";
+import { useAvailableRelease } from "../../hooks/useReleaseNotice";
 import type { ReleaseNotice } from "../../services/api/update";
 import { useNoticeFocusRestore } from "./useNoticeFocusRestore";
 
@@ -27,13 +29,7 @@ export function TopNotice({ message, children }: { message: string; children?: R
   );
 }
 
-export function WebUpdateNotice({
-  onDismiss,
-  onReload,
-}: {
-  onDismiss: () => void;
-  onReload: () => void;
-}) {
+export function WebUpdateNotice({ onDismiss }: { onDismiss: () => void }) {
   const { t } = useTranslation("layout");
 
   return (
@@ -42,9 +38,7 @@ export function WebUpdateNotice({
         type="button"
         data-lcd-key
         className={noticeActionClass}
-        onClick={() => {
-          if (window.confirm(t("webUpdateReloadConfirm"))) onReload();
-        }}
+        onClick={() => reloadPageOnRequest(t("webUpdateReloadConfirm"))}
       >
         {t("webUpdateReload")}
       </button>
@@ -65,6 +59,11 @@ export function ReleaseUpdateNotice({
   onDismiss: () => void;
 }) {
   const { t } = useTranslation(["layout", "settings", "common"]);
+  // The sidebar's own row waits while this one, on the same screen, says the same.
+  useEffect(() => {
+    useAvailableRelease.setState({ noticeShown: true });
+    return () => useAvailableRelease.setState({ noticeShown: false });
+  }, []);
   return (
     <TopNotice message={t("releaseUpdateAvailable", { version: notice.version })}>
       <a
@@ -76,7 +75,7 @@ export function ReleaseUpdateNotice({
         {t("settings:update.releaseNotes")}
       </a>
       <button type="button" data-lcd-key className={noticeActionClass} onClick={onOpenUpdate}>
-        {t("releaseUpdateView")}
+        {t("releaseMarkerAction")}
       </button>
       <button type="button" data-lcd-key className={noticeActionClass} onClick={onDismiss}>
         {t("common:dismiss")}

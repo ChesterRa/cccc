@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { reloadPageOnRequest } from "../../../features/connect/reloadPage";
 import * as api from "../../../services/api";
 import { NO_ANSWER_CODES } from "../../../services/api/base";
 import type {
@@ -17,6 +18,7 @@ import type {
   UpdateStatus,
   UpdateTarget,
 } from "../../../services/api";
+import { usePageOutdated } from "../../../stores/usePageOutdated";
 import { copyTextToClipboard } from "../../../utils/copy";
 import { CommandWords } from "../../CommandWords";
 import {
@@ -60,14 +62,18 @@ export function UpdateTab({
   isActive = true,
   releaseCheckRequest = 0,
   onReleaseCheckConsumed,
+  mayHoldDrafts,
   onOpenMember,
 }: {
   isActive?: boolean;
   releaseCheckRequest?: number;
   onReleaseCheckConsumed?: () => void;
+  /** Whether another section of Settings may hold an unsaved field, which a refresh would lose. */
+  mayHoldDrafts?: () => boolean;
   onOpenMember?: (groupId: string, actorId: string) => void;
 }) {
   const { t, i18n } = useTranslation("settings");
+  const outdated = usePageOutdated((state) => state.outdated);
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [inPlace, setInPlace] = useState(false);
   const [localRestart, setLocalRestart] = useState(false);
@@ -267,6 +273,8 @@ export function UpdateTab({
   const localPhase: Phase =
     phase.kind !== "idle" && phase.target.source === "local" ? phase : { kind: "idle" };
   const candidate = local?.state === "current" || local?.state === "rebuilt" ? local : null;
+  // This page covers the notice at the top that says the same after an update.
+  const refreshOffered = outdated && phase.kind === "idle";
 
   return (
     <SettingsPage title={t("update.title")} description={t("update.description")}>
@@ -280,7 +288,7 @@ export function UpdateTab({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                className={primaryButtonClass(busy)}
+                className={refreshOffered ? secondaryButtonClass("sm") : primaryButtonClass(busy)}
                 onClick={() => void runCheck()}
                 disabled={busy}
               >
@@ -300,41 +308,31 @@ export function UpdateTab({
           )
         }
       >
-        {status?.automatic ? (
-          <SettingsRow
-            label={t("update.automaticCheck")}
-            labelId="automatic-update-label"
-            help={
-              status.automatic.disabled_by_environment
-                ? t("update.automaticEnvironment")
-                : t("update.automaticHelp")
-            }
-          >
-            <SettingsSwitch
-              checked={status.automatic.enabled}
-              labelledBy="automatic-update-label"
-              disabled={status.automatic.disabled_by_environment}
-              busy={savingAutomatic}
-              onChange={(enabled) => void changeAutomatic(enabled)}
-            />
-            {automaticError ? (
-              <span role="alert" className="text-xs text-[var(--color-accent-danger)]">
-                {t("update.automaticSaveFailed")}
-              </span>
-            ) : null}
-          </SettingsRow>
-        ) : null}
-        {status && !status.automatic ? (
-          <p className="py-3.5 text-xs leading-5 text-[var(--color-text-secondary)]">
-            {t("update.automaticUnavailable")}
-          </p>
-        ) : null}
         <SettingsRow label={t("update.installed")}>
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--color-text-secondary)]">
             <span className="font-mono">{status?.current || "—"}</span>
             {status?.source_build ? <span>{t("update.sourceBuild")}</span> : null}
           </span>
         </SettingsRow>
+        {refreshOffered ? (
+          <div className="py-3.5">
+            <SettingsNotice
+              action={
+                <button
+                  type="button"
+                  className={primaryButtonClass()}
+                  onClick={() =>
+                    reloadPageOnRequest(t("layout:webUpdateReloadConfirm"), mayHoldDrafts?.())
+                  }
+                >
+                  {t("layout:webUpdateReload")}
+                </button>
+              }
+            >
+              {t("layout:webUpdateAvailable")}
+            </SettingsNotice>
+          </div>
+        ) : null}
         {check?.latest ? (
           <SettingsRow label={t("update.latest")}>
             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -419,6 +417,35 @@ export function UpdateTab({
             <WaitingNotice phase={releasePhase} />
           </div>
         ) : null}
+        {status?.automatic ? (
+          <SettingsRow
+            label={t("update.automaticCheck")}
+            labelId="automatic-update-label"
+            help={
+              status.automatic.disabled_by_environment
+                ? t("update.automaticEnvironment")
+                : t("update.automaticHelp")
+            }
+          >
+            <SettingsSwitch
+              checked={status.automatic.enabled}
+              labelledBy="automatic-update-label"
+              disabled={status.automatic.disabled_by_environment}
+              busy={savingAutomatic}
+              onChange={(enabled) => void changeAutomatic(enabled)}
+            />
+            {automaticError ? (
+              <span role="alert" className="text-xs text-[var(--color-accent-danger)]">
+                {t("update.automaticSaveFailed")}
+              </span>
+            ) : null}
+          </SettingsRow>
+        ) : null}
+        {status && !status.automatic ? (
+          <p className="py-3.5 text-xs leading-5 text-[var(--color-text-secondary)]">
+            {t("update.automaticUnavailable")}
+          </p>
+        ) : null}
       </SettingsCard>
       {status?.last ? (
         <SettingsCard title={t("update.lastTitle")}>
@@ -494,14 +521,14 @@ function UpdateAction({
                     className={primaryButtonClass()}
                     onClick={() => onUpdate(phase.target, "keep")}
                   >
-                    {t("update.keepAgents")}
+                    {t("update.keepAndUpdate")}
                   </button>
                   <button
                     type="button"
                     className={secondaryButtonClass("sm")}
                     onClick={() => onUpdate(phase.target, "restart")}
                   >
-                    {t("update.restartAgents")}
+                    {t("update.updateAndRestart")}
                   </button>
                 </>
               ) : (
@@ -510,7 +537,7 @@ function UpdateAction({
                   className={primaryButtonClass()}
                   onClick={() => onUpdate(phase.target, "restart")}
                 >
-                  {t("update.updateNow")}
+                  {t("update.updateAndRestart")}
                 </button>
               )}
             </>
@@ -519,11 +546,10 @@ function UpdateAction({
           {releaseKeep
             ? t("update.confirmKeep", {
                 version: phase.target.version,
-                keep: t("update.keepAgents"),
-                restart: t("update.restartAgents"),
+                keep: t("update.keepAndUpdate"),
+                restart: t("update.updateAndRestart"),
               })
-            : t("update.confirmText", { version: phase.target.version })}{" "}
-          {terminalsNote(t, releaseKeep)}
+            : t("update.confirmText", { version: phase.target.version })}
         </SettingsNotice>
       );
     case "preparing":
@@ -549,7 +575,7 @@ function UpdateAction({
             onClick={() => onConfirm(latest)}
             disabled={waiting}
           >
-            {t(releaseKeep ? "update.updateNow" : "update.updateAndRestart")}
+            {t("update.updateNow")}
           </button>
         </div>
       );
@@ -634,7 +660,7 @@ function LocalAction({
                     time: formatTime(local.built_at, language),
                   })
                 : t("update.confirmCurrent", { version: local.version })}{" "}
-              {terminalsNote(t, true)}
+              {t("update.terminalsEndOnRestart", { restart: t("update.restartAgents") })}
             </span>
             {allowed ? null : <KeepRefusals refusals={refusals} onOpenMember={onOpenMember} />}
           </span>
@@ -658,13 +684,6 @@ function LocalAction({
     case "idle":
       return null;
   }
-}
-
-/** Whether open Group terminal shells survive the choice, named by the button that ends them. */
-function terminalsNote(t: Translate, keepOffered: boolean): string {
-  return keepOffered
-    ? t("update.terminalsEndOnRestart", { restart: t("update.restartAgents") })
-    : t("update.terminalsEnd");
 }
 
 /** Why agents cannot keep running this time. A code this page knows reads in the page's
@@ -847,9 +866,9 @@ function LastAgents({ last }: { last: LastUpdate }) {
       ["terminalsUnconfirmed", terminalNames(terminals?.unconfirmed), true],
     ] as const
   ).filter(([, listed]) => listed.length > 0);
-  // A kept Group terminal goes on with the program it started with until it is closed and
-  // opened again. Say how after an update that moved to another version; the record cannot
-  // tell a rebuilt same version, so that case stays silent.
+  // What was kept goes on with the program it started with: an agent until it is restarted, a
+  // Group terminal until it is closed and opened again. Say so after an update that moved to
+  // another version; the record cannot tell a rebuilt same version, so that case stays silent.
   const retainedHint =
     last.mode === "keep" &&
     (last.result === "installed" || last.result === "restarted") &&
@@ -869,17 +888,24 @@ function LastAgents({ last }: { last: LastUpdate }) {
         {t(`update.agents.${key}`, { names: listed })}
       </span>
     );
-    if (key !== "terminalsRetained" || !retainedHint) return [row];
+    const hint = !retainedHint
+      ? ""
+      : key === "reattached"
+        ? t("update.agents.reattachedHint")
+        : key === "terminalsRetained"
+          ? t("update.agents.terminalsRetainedHint", {
+              close: t("chat:groupTerminal.close"),
+              open: t("chat:groupTerminal.open"),
+            })
+          : "";
+    if (!hint) return [row];
     return [
       row,
       <span
-        key="terminalsRetainedHint"
+        key={`${key}Hint`}
         className="text-[13px] break-words text-[var(--color-text-secondary)]"
       >
-        {t("update.agents.terminalsRetainedHint", {
-          close: t("chat:groupTerminal.close"),
-          open: t("chat:groupTerminal.open"),
-        })}
+        {hint}
       </span>,
     ];
   });

@@ -294,6 +294,16 @@ it("quotes the matching field and highlights a title match", () => {
     render(live, "deploys");
     expect(host.querySelector("[data-task-title] mark")?.textContent).toBe("deploys");
     expect(host.querySelector("[data-task-excerpt]")).toBeNull();
+    render(live, "T4 deploys cache");
+    expect(host.querySelector("[data-task-title] mark")?.textContent).toBe("deploys");
+    expect(host.querySelector("[data-task-excerpt] mark")?.textContent).toBe("cache");
+    render(live, "deploys T4");
+    expect(host.querySelector("[data-task-title] mark")?.textContent).toBe("deploys");
+    expect(host.querySelector("[data-task-excerpt]")).toBeNull();
+    // The editor can keep a task visible even when it no longer matches.
+    render(live, "deploys cache missing");
+    expect(host.querySelector("mark")).toBeNull();
+    expect(host.querySelector("[data-task-excerpt]")).toBeNull();
     render({ ...live, handoff_to: "reviewer" }, "review");
     expect(quote()).toBe("Handoff → reviewer");
     // A Done card hides its handoff note but still names the matching field.

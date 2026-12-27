@@ -57,8 +57,7 @@ function originalCharacter(text: string, unit: number): [number, number] {
 }
 
 /** Original [start, end) of the first case-insensitive match, or null. */
-function findMatch(text: string, query: string): [number, number] | null {
-  const lowered = text.toLowerCase();
+function findMatch(text: string, lowered: string, query: string): [number, number] | null {
   const at = lowered.indexOf(query);
   if (at < 0) return null;
   // No character changed length, so offsets carry over unchanged.
@@ -67,10 +66,20 @@ function findMatch(text: string, query: string): [number, number] | null {
   return [originalCharacter(text, at)[0], originalCharacter(text, at + query.length - 1)[1]];
 }
 
-/** Search a displayed string without assuming how much of it fits on screen. */
+const searchTerms = (query: string) => query.split(/\p{White_Space}+/u).filter(Boolean);
+
+/** Highlight the phrase or the first matching term in the displayed title. */
 export function taskSearchTextMatch(text: string, query: string): [number, number] | null {
   const wanted = query.trim().toLowerCase();
-  return wanted ? findMatch(text, wanted) : null;
+  if (!wanted) return null;
+  const lowered = text.toLowerCase();
+  const phrase = findMatch(text, lowered, wanted);
+  if (phrase) return phrase;
+  for (const term of searchTerms(wanted)) {
+    const hit = findMatch(text, lowered, term);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 // Intl.Segmenter is not in the ES2020 lib this project compiles against.
@@ -126,17 +135,9 @@ function excerpt(text: string, [start, end]: [number, number]) {
   };
 }
 
-/**
- * The first searchable field that matches, without guessing rendered width.
- * Prefer title and ID because they have their own visible location on a card.
- */
-export function taskSearchMatch(task: Task, query: string): TaskSearchMatch | null {
-  const wanted = query.trim().toLowerCase();
-  if (!wanted) return null;
-  const match = (field: TaskSearchMatch["field"], text: string): TaskSearchMatch | null => {
-    const found = text && findMatch(text, wanted);
-    return found ? { field, ...excerpt(text, found), start: found[0], end: found[1] } : null;
-  };
+type Source = Pick<TaskSearchMatch, "field" | "checklistIndex"> & { text: string };
+
+function* searchFields(task: Task): Iterable<Source> {
   for (const field of [
     "title",
     "id",
@@ -146,12 +147,40 @@ export function taskSearchMatch(task: Task, query: string): TaskSearchMatch | nu
     "priority",
     "handoff_to",
   ] as const) {
-    const found = match(field, String(task[field] || ""));
-    if (found) return found;
+    if (task[field]) yield { field, text: String(task[field]) };
   }
   for (const [checklistIndex, item] of (task.checklist ?? []).entries()) {
-    const found = match("checklist", item.text);
-    if (found) return { ...found, checklistIndex };
+    yield { field: "checklist", text: item.text, checklistIndex };
   }
-  return null;
+}
+
+function quote({ text, ...source }: Source, found: [number, number]): TaskSearchMatch {
+  return { ...source, ...excerpt(text, found), start: found[0], end: found[1] };
+}
+
+/** Keep a whole phrase when possible. Otherwise explain the first term not already on the card. */
+export function taskSearchMatch(task: Task, query: string): TaskSearchMatch | null {
+  const wanted = query.trim().toLowerCase();
+  if (!wanted) return null;
+  const terms = searchTerms(wanted);
+  const hits = new Map<string, { source: Source; range: [number, number] }>();
+  for (const source of searchFields(task)) {
+    const lowered = source.text.toLowerCase();
+    const phrase = findMatch(source.text, lowered, wanted);
+    if (phrase) return quote(source, phrase);
+    for (const term of terms) {
+      if (term === wanted || hits.has(term)) continue;
+      const range = findMatch(source.text, lowered, term);
+      if (range) hits.set(term, { source, range });
+    }
+  }
+  // An open editor can keep a non-matching task on the board.
+  if (!terms.every((term) => hits.has(term))) return null;
+  const term =
+    terms.find((word) => {
+      const field = hits.get(word)?.source.field;
+      return field !== "title" && field !== "id";
+    }) ?? terms[0];
+  const hit = hits.get(term);
+  return hit ? quote(hit.source, hit.range) : null;
 }

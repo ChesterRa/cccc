@@ -37,6 +37,34 @@ it("maps the match back to the original text when casing lengthens a character",
   expect(taskSearchMatch(task({ notes: "İΟΣ" }), "οσ")).toBeNull();
 });
 
+it("prefers the phrase, then the first search term outside the title and ID", () => {
+  const value = task({
+    notes: "Later: board polish",
+    checklist: [
+      { id: "a", text: "First pass", status: "done" },
+      { id: "b", text: "İ 🌟 Check output", status: "done" },
+    ],
+  });
+  expect(taskSearchMatch(value, "later: board")).toMatchObject({
+    field: "notes",
+    match: "Later: board",
+  });
+  expect(taskSearchMatch(value, " T7 board　CHECK\tlater  first ")).toMatchObject({
+    field: "checklist",
+    checklistIndex: 1,
+    match: "Check",
+    start: 5,
+    end: 10,
+  });
+  expect(taskSearchMatch(value, "first later")).toMatchObject({
+    field: "checklist",
+    checklistIndex: 0,
+  });
+  expect(taskSearchMatch(value, "later FIRST")?.field).toBe("notes");
+  expect(taskSearchMatch(value, "T7 later missing")).toBeNull();
+  expect(taskSearchMatch(value, "passİ")).toBeNull();
+});
+
 it("never splits a character or emoji at the edge of the quote", () => {
   const family = "👨‍👩‍👧";
   const notes = `${family.repeat(30)} needle ${"😀".repeat(80)}`;

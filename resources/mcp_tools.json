@@ -253,9 +253,16 @@
             "type": "object"
           }
         },
+        "question_files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "1-10 files the user needs to see before answering, shown with the question. Paths as in cccc_file_send. Only with question."
+        },
         "question": {
           "type": "object",
-          "description": "Only with mode=\"request_reply\" to user alone; answered in place. Offer 2-4 exclusive options, each with its consequence, and recommend one when you know enough; omit options for a value only the user knows. The user can always answer in their own words. Never ask for secrets. Keep working on what does not depend on the answer, and cancel it with cccc_reply_request_cancel when no longer needed.",
+          "description": "Only with mode=\"request_reply\" to user alone; answered in place. Offer 2-4 exclusive options, each with its consequence, and recommend one when you know enough; omit options for a value only the user knows. The user can always answer in their own words. The user may see only this card: name things in full and include what they need to decide. Put what they need to see in question_files. Never ask for secrets. Keep working on what does not depend on the answer, and cancel it with cccc_reply_request_cancel when no longer needed.",
           "properties": {
             "v": {
               "type": "integer",

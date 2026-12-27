@@ -155,13 +155,27 @@ async fn call_scoped(
     if name == "cccc_task" {
         prepare_task_arguments(home, &mut arguments)?;
     }
+    if name == "cccc_message_send"
+        && arguments
+            .get("question_files")
+            .is_some_and(|value| value.is_null() || value.as_array().is_some_and(Vec::is_empty))
+    {
+        arguments.remove("question_files");
+    }
     let reviewed = name == "cccc_message_send" && arguments.contains_key("reviewed_body");
-    if reviewed {
+    let file_question = name == "cccc_message_send" && arguments.contains_key("question_files");
+    if reviewed || file_question {
         crate::argument_normalization::normalize_message_author(&mut arguments);
     }
     authorize_tool(home, name, &arguments, via_capability_use)?;
     if name == "cccc_capability_use" {
         return capability_use(home, client, arguments, context).await;
+    }
+    if file_question {
+        authorize_tool(home, "cccc_file_send", &arguments, via_capability_use)?;
+        if arguments.get("question").is_none_or(Value::is_null) {
+            return Err("invalid_args: question_files goes with a question. Send other files with cccc_file_send.".into());
+        }
     }
     if reviewed {
         authorize_tool(home, "cccc_file", &arguments, via_capability_use)?;
@@ -271,7 +285,12 @@ async fn call_scoped(
                 }
                 Err(error) => return Err(error.into()),
             };
-            let mut result = daemon(client, &op, args).await?;
+            let mut result = if file_question {
+                // Keep the normal Send routing checks and top-level event receipt.
+                crate::local_tools::send_question_files(home, client, &op, args).await?
+            } else {
+                daemon(client, &op, args).await?
+            };
             if reviewed {
                 crate::reviewed_body::verify_receipt(&arguments, &result)?;
             }

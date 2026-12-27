@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { LedgerEvent } from "../types";
+import { MessageReplyQuote } from "./messageBubble/MessageReplyQuote";
 import { VirtualMessageList } from "./VirtualMessageList";
 import type { VirtualMessageListProps } from "./virtualMessageList/types";
 
@@ -10,9 +11,28 @@ import type { VirtualMessageListProps } from "./virtualMessageList/types";
 // first scheduled scroll. Checking only the eventual position misses a second render.
 const mounted = vi.hoisted(() => [] as string[]);
 vi.mock("./MessageBubble", () => ({
-  MessageBubble: ({ event }: { event: LedgerEvent }) => {
+  MessageBubble: ({
+    event,
+    resolvedReplyQuoteText,
+    onOpenReplyTarget,
+    onViewContext,
+  }: {
+    event: LedgerEvent;
+    resolvedReplyQuoteText: string;
+    onOpenReplyTarget: (id: string) => void;
+    onViewContext?: (id: string) => void;
+  }) => {
     mounted.push(String(event.id));
-    return null;
+    const target = event.data && "reply_to" in event.data ? String(event.data.reply_to) : "";
+    return resolvedReplyQuoteText ? (
+      <div data-context-menu={!!onViewContext}>
+        <MessageReplyQuote
+          text={resolvedReplyQuoteText}
+          replyToEventId={target}
+          onOpenReplyTarget={onOpenReplyTarget}
+        />
+      </div>
+    ) : null;
   },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -65,6 +85,52 @@ async function openList(options: Partial<VirtualMessageListProps> = {}) {
     );
   });
 }
+
+const reply = {
+  id: "reply",
+  kind: "chat.message",
+  by: "agent",
+  data: { text: "Which price?", reply_to: "original", quote_text: "Our new price…" },
+};
+const quoteButton = () => host.querySelector<HTMLButtonElement>("button[data-message-quote]")!;
+
+it.each([false, true])(
+  "opens a missing quote without changing the row actions (filtered: %s)",
+  async (filtered) => {
+    const cancel = vi.fn();
+    const open = vi.fn(() => cancel);
+    await openList({ messages: [reply], hasActiveFilters: filtered, onViewContext: open });
+    expect(quoteButton().closest("[data-context-menu]")?.getAttribute("data-context-menu")).toBe(
+      String(filtered),
+    );
+    act(() => quoteButton().click());
+    expect(open).toHaveBeenCalledWith("original");
+    expect(host.textContent).not.toContain("replyTargetNotLoaded");
+    await openList({ viewKey: "other-group" });
+    expect(cancel).toHaveBeenCalledOnce();
+  },
+);
+
+it("cancels the pending quote read when the reader returns to the latest message", async () => {
+  const cancel = vi.fn();
+  await openList({
+    messages: [reply],
+    onViewContext: () => cancel,
+    showScrollButton: true,
+    chatUnreadCount: 1,
+  });
+  act(() => quoteButton().click());
+  act(() => host.querySelector<HTMLButtonElement>("[data-scroll-latest]")!.click());
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it("does not replace an open context window with a nested quote", async () => {
+  const open = vi.fn();
+  await openList({ messages: [reply], contextWindow: true, onViewContext: open });
+  act(() => quoteButton().click());
+  expect(open).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("replyTargetNotLoaded");
+});
 
 it.each(["ready", "loading"])(
   "mounts the newest messages first when the live tail is %s on entry",

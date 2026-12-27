@@ -89,6 +89,7 @@ pub(super) fn replay(
     group_id: &str,
     by: &str,
     data: &Map<String, Value>,
+    from_files: bool,
 ) -> Result<Option<Event>, OpError> {
     let Some(client_id) = data.get("client_id").and_then(Value::as_str) else {
         return Ok(None);
@@ -104,7 +105,7 @@ pub(super) fn replay(
     let path = store(home)?.ledger_path(group_id).map_err(OpError::io)?;
     match ledger::find_idempotent(&path, "chat.message", by, client_id).map_err(unavailable)? {
         None => Ok(None),
-        Some(existing) if same_request(&existing.data, data) => Ok(Some(existing)),
+        Some(existing) if same_request(&existing.data, data, from_files) => Ok(Some(existing)),
         Some(_) => Err(OpError::new(
             "idempotency_conflict",
             "client_id was already used for a different message",
@@ -112,7 +113,7 @@ pub(super) fn replay(
     }
 }
 
-fn same_request(stored: &Map<String, Value>, data: &Map<String, Value>) -> bool {
+fn same_request(stored: &Map<String, Value>, data: &Map<String, Value>, from_files: bool) -> bool {
     let request = |data: &Map<String, Value>| {
         data.iter()
             .filter(|(key, _)| {
@@ -122,7 +123,38 @@ fn same_request(stored: &Map<String, Value>, data: &Map<String, Value>) -> bool 
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect::<Map<_, _>>()
     };
-    request(stored) == request(data)
+    let mut expected = request(data);
+    if from_files {
+        // send_files retries keep the first upload, even after source deletion.
+        // A question without files must never count as an accepted upload.
+        let Some(Value::Array(files)) = stored.get("attachments") else {
+            return false;
+        };
+        if files.is_empty() {
+            return false;
+        }
+        expected.insert("attachments".into(), Value::Array(files.clone()));
+    }
+    request(stored) == expected
+}
+
+pub(super) fn require_local_member(
+    group: &cccc_core::GroupDoc,
+    by: &str,
+    data: &Map<String, Value>,
+) -> Result<(), OpError> {
+    let local = cccc_core::actors::find(group, by).is_some_and(|actor| {
+        !cccc_core::session_nodes::is_remote_source(&actor.external_session_id)
+    });
+    if !local
+        || !data
+            .get("to")
+            .and_then(Value::as_array)
+            .is_some_and(|to| to.iter().all(Value::is_string))
+    {
+        return Err(invalid_audience());
+    }
+    Ok(())
 }
 
 /// After recipient normalization: a question asks the user alone and waits
@@ -136,10 +168,14 @@ pub(super) fn require_user_request(by: &str, data: &Map<String, Value>) -> Resul
     if requested && user_only && user_requests::addresses_user(by, data) {
         return Ok(());
     }
-    Err(OpError::new(
+    Err(invalid_audience())
+}
+
+fn invalid_audience() -> OpError {
+    OpError::new(
         "invalid_question",
         "A question must go to the user alone from another sender in this Group. Set to=[\"user\"] and use mode=\"request_reply\" in MCP or message_mode=\"request_reply\" in daemon IPC.",
-    ))
+    )
 }
 
 pub(crate) fn invalid(error: FieldError) -> OpError {

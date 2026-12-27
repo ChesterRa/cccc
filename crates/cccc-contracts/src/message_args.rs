@@ -119,8 +119,8 @@ const MESSAGE: &[&str] = &[
     "idempotency_key",
 ];
 
-/// Fields each chat operation checks itself: a question, which only `send`
-/// accepts, and fields every chat operation refuses with its own error.
+/// Fields each chat operation checks itself, including a question accepted
+/// only by `send` and same-Group `send_files`.
 const CHAT_CHECKED: &[&str] = &[
     "question",
     "answer",

@@ -3,7 +3,7 @@ use serde_json::{Map, Value, json};
 use super::task_list_query::{matches_task, sort_tasks, task_number, task_status};
 
 pub(super) struct PageFilter<'a> {
-    pub query: &'a str,
+    pub terms: &'a [String],
     pub assignee: &'a str,
     pub attention: Option<&'a str>,
 }
@@ -22,7 +22,7 @@ pub(super) fn page(
                 task,
                 status,
                 filter.attention,
-                filter.query,
+                filter.terms,
                 filter.assignee,
             )
         })

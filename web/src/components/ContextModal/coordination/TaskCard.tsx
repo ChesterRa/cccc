@@ -95,11 +95,8 @@ function TaskCardComponent({
       : undefined;
   const query = searchQuery.trim();
   // The row shows its title and ID; quote a match from any other field.
-  const found = useMemo(() => {
-    if (!query) return null;
-    const match = taskSearchMatch(task, query);
-    return match && match.field !== "title" && match.field !== "id" ? match : null;
-  }, [task, query]);
+  const match = useMemo(() => taskSearchMatch(task, query), [task, query]);
+  const found = match && match.field !== "title" && match.field !== "id" ? match : null;
   const foundLabel = found
     ? found.field === "handoff_to"
       ? tr("context.handoffTo", "Handoff →")
@@ -160,7 +157,7 @@ function TaskCardComponent({
     else onMoveTaskToStatus(task, quickAction.next);
   };
 
-  const titleMatch = query ? taskSearchTextMatch(title, query) : null;
+  const titleMatch = match ? taskSearchTextMatch(title, query) : null;
   return (
     <div
       ref={setNodeRef}

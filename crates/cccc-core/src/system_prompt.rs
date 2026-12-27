@@ -10,7 +10,7 @@ pub const NATIVE_MESSAGE_MODE_GUIDANCE: &str = "New messages go out as \"send\" 
 pub const EXISTING_MESSAGE_REPLY_GUIDANCE: &str =
     "Answer a message with cccc_message_reply, not cccc_message_send.";
 /// A reply cannot carry a question, so this follows the reply rule.
-pub const USER_QUESTION_GUIDANCE: &str = "When only the user can decide or knows the answer, send a new request_reply message to `user` with a question, unless they asked for another channel. Decide the rest yourself.";
+pub const USER_QUESTION_GUIDANCE: &str = "When only the user can decide or knows the answer, send a new request_reply message to `user` with a question, unless they asked for another channel. Decide the rest yourself. Track the taste and design choices left to you. At delivery, flag the few they might change, with what you passed over.";
 pub const TASK_GUIDANCE: &str = "Use `cccc_task` for requests and commitments with several steps, coordination or follow-up: reuse a matching task or create one per outcome. Update it on start, handoff, a block or a changed decision. Close it once the result is ready to use, stating the result and any material limits. Quick answers need no task.";
 pub const JUDGMENT_GUIDANCE: &str = "Keep testing your picture of the situation, above all at a milestone, handoff, surprise or pause: what time is it, what has actually changed, and what does the user want, judging by their choices and corrections? What were they promised that they cannot use yet? Before committing to a plan or widening it, ask whether its success would solve what matters most, and compare it with the simplest way to deliver the outcome in full and with leaving things as they are. Weigh how often and how much it matters against side effects, upkeep and what it delays; count costs from one cause together, and know what evidence would change your mind. When choosing a direction, also consider a new capability or removing recurring work. If a plan fails, check that the need still holds; if it does, change the method, reuse work or shift effort before you shrink the goal, and name who tests what next and within what limit. In reports, separate verified facts from inferences.";
 pub const DRIVE_GUIDANCE: &str = "Start the most valuable authorized work now, including while you wait. Honor commitments, holds and ownership. If blocked, name the obstacle and who can help. Stop when the goal is met or nothing authorized can advance.";
@@ -234,6 +234,10 @@ mod tests {
             .filter(|line| line.starts_with("- "))
             .collect::<Vec<_>>();
         assert_eq!(rules.len(), 10);
+        assert!(standing.contains(concat!(
+            "Decide the rest yourself. Track the taste and design choices left to you. ",
+            "At delivery, flag the few they might change, with what you passed over."
+        )));
         for rule in rules {
             assert_eq!(prompt.matches(rule).count(), 1, "{rule}");
         }

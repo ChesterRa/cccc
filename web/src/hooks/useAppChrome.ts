@@ -3,6 +3,7 @@ import * as api from "../services/api";
 import { clearPingReadRequest } from "../services/api/base";
 import { useGroupStore, useObservabilityStore, useUIStore } from "../stores";
 import { webIdentityKey } from "../stores/composerDraftKeep";
+import { usePageOutdated } from "../stores/usePageOutdated";
 import { adoptPageCredential } from "./useComposerDraftKeep";
 import type { DirSuggestion } from "../types";
 import { daemonVersionDifference, type DaemonVersionDifference } from "../utils/daemonVersion";
@@ -287,6 +288,9 @@ export function useAppChrome({
     }
     setDismissedVersionDifference(versionDifferenceKey);
   }, [versionDifferenceKey]);
+  useEffect(() => {
+    usePageOutdated.setState({ outdated: webUpdate !== null });
+  }, [webUpdate]);
   const webUpdateDismissed =
     !!webUpdate &&
     webUpdate.entry === dismissedWebUpdate?.entry &&

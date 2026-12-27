@@ -119,7 +119,7 @@ from the Web.
 
 #### Keeping agents when the service stops {#systemd-keep-agents}
 
-To update CCCC in a service, choose **Keep agents and Group terminals running**
+To update CCCC in a service, choose **Update, keep agents running**
 [in the Web](#upgrade), or run `cccc update` as the account and with the
 `CCCC_HOME` of the service. Use the command only when both it and the running service are newer
 than 0.4.87 and use the same installation. An earlier one stops the agents. A successful update keeps the service running. With
@@ -249,8 +249,9 @@ again. An approval Chet is waiting for stays open until you answer it; CCCC
 never answers one for you. A realtime call ends when CCCC restarts, and
 anything the call had not yet handed to Chet does not carry over.
 
-The same choice also keeps Group terminals running. In the Web update dialog
-it is **Keep agents and Group terminals running**. After restarting
+The same choice also keeps Group terminals running. In the Web it is
+**Update, keep agents running** for an update and **Keep agents and Group
+terminals running** for a restart. After restarting
 CCCC with the same home, open the Group terminal to continue in the same shell.
 Anything that ran during the restart can appear when the terminal reconnects,
 subject to the retained output limit. Invite members or Chet again if you want
@@ -533,20 +534,21 @@ checks in the Web's Update settings. A manual check shows the installed and
 latest versions with a link to the release notes, or reports that the check
 failed.
 
-While a newer release is out, administrators see it at the bottom of the
-sidebar, and as a small square on the menu key on phones. The terminal
-interface shows it beside the version. This marker stays after you close the
-notice at the top and goes once CCCC is updated. Turning off scheduled checks
+While a newer release is out, administrators see a notice at the top. After you
+close it, the release stays at the bottom of the sidebar until CCCC is updated.
+On phones the sidebar shows it from the start, with a small square on the menu
+key. The terminal interface shows it beside the version. Turning off scheduled checks
 also hides it.
 
 When the website installer installed CCCC and the `cccc` or `cccc web` that
 serves this Web also started its daemon, select **Update now** in the Web and
 choose how to handle your agents.
 
-- **Keep agents and Group terminals running** downloads the release and checks
-  whether CCCC can keep them. If the check fails, the current instance continues running.
+- **Update, keep agents running** downloads the release and checks whether CCCC
+  can keep the agents and Group terminals. If the check fails, the current instance
+  continues running and the page says why.
   See [Keeping agents across a restart](#keeping-agents-across-a-restart).
-- **Restart agents** stops the managed agents for the update. When CCCC starts
+- **Update and restart agents** stops the managed agents for the update. When CCCC starts
   again, it starts eligible agents according to their Group and member settings.
   See [What a daemon restart keeps](#what-a-daemon-restart-keeps).
 
@@ -554,9 +556,11 @@ In the terminal interface, select **Keep agents; update** or **Update and
 restart agents** from the `/update` menu. The keep choices in the terminal
 interface also keep Group terminals.
 
-During the update, the Web disconnects. It shows the result when CCCC returns
-at the same address. A host that offers only a restart shows **Update and
-restart agents**. Where an in-place update is unavailable, the page shows the
+During the switch, the Web disconnects. It shows the result when CCCC returns
+at the same address, with **Refresh page** to load the new version of the page.
+Agents that were kept go on with the CCCC tools they started with until you
+restart them. A host that cannot keep agents offers only **Update and restart
+agents**. Where an in-place update is unavailable, the page shows the
 command for this installation or asks you to update CCCC the way it was installed.
 
 When an update run as a command stops the daemon, the Web closes too. The website

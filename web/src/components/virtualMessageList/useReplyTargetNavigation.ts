@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LedgerEvent } from "../../types";
 import type { ChatFollowMode } from "../../stores/useUIStore";
+import type { VirtualMessageListProps } from "./types";
 
 export function useReplyTargetNavigation(latestInput: {
   messages: LedgerEvent[];
   shouldVirtualize: boolean;
+  onViewContext?: VirtualMessageListProps["onViewContext"];
   missingTargetMessage: string;
   parentRef: React.MutableRefObject<HTMLDivElement | null>;
   onScrollTopChange: (top: number) => void;
@@ -24,6 +26,12 @@ export function useReplyTargetNavigation(latestInput: {
   const clearNoticeTimerRef = useRef<number | null>(null);
   const [highlightEventId, setHighlightEventId] = useState("");
   const [notice, setNotice] = useState("");
+  // A loaded quote, Return to latest or leaving this list supersedes a slow read.
+  const pendingRead = useRef<(() => void) | undefined>(undefined);
+  const cancelReplyRead = useCallback(() => {
+    pendingRead.current?.();
+    pendingRead.current = undefined;
+  }, []);
 
   const showNotice = useCallback((message: string) => {
     if (clearNoticeTimerRef.current != null) window.clearTimeout(clearNoticeTimerRef.current);
@@ -39,9 +47,11 @@ export function useReplyTargetNavigation(latestInput: {
       const input = inputRef.current;
       const targetId = String(replyToEventId || "").trim();
       if (!targetId) return;
+      cancelReplyRead();
       const index = input.messages.findIndex((message) => String(message?.id || "") === targetId);
       if (index < 0) {
-        showNotice(input.missingTargetMessage);
+        if (input.onViewContext) pendingRead.current = input.onViewContext(targetId);
+        else showNotice(input.missingTargetMessage);
         return;
       }
 
@@ -74,18 +84,24 @@ export function useReplyTargetNavigation(latestInput: {
       container.scrollTo({ top, behavior: "auto" });
       input.onScrollTopChange(top);
     },
-    [showNotice],
+    [cancelReplyRead, showNotice],
   );
 
   useEffect(
     () => () => {
+      cancelReplyRead();
       if (clearHighlightTimerRef.current != null) {
         window.clearTimeout(clearHighlightTimerRef.current);
       }
       if (clearNoticeTimerRef.current != null) window.clearTimeout(clearNoticeTimerRef.current);
     },
-    [],
+    [cancelReplyRead],
   );
 
-  return { replyJumpHighlightId: highlightEventId, replyJumpNotice: notice, openReplyTarget };
+  return {
+    replyJumpHighlightId: highlightEventId,
+    replyJumpNotice: notice,
+    openReplyTarget,
+    cancelReplyRead,
+  };
 }

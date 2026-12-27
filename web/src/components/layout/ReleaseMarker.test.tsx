@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { useReleaseNotice } from "../../hooks/useReleaseNotice";
 import { checkForUpdate, type AutomaticUpdateStatus } from "../../services/api/update";
 import { useModalStore } from "../../stores";
+import { ReleaseUpdateNotice } from "../app/WebUpdateNotice";
 import { MobileSidebarKey } from "./MobileSidebarKey";
 import { ReleaseMarker } from "./ReleaseMarker";
 
@@ -32,7 +33,11 @@ function Page({ admin = true, collapsed = false }: { admin?: boolean; collapsed?
   const { notice } = useReleaseNotice(admin, "connected", () => {});
   return (
     <>
-      {notice ? <p data-notice /> : null}
+      {notice ? (
+        <div data-notice>
+          <ReleaseUpdateNotice notice={notice} onOpenUpdate={() => {}} onDismiss={async () => {}} />
+        </div>
+      ) : null}
       <MobileSidebarKey onOpenSidebar={() => {}} />
       <ReleaseMarker collapsed={collapsed} onOpen={onOpen} />
     </>
@@ -89,6 +94,19 @@ it("appears within a minute on a page that was opened before the first check", a
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("leaves a wide page to the notice while it shows, and a phone's covered page to this row", async () => {
+  answer(automatic({ notice: release }));
+  await show();
+  expect(find("[data-notice]")?.textContent).toContain("releaseMarkerAction");
+  expect(find("[data-release-marker]")?.classList).toContain("md:hidden");
+  expect(find("[data-release-dot]")).not.toBeNull();
+
+  answer(automatic({}));
+  await act(async () => void window.dispatchEvent(new Event("focus")));
+  expect(find("[data-notice]")).toBeNull();
+  expect(find("[data-release-marker]")?.classList).not.toContain("md:hidden");
 });
 
 it("goes once a check the user asked for finds nothing newer", async () => {

@@ -49,7 +49,8 @@ export interface VirtualMessageListProps {
   onCopyLink?: (eventId: string) => void;
   /** Pin or unpin a message; absent where pins are not offered. */
   onTogglePin?: (eventId: string, pinned: boolean) => void;
-  onViewContext?: (eventId: string) => void;
+  /** Open this Group's message in context and let the caller cancel that read. */
+  onViewContext?: (eventId: string) => (() => void) | undefined;
   onRelay?: (event: LedgerEvent) => void;
   onOpenSource?: (srcGroupId: string, srcEventId: string) => void;
   onOpenPresentationRef?: (

@@ -13,8 +13,12 @@ const STATUS_POLL_MS = 5 * 60 * 1000;
 /** Past the host's own first check, for a page opened as CCCC started. */
 const FIRST_RESULT_MS = 55 * 1000;
 
-/** The newer release this viewer may update to; "" while there is none. */
-export const useAvailableRelease = create<{ version: string }>(() => ({ version: "" }));
+/** The newer release this viewer may update to, "" while there is none, and whether the notice at
+ *  the top is on screen. */
+export const useAvailableRelease = create<{ version: string; noticeShown: boolean }>(() => ({
+  version: "",
+  noticeShown: false,
+}));
 
 /** Reads the host's shared result. Only the host checks the release index. */
 export function useReleaseNotice(

@@ -72,6 +72,7 @@ vi.mock("./virtualMessageList/useReplyTargetNavigation", () => ({
     replyJumpHighlightId: "",
     replyJumpNotice: "",
     openReplyTarget: () => {},
+    cancelReplyRead: () => {},
   }),
 }));
 

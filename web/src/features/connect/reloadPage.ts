@@ -14,20 +14,28 @@ export function hasUnsavedPageWork(): boolean {
   );
 }
 
+/** The same, and an answer started on a waiting card but not sent. */
+function reloadWouldDiscardWork(): boolean {
+  return hasUnsavedPageWork() || usePendingPageWork.getState().hasUnsentReply?.() === true;
+}
+
 /**
  * The reload CCCC starts by itself to load a newer build after one of its modules failed to load,
  * at most once per cooldown. It waits while the page holds work a reload would discard: the part
  * that failed shows its own error, and the user reloads after saving. Returns whether it reloads.
  */
 export function reloadForNewBuild(storage?: Storage, now: number = Date.now()): boolean {
-  if (
-    hasUnsavedPageWork() ||
-    usePendingPageWork.getState().hasUnsentReply?.() ||
-    !claimVitePreloadReload(storage, now)
-  )
-    return false;
+  if (reloadWouldDiscardWork() || !claimVitePreloadReload(storage, now)) return false;
   reloadPage();
   return true;
+}
+
+/**
+ * The reload the user asked for. It asks again, with this question, only when work would be lost:
+ * what the page knows of, or what the caller says may be unsaved.
+ */
+export function reloadPageOnRequest(question: string, mayHoldDrafts = false) {
+  if ((!mayHoldDrafts && !reloadWouldDiscardWork()) || window.confirm(question)) reloadPage();
 }
 
 // React's dirty-reporting effect may not have run when a lazy import fails in

@@ -80,6 +80,8 @@ When an agent needs the user's decision, it sends a `request_reply` message to
 consequences, and optionally a recommendation with its reason. The user picks
 an option or writes their own answer in place, under the message.
 
+- A local agent can attach up to 10 files to a question with `question_files`
+  in `cccc_message_send`. Open them in chat or **Waiting for you** in the Web.
 - The daemon generates the message text from the question, so IM, the terminal
   and older clients still show the whole question, and an agent receives the
   answer as an ordinary reply such as `Selected B: <label>`.

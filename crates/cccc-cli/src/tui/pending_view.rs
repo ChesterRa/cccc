@@ -173,7 +173,18 @@ fn detail(frame: &mut Frame, app: &App, request: &super::pending::Row, theme: Th
         }
         _ => request.text().to_owned(),
     };
-    for line in body.split('\n') {
+    // The terminal can answer the card but cannot display its files. Put the
+    // notice before even a long, scrollable question.
+    let notice = request.question.as_ref().and_then(|_| {
+        match request.event.data.get("attachments")?.as_array()?.len() {
+            0 => None,
+            1 => Some("This question has 1 file. Open the Web to see it.".to_owned()),
+            n => Some(format!(
+                "This question has {n} files. Open the Web to see them."
+            )),
+        }
+    });
+    for line in notice.as_deref().into_iter().chain(body.split('\n')) {
         let clean = text::one_line(line);
         let wrapped = text::wrap_words(&clean, width.saturating_sub(2));
         if wrapped.is_empty() {

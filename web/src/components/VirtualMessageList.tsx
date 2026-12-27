@@ -976,9 +976,11 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     replyJumpHighlightId,
     replyJumpNotice,
     openReplyTarget: handleOpenReplyTarget,
+    cancelReplyRead,
   } = useReplyTargetNavigation({
     messages: displayMessages,
     shouldVirtualize,
+    onViewContext: contextWindow ? undefined : onViewContext,
     missingTargetMessage: t("replyTargetNotLoaded"),
     parentRef,
     onScrollTopChange: (top) => {
@@ -1585,6 +1587,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         }
         markEngaged();
         cancelPendingReplyFollow();
+        cancelReplyRead();
         anchorRestoration.cancel();
         if (contextWindow) {
           onScrollButtonClick();
@@ -1792,7 +1795,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
               effectiveHighlightEventId={effectiveHighlightEventId}
               onReply={onReply}
               onShowRecipients={onShowRecipients}
-              onViewContext={onViewContext}
+              onViewContext={hasActiveFilters && !contextWindow ? onViewContext : undefined}
               onCopyLink={onCopyLink}
               onTogglePin={onTogglePin}
               onRelay={onRelay}

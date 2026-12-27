@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { UpdateTab } from "./UpdateTab";
+import { usePageOutdated } from "../../../stores/usePageOutdated";
 import * as api from "../../../services/api";
 import type { KeepRefusal, UpdateCheck, UpdateStatus } from "../../../services/api";
 
@@ -84,6 +85,11 @@ it("opens with local facts only and asks release discovery once per click", asyn
 
 it("checks from a notice once and waits for confirmation of the fresh version", async () => {
   const consumed = vi.fn();
+  vi.mocked(api.fetchUpdateStatus).mockResolvedValue(
+    status({
+      automatic: { enabled: true, disabled_by_environment: false, available: null, notice: null },
+    }),
+  );
   vi.mocked(api.checkForUpdate).mockResolvedValue({
     ok: true,
     result: { check: { ...newer, latest: "0.4.61" }, in_place: true, local_restart: false },
@@ -97,7 +103,12 @@ it("checks from a notice once and waits for confirmation of the fresh version", 
   expect(api.checkForUpdate).toHaveBeenCalledTimes(1);
   expect(consumed).toHaveBeenCalledTimes(1);
   expect(text()).toContain('update.confirmText {"version":"0.4.61"}');
-  expect(text()).toContain("update.terminalsEnd");
+  // The decision comes first; how often CCCC looks for releases follows it.
+  const decision = button("update.updateAndRestart");
+  const automatic = host.querySelector('[role="switch"]');
+  expect(
+    decision!.compareDocumentPosition(automatic!) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(api.startUpdate).not.toHaveBeenCalled();
   await click("common:cancel");
   expect(api.startUpdate).not.toHaveBeenCalled();
@@ -215,7 +226,7 @@ it("shows a failed check as failed, never as up to date", async () => {
   await click("update.check");
   expect(text()).toContain('update.checkFailed {"reason":"timed out"}');
   expect(text()).not.toContain("update.upToDate");
-  expect(button("update.updateAndRestart")).toBeUndefined();
+  expect(button("update.updateNow")).toBeUndefined();
 });
 
 it("updates after one confirmation and shows this update's result when CCCC is back", async () => {
@@ -230,10 +241,10 @@ it("updates after one confirmation and shows this update's result when CCCC is b
   });
   await render();
   await click("update.check");
-  await click("update.updateAndRestart");
+  await click("update.updateNow");
   expect(api.startUpdate).not.toHaveBeenCalled();
   expect(text()).toContain('update.confirmText {"version":"0.4.59"}');
-  await click("update.updateNow");
+  await click("update.updateAndRestart");
   expect(api.startUpdate).toHaveBeenCalledTimes(1);
   expect(api.startUpdate).toHaveBeenCalledWith({ source: "release", version: "0.4.59" }, "restart");
   expect(text()).toContain('update.updating {"version":"0.4.59"}');
@@ -285,9 +296,43 @@ async function confirmUpdate() {
   });
   await render();
   await click("update.check");
-  await click("update.updateAndRestart");
   await click("update.updateNow");
+  await click("update.updateAndRestart");
 }
+
+it("offers the refresh beside the result, which covers the notice at the top", async () => {
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  const confirm = vi.fn().mockReturnValue(false);
+  vi.stubGlobal("confirm", confirm);
+  let drafts = true;
+  try {
+    await act(async () => root.render(<UpdateTab mayHoldDrafts={() => drafts} />));
+    expect(button("layout:webUpdateReload")).toBeUndefined();
+    vi.mocked(api.checkForUpdate).mockResolvedValue({
+      ok: true,
+      result: { check: newer, in_place: true, local_restart: false, release_keep: true },
+    });
+    await act(async () => usePageOutdated.setState({ outdated: true }));
+    await click("update.check");
+    await click("update.updateNow");
+    // While a choice is open, that choice is the only one asked for.
+    expect(button("layout:webUpdateReload")).toBeUndefined();
+    await click("common:cancel");
+    expect(text()).toContain("layout:webUpdateAvailable");
+    // Another section may hold an unsaved field: declining keeps it.
+    await click("layout:webUpdateReload");
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("layout:webUpdateReloadConfirm");
+    expect(reload).not.toHaveBeenCalled();
+    drafts = false;
+    await click("layout:webUpdateReload");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+    usePageOutdated.setState({ outdated: false });
+    reload.mockRestore();
+  }
+});
 
 it("offers keeping agents through a release update when the host can, checked once downloaded", async () => {
   vi.mocked(api.checkForUpdate).mockResolvedValue({
@@ -300,15 +345,14 @@ it("offers keeping agents through a release update when the host can, checked on
   });
   await render();
   await click("update.check");
-  expect(button("update.updateAndRestart")).toBeUndefined();
   await click("update.updateNow");
   // The sentence names the choices by the labels on their buttons.
   expect(text()).toContain(
-    'update.confirmKeep {"version":"0.4.59","keep":"update.keepAgents","restart":"update.restartAgents"}',
+    'update.confirmKeep {"version":"0.4.59","keep":"update.keepAndUpdate","restart":"update.updateAndRestart"}',
   );
-  expect(text()).toContain('update.terminalsEndOnRestart {"restart":"update.restartAgents"}');
+  expect(button("update.updateAndRestart")).toBeDefined();
   expect(button("update.updateNow")).toBeUndefined();
-  await click("update.keepAgents");
+  await click("update.keepAndUpdate");
   expect(api.startUpdate).toHaveBeenCalledWith({ source: "release", version: "0.4.59" }, "keep");
 });
 
@@ -402,6 +446,7 @@ it("names the Group terminals an update kept, by their Group", async () => {
 
 const terminalsHint =
   'update.agents.terminalsRetainedHint {"close":"chat:groupTerminal.close","open":"chat:groupTerminal.open"}';
+const agentsHint = "update.agents.reattachedHint";
 
 it.each([
   [
@@ -421,9 +466,9 @@ it.each([
   ["an update not yet confirmed", false, { result: "unconfirmed" }],
   ["agents kept by recovery", false, { result: "kept" }],
   ["an undone update", false, { result: "undone" }],
-  ["an update that kept no terminal", false, { retained: [] }],
+  ["an update that kept nothing", false, { retained: [], reattached: [] }],
 ] as const)(
-  "after %s, the hint on reopening kept Group terminals shows: %s",
+  "after %s, the hints on what was kept running show: %s",
   async (_case, hinted, over) => {
     const terminal = (group_id: string, title: string | null) => ({
       group_id,
@@ -431,10 +476,15 @@ it.each([
       owner_id: "o1",
       title,
     });
-    const { retained = [terminal("g_same", "Night shift")], ...record } = over as Record<
-      string,
-      unknown
-    > & { retained?: ReturnType<typeof terminal>[] };
+    const member = { group_id: "g_same", actor_id: "peer-1", title: "Reviewer" };
+    const {
+      retained = [terminal("g_same", "Night shift")],
+      reattached = [member],
+      ...record
+    } = over as Record<string, unknown> & {
+      retained?: ReturnType<typeof terminal>[];
+      reattached?: (typeof member)[];
+    };
     vi.mocked(api.fetchUpdateStatus).mockResolvedValue(
       status({
         last: installed({
@@ -442,7 +492,7 @@ it.each([
           ...record,
           agents: {
             state: "observed",
-            reattached: [],
+            reattached,
             restarted: [],
             not_back: [],
             unconfirmed: [],
@@ -452,12 +502,18 @@ it.each([
       }),
     );
     await render();
-    // The kept terminals are still named, so a missing hint is this rule's doing.
+    // What was kept is still named, so a missing hint is this rule's doing.
     if (retained.length > 0) {
       expect(text()).toContain('update.agents.terminalsRetained {"names":"Night shift"}');
+      expect(text()).toContain('update.agents.reattached {"names":"Reviewer"}');
     }
-    if (hinted) expect(text()).toContain(terminalsHint);
-    else expect(text()).not.toContain("update.agents.terminalsRetainedHint");
+    if (hinted) {
+      expect(text()).toContain(`update.agents.reattached {"names":"Reviewer"}${agentsHint}`);
+      expect(text()).toContain(terminalsHint);
+    } else {
+      expect(text()).not.toContain(agentsHint);
+      expect(text()).not.toContain("update.agents.terminalsRetainedHint");
+    }
   },
 );
 
@@ -555,7 +611,7 @@ it("names the command when this CCCC cannot replace itself", async () => {
   expect(text()).toContain("update.byPip");
   expect(host.querySelector("code")?.textContent).toBe(pip.command);
   expect(text()).toContain("update.byHandAfter");
-  expect(button("update.updateAndRestart")).toBeUndefined();
+  expect(button("update.updateNow")).toBeUndefined();
 });
 
 it("reports a local check failure independently of release discovery", async () => {

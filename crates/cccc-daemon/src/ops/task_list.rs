@@ -39,15 +39,16 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         ));
     }
     let attention = validated_filter(request, "attention", &ATTENTION_FILTERS)?;
-    let query = string_arg(request, "query")
+    let terms = string_arg(request, "query")
         .unwrap_or_default()
-        .trim()
-        .to_lowercase();
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>();
     let assignee = string_arg(request, "assignee").unwrap_or_default();
     let pagination = pagination(request)?;
     let facet_value = facets(&document.tasks);
     let filter = PageFilter {
-        query: &query,
+        terms: &terms,
         assignee: &assignee,
         attention: attention.as_deref(),
     };
@@ -82,7 +83,7 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 task,
                 status.as_deref(),
                 attention.as_deref(),
-                &query,
+                &terms,
                 &assignee,
             )
         })
@@ -90,7 +91,7 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     sort_tasks(&mut tasks, status.as_deref());
     if request.args.get("read_for").and_then(Value::as_str) == Some("open_tasks")
         && status.is_none()
-        && query.is_empty()
+        && terms.is_empty()
         && attention.is_none()
         && assignee.is_empty()
     {

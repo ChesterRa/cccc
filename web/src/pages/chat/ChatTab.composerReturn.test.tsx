@@ -6,9 +6,12 @@ import type { Actor, PresentationMessageRef, VoiceDocumentMessageRef } from "../
 import type { useChatTab } from "../../hooks/useChatTab";
 import { PendingSummaryContext } from "../../features/pendingReplies/context";
 import type { Summary } from "../../features/pendingReplies/usePendingSummary";
-import type { ReplyAttention } from "../../utils/currentReplyErrors";
+import type { VirtualMessageListProps } from "../../components/virtualMessageList/types";
+import { EMPTY_CHAT_BUCKET } from "../../stores/groupStoreCore";
 
 const captured = vi.hoisted(() => ({
+  onViewContext: undefined as VirtualMessageListProps["onViewContext"],
+  viewMessageContext: vi.fn<(id: string) => void>(),
   onAttachPath: null as ((path: string) => void) | null,
   onQuoteInChat: null as
     | ((payload: { slotId: string; ref?: PresentationMessageRef | null }) => void)
@@ -32,12 +35,13 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock("../../components/VirtualMessageList", () => ({
   VirtualMessageList: ({
     replyAttentionByEventId,
-  }: {
-    replyAttentionByEventId?: Map<string, ReplyAttention>;
-  }) =>
-    replyAttentionByEventId
+    onViewContext,
+  }: Pick<VirtualMessageListProps, "replyAttentionByEventId" | "onViewContext">) => {
+    captured.onViewContext = onViewContext;
+    return replyAttentionByEventId
       ?.get("first")
-      ?.startup?.map(({ id }) => <span key={id} data-test-bubble={id} />),
+      ?.startup?.map(({ id }) => <span key={id} data-test-bubble={id} />);
+  },
 }));
 vi.mock("../../components/messageBubble/AttachmentLightbox", () => ({
   AttachmentLightbox: () => null,
@@ -176,7 +180,7 @@ function createMockUseChatTabResult(): UseChatTabResult {
     taskViewContextIncomplete: false,
     retryTaskView: vi.fn(),
     toggleMessagePin: undefined,
-    viewMessageContext: vi.fn(),
+    viewMessageContext: captured.viewMessageContext,
     chatViewKey: "all",
     chatWindowProps: null,
     chatInitialScrollTargetId: undefined,
@@ -504,6 +508,33 @@ describe("ChatTab returns from terminals view when external actions populate the
     useUIStore.getState().setGroupWorkView("g1", "terminals");
     await renderChat({}, [], phone);
     expect(captured.notificationOffer).toHaveBeenLastCalledWith(false);
+  });
+
+  it("lets an unfiltered quote cancel only the context read it started", async () => {
+    useUIStore.getState().setGroupWorkView("g1", "messages");
+    await renderChat();
+    const initial = useGroupStore.getState().chatByGroup;
+    const pending = (requestId: number) =>
+      useGroupStore.setState({
+        chatByGroup: {
+          g1: {
+            ...EMPTY_CHAT_BUCKET,
+            chatWindowPending: { requestId, mode: "peek", centerEventId: "original", local: false },
+          },
+        },
+      });
+    try {
+      captured.viewMessageContext.mockImplementationOnce(() => pending(1));
+      act(() => {
+        const cancel = captured.onViewContext?.("original");
+        expect(cancel).toBeTypeOf("function");
+        pending(2);
+        cancel?.();
+      });
+      expect(useGroupStore.getState().chatByGroup.g1.chatWindowPending?.requestId).toBe(2);
+    } finally {
+      act(() => useGroupStore.setState({ chatByGroup: initial }));
+    }
   });
 
   it("keeps the dock below the empty Group's actions, then floats it over the timeline", async () => {

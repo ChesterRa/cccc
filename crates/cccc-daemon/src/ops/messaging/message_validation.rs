@@ -299,10 +299,10 @@ fn normalize_scoped_path(
     Ok(())
 }
 
-fn normalize_attachments(
+pub(super) fn normalize_attachments(
     home: &HomeLayout,
     group: &GroupDoc,
-    data: &mut Map<String, Value>,
+    data: &Map<String, Value>,
 ) -> Result<(), OpError> {
     let Some(raw) = data.get("attachments") else {
         return Ok(());

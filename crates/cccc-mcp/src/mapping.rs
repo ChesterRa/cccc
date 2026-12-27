@@ -625,21 +625,27 @@ mod tests {
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        // The router turns `reviewed_body` into `text` before mapping.
+        // The router turns `reviewed_body` into `text` and sends local
+        // `question_files` through the file upload operation.
         for (tool, left_out, operation) in [
             (
                 "cccc_message_send",
-                &["dst_instance_id", "dst_group_id", "reviewed_body"][..],
+                &[
+                    "dst_instance_id",
+                    "dst_group_id",
+                    "reviewed_body",
+                    "question_files",
+                ][..],
                 MessageWrite::Send,
             ),
             (
                 "cccc_message_send",
-                &["dst_instance_id", "reviewed_body"][..],
+                &["dst_instance_id", "reviewed_body", "question_files"][..],
                 MessageWrite::SendCrossGroup,
             ),
             (
                 "cccc_message_send",
-                &["reviewed_body"][..],
+                &["reviewed_body", "question_files"][..],
                 MessageWrite::ConnectSend,
             ),
             // `event_id` is the same field as `reply_to`.

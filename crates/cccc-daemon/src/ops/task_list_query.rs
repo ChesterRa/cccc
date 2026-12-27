@@ -27,7 +27,7 @@ pub(super) fn matches_task(
     task: &Map<String, Value>,
     status: Option<&str>,
     attention: Option<&str>,
-    query: &str,
+    terms: &[String],
     assignee: &str,
 ) -> bool {
     if status.is_some_and(|wanted| task_status(task) != wanted) {
@@ -43,27 +43,38 @@ pub(super) fn matches_task(
     if attention.is_some_and(|wanted| !matches_attention(task, wanted)) {
         return false;
     }
-    query.is_empty()
-        || [
-            "id",
-            "title",
-            "outcome",
-            "notes",
-            "assignee",
-            "priority",
-            "handoff_to",
-        ]
+    if terms.is_empty() {
+        return true;
+    }
+    let checklist = task
+        .get("checklist")
+        .and_then(Value::as_array)
         .into_iter()
-        .any(|key| text(task, key).to_lowercase().contains(query))
-        || task
-            .get("checklist")
-            .and_then(Value::as_array)
-            .is_some_and(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| item.get("text")?.as_str())
-                    .any(|body| body.to_lowercase().contains(query))
-            })
+        .flatten()
+        .filter_map(|item| item.get("text")?.as_str());
+    let mut fields = [
+        "id",
+        "title",
+        "outcome",
+        "notes",
+        "assignee",
+        "priority",
+        "handoff_to",
+    ]
+    .into_iter()
+    .map(|key| text(task, key))
+    .chain(checklist)
+    .filter(|field| !field.is_empty())
+    .map(str::to_lowercase);
+    if let [term] = terms {
+        return fields.any(|field| field.contains(term));
+    }
+    // Lowercase long notes once. Different terms can occur in different fields.
+    let mut missing = terms.iter().collect::<Vec<_>>();
+    fields.any(|field| {
+        missing.retain(|term| !field.contains(*term));
+        missing.is_empty()
+    })
 }
 
 pub(super) fn facets(tasks: &[Map<String, Value>]) -> Value {

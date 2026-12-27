@@ -99,7 +99,7 @@ versions also check shortly after they start, unless they had an answer within
 the last hour. They keep a small marker in the Web's sidebar and beside the
 version in the terminal interface after you dismiss the notice, until you
 update.
-Choose **View update** in the Web or run `/update` in the terminal interface
+Choose **Update** in the Web or run `/update` in the terminal interface
 to check again and review the available action. In-place updates from these
 screens download the selected release after you confirm. For a pip
 installation, the update page gives the command to run in the owning Python
@@ -363,7 +363,7 @@ CCCC supports snapshot/compaction. Large blobs are stored separately in the `blo
 Groups, messages and tasks are kept. With a normal `cccc daemon stop`, agents that CCCC started stop
 with the daemon, and CCCC tries to start a running Group's agents again, though a turn that was running
 does not continue. `cccc daemon stop --keep-agents`, `cccc update` while CCCC runs with its Web, or
-**Keep agents and Group terminals running** on restart/update, keeps local managed agents and active turns running across the restart. ChatGPT Dots and Grok Bot Web Model agents run in the provider's cloud: CCCC keeps their saved
+**Update, keep agents running** in the Web (**Keep agents and Group terminals running** for a restart), keeps local managed agents and active turns running across the restart. ChatGPT Dots and Grok Bot Web Model agents run in the provider's cloud: CCCC keeps their saved
 connection, but marks unfinished work as unconfirmed during a restart because tool calls back to CCCC can
 fail while the daemon is down. Sessions you started yourself always keep running. See
 [What a daemon restart keeps](operations.md#what-a-daemon-restart-keeps).

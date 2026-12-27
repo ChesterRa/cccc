@@ -95,9 +95,30 @@ fn checklist_matches_filter_whole_tasks_before_paging() {
     let peer = read(json!({"query":"δelta","assignee":"peer"}));
     assert_eq!(peer["tasks"].as_array().expect("rows").len(), 1);
     assert_eq!(peer["tasks"][0]["id"], "T002");
-    for query in ["internal-key", "waiting_review", "δelta second"] {
+    for query in [
+        "internal-key",
+        "waiting_review",
+        "δeltasecond",
+        "δelta missing",
+    ] {
         assert_eq!(read(json!({"query":query}))["tasks"], json!([]));
     }
+    for query in [
+        "δelta second",
+        "second\tFIRST",
+        "  01　δELTA\nplanned   FIRST ",
+    ] {
+        let result = read(json!({"query":query}));
+        assert_eq!(result["tasks"].as_array().expect("rows").len(), 1);
+        assert_eq!(result["tasks"][0]["id"], "T001");
+    }
+    let by_owner = read(json!({"query":"review peer", "status":"planned", "limit":1}));
+    assert_eq!(by_owner["total_count"], 1);
+    assert_eq!(by_owner["tasks"][0]["id"], "T002");
+    let by_status =
+        read(json!({"query":"δelta planned δelta","statuses":"planned,done","limit":1}));
+    assert_eq!(by_status["pages"]["planned"], *planned);
+    assert_eq!(by_status["pages"]["done"]["total_count"], 1);
 }
 
 #[test]
@@ -237,7 +258,8 @@ fn batch_pages_share_one_version_and_include_an_unfiltered_index() {
     )
     .expect("batch");
 
-    assert_eq!(result["pages"]["planned"]["count"], 1);
+    // "01" occurs in the title of T001 and in the IDs T010 through T019.
+    assert_eq!(result["pages"]["planned"]["count"], 11);
     assert_eq!(result["pages"]["active"]["count"], 0);
     assert_eq!(result["pages"]["done"]["count"], 0);
     assert_eq!(result["task_index"].as_array().expect("index").len(), 35);
@@ -324,14 +346,14 @@ fn attention_facets_and_filters_ignore_completed_history() {
         &tasks[0],
         None,
         Some("blocked"),
-        "",
+        &[],
         ""
     ));
     assert!(!super::task_list_query::matches_task(
         &tasks[1],
         None,
         Some("blocked"),
-        "",
+        &[],
         ""
     ));
 }

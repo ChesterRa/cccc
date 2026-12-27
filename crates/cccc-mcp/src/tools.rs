@@ -196,6 +196,11 @@ mod tests {
             .find(|t| t["name"] == "cccc_message_send")
             .expect("send");
         let question = &send["inputSchema"]["properties"]["question"]["properties"];
+        let files = &send["inputSchema"]["properties"]["question_files"];
+        assert_eq!(files["type"], "array");
+        assert_eq!(files["items"]["type"], "string");
+        assert_eq!(files["minItems"], 1);
+        assert_eq!(files["maxItems"], 10);
         let options = &question["options"];
         assert_eq!(options["maxItems"], OPTION_IDS.len());
         assert_eq!(

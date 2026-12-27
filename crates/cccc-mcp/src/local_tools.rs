@@ -46,6 +46,9 @@ pub async fn call(
             Some(action)
         }
         "cccc_file_send" => {
+            if args.get("question").is_some_and(|q| !q.is_null()) {
+                return Err("invalid_question: send_files cannot carry a question; send a new request_reply message to user instead".into());
+            }
             if args.contains_key("action") {
                 return Err("cccc_file_send sends an attachment and does not accept action; use cccc_file for reads".into());
             }
@@ -417,6 +420,37 @@ fn send_path(root: &Path, raw: &str) -> Result<String, String> {
         return Err("path must be relative and remain inside the active scope".into());
     }
     Ok(root.join(relative).to_string_lossy().into_owned())
+}
+
+pub(super) async fn send_question_files(
+    home: &HomeLayout,
+    client: &DaemonClient,
+    op: &str,
+    mut args: Map<String, Value>,
+) -> Result<Map<String, Value>, ToolCallError> {
+    if op != "send" {
+        return Err(format!("invalid_question: {op} cannot carry a question; send a new request_reply message to user instead").into());
+    }
+    if args.contains_key("path") || args.contains_key("rel_path") {
+        return Err(
+            "invalid_attachments: send_files owns attachments; do not provide attachment records"
+                .into(),
+        );
+    }
+    let files = args.remove("question_files").expect("question files");
+    args.insert("path".into(), files);
+    let (files, _) = send_paths(&args)?;
+    let root = scope(client, &args).await?;
+    revalidate(home, &args)?;
+    let paths = files
+        .into_iter()
+        .map(|raw| send_path(&root, raw))
+        .collect::<Result<Vec<_>, _>>()?;
+    args.remove("path");
+    args.insert("paths".into(), json!(paths));
+    let result = daemon(client, "send_files", args.clone()).await?;
+    revalidate(home, &args)?;
+    Ok(result)
 }
 
 async fn send_files(

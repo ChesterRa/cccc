@@ -86,7 +86,6 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
 
 fn send_files(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     reject_host_provenance(&request.args)?;
-    let group = load(home, request)?;
     let paths = request
         .args
         .get("paths")
@@ -103,8 +102,19 @@ fn send_files(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             "send_files owns attachments; do not provide attachment records",
         ));
     }
-    // A question is sent with `send`; refusing it here keeps this path's
-    // promise that a retry or a failed check reads and stores no file.
+    // A file question needs the same audience and replay checks as a plain
+    // question, before the ordinary file send's key-only lookup or any upload.
+    if request.args.get("question").is_some_and(|q| !q.is_null()) {
+        return send_with_origin(
+            home,
+            request,
+            "chat.message",
+            SendOrigin::QuestionFiles(paths),
+            None,
+            false,
+        );
+    }
+    let group = load(home, request)?;
     reply_questions::reject_fields(&request.args, "send_files")?;
     if string_arg(request, "dst_group_id").is_some_and(|value| !value.trim().is_empty()) {
         return cross_group_preflight::send_files(home, request, &group, paths);
@@ -641,8 +651,9 @@ pub(super) fn send_answer(
     )
 }
 
-enum SendOrigin {
+enum SendOrigin<'a> {
     Local,
+    QuestionFiles(&'a [Value]),
     CrossGroup,
 }
 
@@ -650,7 +661,7 @@ fn send_with_origin(
     home: &HomeLayout,
     request: &DaemonRequest,
     kind: &str,
-    origin: SendOrigin,
+    origin: SendOrigin<'_>,
     in_place: Option<InPlace>,
     service_reply: bool,
 ) -> OpResult {
@@ -696,10 +707,22 @@ fn send_with_origin(
     }
     if kind == "chat.message" {
         let asks = reply_questions::prepare(&mut data)?;
+        // Scope is part of the message being compared. Capture the root now
+        // and use it for the file read only if this is a new question.
+        let upload = if let SendOrigin::QuestionFiles(paths) = origin {
+            reply_questions::require_local_member(&group, &by, &data)?;
+            let root = files::root(&group, &authority_by)?;
+            data.remove("paths");
+            data.remove("attachments");
+            data.insert("path".into(), json!(root.to_string_lossy()));
+            Some((root, paths))
+        } else {
+            None
+        };
         // A relay's author belongs to the source Group. Recheck the path
         // against the destination without looking up a local launch workspace.
         let local_caller = match origin {
-            SendOrigin::Local => Some(authority_by.as_str()),
+            SendOrigin::Local | SendOrigin::QuestionFiles(_) => Some(authority_by.as_str()),
             SendOrigin::CrossGroup => None,
         };
         message_validation::normalize(home, &group, local_caller, &mut data)?;
@@ -721,7 +744,9 @@ fn send_with_origin(
         )?;
         if asks {
             reply_questions::require_user_request(&by, &data)?;
-            if let Some(event) = reply_questions::replay(home, &group.group_id, &by, &data)? {
+            if let Some(event) =
+                reply_questions::replay(home, &group.group_id, &by, &data, upload.is_some())?
+            {
                 return duplicate_send(event);
             }
         }
@@ -730,6 +755,10 @@ fn send_with_origin(
         }
         if by == cccc_core::actors::CHET_SERVICE_PRINCIPAL {
             verify_chet_reply_recipient(home, &group, &data)?;
+        }
+        if let Some((root, paths)) = upload {
+            files::read_under(root, paths, u64::MAX)?.apply(home, &group, &mut data)?;
+            message_validation::normalize_attachments(home, &group, &data)?;
         }
         if in_place.is_none() && data.get("message_mode").and_then(Value::as_str) != Some("mail") {
             group = message_wake::wake_message_targets(home, group, &authority_by, &data)?;

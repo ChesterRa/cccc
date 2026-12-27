@@ -4,7 +4,7 @@ import { create } from "zustand";
 // Only identities are stored here, never message text, files or audio.
 export const usePendingPageWork = create<{
   owners: ReadonlySet<symbol>;
-  /** Consult the active page's reply drafts only before an automatic reload. */
+  /** Consult the active page's reply drafts only before a reload. */
   hasUnsentReply?: () => boolean;
 }>(() => ({ owners: new Set() }));
 

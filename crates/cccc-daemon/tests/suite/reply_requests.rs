@@ -871,8 +871,58 @@ fn a_retry_returns_only_the_answer_the_requester_received() {
 }
 
 #[test]
-fn files_cannot_carry_a_question() {
+fn question_files_are_part_of_one_answerable_request_and_survive_a_retry() {
     let f = Fixture::new();
+    let scope = f._temp.path().join("scope");
+    std::fs::create_dir_all(&scope).expect("scope");
+    std::fs::write(scope.join("plan.txt"), b"plan").expect("file");
+    std::fs::write(scope.join("图.png"), b"image").expect("file");
+    f.ok("attach", json!({"path": scope, "by": "user"}));
+    let request = json!({
+        "by":"lead", "to":["user"], "message_mode":"request_reply", "question":choice(),
+        "client_id":" decision ", "paths":["图.png", "plan.txt"]
+    });
+    let first = f.ok("send_files", request.clone());
+    let event = &first["event"];
+    let data = &event["data"];
+    assert_eq!(data["client_id"], "decision");
+    assert_eq!(data["attachments"][0]["kind"], "image");
+    assert_eq!(data["attachments"][1]["title"], "plan.txt");
+    assert!(data.get("paths").is_none());
+    assert!(data["question"].get("context").is_none());
+    assert!(
+        data["text"]
+            .as_str()
+            .expect("text")
+            .starts_with("Where should")
+    );
+    assert!(!event["scope_key"].as_str().expect("scope").is_empty());
+    let id = event["id"].as_str().expect("id");
+    let pending = || f.ok("user_reply_requests", json!({"by":"user"}));
+    assert_eq!(pending()["events"], json!([event]));
+    assert_eq!(f.status(id)["user_request"]["question"], "valid");
+
+    std::fs::remove_file(scope.join("图.png")).expect("remove");
+    let retry = f.ok("send_files", request.clone());
+    assert_eq!(retry["duplicate"], true);
+    assert_eq!(&retry["event"], event);
+    let mut changed = request.clone();
+    changed["question"]["prompt"] = json!("Another question?");
+    assert_eq!(f.fail("send_files", changed).code, "idempotency_conflict");
+    let mut changed = request.clone();
+    changed["text"] = json!("Another context");
+    assert_eq!(f.fail("send_files", changed).code, "idempotency_conflict");
+    let mut plain = request;
+    plain.as_object_mut().expect("request").remove("paths");
+    assert_eq!(f.fail("send", plain).code, "idempotency_conflict");
+    f.answer(id, "answer", json!({"v":1, "option_id":"A"}));
+    assert_eq!(pending()["total"], 0);
+}
+
+#[test]
+fn file_questions_check_the_request_and_key_before_reading_or_storing_files() {
+    let f = Fixture::new();
+    f.add_actor("other");
     let scope = f._temp.path().join("scope");
     std::fs::create_dir_all(&scope).expect("scope");
     std::fs::write(scope.join("plan.txt"), b"plan").expect("file");
@@ -881,16 +931,51 @@ fn files_cannot_carry_a_question() {
         "send",
         json!({"by": "lead", "to": ["user"], "message_mode": "send", "text": "status", "client_id": "k"}),
     );
-    // Refused before a key is looked up or a file is read: neither a used
-    // client_id nor a missing file changes the answer.
-    for (client_id, path) in [("k", "plan.txt"), ("fresh", "missing.txt")] {
-        let error = f.fail(
-            "send_files",
-            json!({"by": "lead", "to": ["user"], "message_mode": "request_reply", "text": "Which plan?",
-                   "question": choice(), "client_id": client_id, "paths": [path]}),
+    let request = json!({
+        "by":"lead", "to":["user"], "message_mode":"request_reply",
+        "question":choice(), "client_id":"k", "paths":["missing.txt"]
+    });
+    let before = std::fs::read(f.ledger_path()).expect("ledger");
+    assert_eq!(
+        f.fail("send_files", request.clone()).code,
+        "idempotency_conflict"
+    );
+    for (key, value) in [
+        ("to", json!(["other"])),
+        ("to", json!(["user", 42])),
+        ("by", json!("user")),
+        ("by", json!("system")),
+        ("dst_group_id", json!("elsewhere")),
+        ("message_mode", json!("send")),
+        ("question", json!({"v":1,"prompt":""})),
+        ("answer", json!({"v":1,"text":"yes"})),
+    ] {
+        let mut bad = request.clone();
+        bad[key] = value;
+        let error = f.fail("send_files", bad);
+        assert!(
+            matches!(error.code.as_str(), "invalid_question" | "invalid_args"),
+            "{key}: {error:?}"
         );
-        assert_eq!(error.code, "invalid_question");
     }
+    let mut mixed = request;
+    mixed["client_id"] = json!("fresh");
+    mixed["paths"] = json!(["plan.txt", "missing.txt"]);
+    assert_eq!(f.fail("send_files", mixed.clone()).code, "not_found");
+    assert_eq!(std::fs::read(f.ledger_path()).expect("ledger"), before);
+    let blobs = GroupStore::new(f.home.clone())
+        .expect("store")
+        .state_dir(&f.group_id)
+        .expect("state")
+        .join("blobs");
+    assert_eq!(std::fs::read_dir(&blobs).map_or(0, Iterator::count), 0);
+
+    // A previously occupied blob name does not guarantee a readable file.
+    let (digest, _) = cccc_core::blobs::digest_file(&scope.join("plan.txt")).expect("digest");
+    std::fs::create_dir_all(blobs.join(digest)).expect("unusable blob");
+    mixed["paths"] = json!(["plan.txt"]);
+    assert_eq!(f.fail("send_files", mixed).code, "invalid_attachments");
+    assert_eq!(std::fs::read(f.ledger_path()).expect("ledger"), before);
 }
 
 #[test]

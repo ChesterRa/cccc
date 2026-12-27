@@ -148,6 +148,8 @@ export function SettingsModal({
   const requestClose = () => {
     if (settingsBeforeLeave.current()) onClose();
   };
+  // Whoever chose a section here may have left an unsaved field in another one.
+  const sectionChosen = useRef(false);
   const initialVoiceFocus = useRef<HTMLElement | null>(null);
   const { modalRef } = useModalA11y(isOpen, requestClose, { initialFocusRef: initialVoiceFocus });
   const phoneLayout = useMediaQuery("(width < 40rem)");
@@ -677,12 +679,14 @@ export function SettingsModal({
           activeTab={activeTab}
           onScopeChange={(nextScope) => {
             if (nextScope !== scope && !settingsBeforeLeave.current()) return;
+            sectionChosen.current = true;
             setAccountReturnToWebAccess(false);
             setFocusReachOnOpen(false);
             setScope(nextScope);
           }}
           onTabChange={(tab) => {
             if (tab !== activeTab && !settingsBeforeLeave.current()) return;
+            sectionChosen.current = true;
             setActiveTab(tab as GroupTabId | GlobalTabId);
           }}
         />
@@ -976,6 +980,7 @@ export function SettingsModal({
                     isActive={scope === "global" && activeTab === "update"}
                     releaseCheckRequest={releaseCheckRequest}
                     onReleaseCheckConsumed={consumeReleaseCheck}
+                    mayHoldDrafts={() => sectionChosen.current}
                     onOpenMember={
                       onOpenMember &&
                       ((groupId, actorId) => {

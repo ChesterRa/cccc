@@ -73,6 +73,9 @@ pub(super) async fn route(
     if args.contains_key("reviewed_body") {
         return Err("invalid_args: reviewed_body requires a local CCCC workspace".into());
     }
+    if args.contains_key("question_files") {
+        remote_request_allowed(name, args)?;
+    }
     let parent_read = name == "cccc_task" && crate::mapping::validate_task_args(args)?;
     let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}});
     let response =
@@ -193,6 +196,7 @@ fn remote_request_allowed(
         "dst_group_id",
         "dst_instance_id",
         "reviewed_body",
+        "question_files",
         "attachments",
         "path",
         "paths",
@@ -390,6 +394,7 @@ mod tests {
                 json!({"path":"notes.md","sha256":"digest"}),
             ),
             ("attachments", json!([{"path":"state/blobs/a.txt"}])),
+            ("question_files", json!(["screen.png"])),
             ("path", json!(".env")),
             ("paths", json!(["src/main.rs"])),
             ("refs", json!([{"kind":"file","path":"README.md"}])),

@@ -1560,10 +1560,14 @@ export function ChatTab({
   const showInConversation = useCallback(
     (eventId: string) => {
       viewMessageContext(eventId);
-      const requestId = selectChatBucketState(useGroupStore.getState(), selectedGroupId)
-        .chatWindowPending?.requestId;
-      focusWindowReturn.current =
-        requestId === undefined ? null : { groupId: selectedGroupId, requestId };
+      const pending = selectChatBucketState(
+        useGroupStore.getState(),
+        selectedGroupId,
+      ).chatWindowPending;
+      if (pending?.mode !== "peek" || pending.centerEventId !== eventId || pending.restore) return;
+      const { requestId } = pending;
+      focusWindowReturn.current = { groupId: selectedGroupId, requestId };
+      return () => useGroupStore.getState().settleChatWindowPending(selectedGroupId, requestId);
     },
     [selectedGroupId, viewMessageContext],
   );
@@ -2084,9 +2088,7 @@ export function ChatTab({
                               onShowRecipients={showRecipients}
                               onCopyLink={copyMessageLink}
                               onTogglePin={toggleMessagePin}
-                              onViewContext={
-                                hasChatFilter && !chatWindowProps ? showInConversation : undefined
-                              }
+                              onViewContext={showInConversation}
                               onRelay={relayMessage}
                               onOpenSource={openSourceMessage}
                               onOpenPresentationRef={openPresentationRef}

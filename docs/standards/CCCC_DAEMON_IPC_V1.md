@@ -7661,6 +7661,8 @@ avatar recorded with it; any other message under that `client_id` fails with
 `idempotency_conflict`. The lookup requires every stored record to read as a
 complete event (see `user_reply_requests`), and a lookup that cannot complete
 fails with `idempotency_unavailable` instead of creating a second question.
+For a question with source files, see the `send_files` rules for replaying
+the original upload.
 
 `send` and `request_reply` preflight the concrete runtime audience, append the
 message, and then attempt prompt delivery. `mail` appends only; it MUST NOT wake,
@@ -7940,7 +7942,13 @@ Args:
   group_id: string
   dst_group_id?: string         // another local Group; omitted means same-Group send
   paths: string[]               // absolute, or relative to the caller's effective workspace
-  text?: string                 // defaults to a compact file notice
+  text?: string                 // context with a question, otherwise defaults to a file notice
+  question?: {                  // same inputs as send, local member to user only
+    v: 1
+    prompt: string
+    options?: { label: string; consequence?: string }[]
+    recommended?: { option_id: "A" | "B" | "C" | "D"; reason: string }
+  }
   by?: string
   to?: string[]
   message_mode: "send" | "request_reply" | "mail"
@@ -7959,6 +7967,12 @@ as the message path, even if a file in `paths` is inside a nested project.
 The message follows the scope rules for `send`. A cross-Group file message
 does not carry that path to the destination.
 
+A local member MAY include a `question` under the same rules as `send`.
+The daemon MUST check the question, sender, audience, mode and retry key
+before reading the source files. The question supplies the message text
+even when no context was given. The question and its attachments share
+one event and one request for an answer.
+
 Every file in `paths` MUST resolve to a regular file beneath the authenticated
 caller's effective workspace, using the same projection as local tools. A
 running managed caller MAY send from its own verified launch root after
@@ -7967,9 +7981,14 @@ attribution. This exception MUST NOT expand another caller's root or
 destination-only scope validation.
 All paths are validated and read before any message is appended. The resulting
 event uses the selected `message_mode` recipient, permission, and delivery rules.
-If `client_id` already identifies an accepted message, the daemon MUST return
-that message before reading or storing new source content. After source paths
-have been validated and read, deterministic normal-send validation (including
+For a question, compare the normalized message as for `send`, using the
+original nonempty attachment list in place of `paths`. A different question,
+context or workspace, or a previous message without files, conflicts. A retry
+returns the original event even if a source file changed or disappeared.
+Use a new `client_id` to send different files.
+For other file sends, if `client_id` already identifies an accepted message,
+the daemon MUST return that message before reading or storing new source content.
+After source paths have been validated and read, deterministic normal-send validation (including
 message mode, recipients, and required peer insight) MUST succeed before any new
 blob is stored. A request rejected by that preflight MUST NOT add a blob or
 ledger event.
@@ -7988,6 +8007,13 @@ new send, the daemon resolves each path, links included, and rejects a file
 outside that workspace before storing anything; any path that fails either
 check sends nothing. An accepted retry returns its receipt without rereading
 the files.
+
+For a question, the MCP entry point is `cccc_message_send` with
+`question_files`, an array of 1–10 paths. The tool also accepts one path
+as a string and treats null or an empty array as absent. It requires the same file access
+and path checks as `cccc_file_send`, uses `send_files` and returns the usual
+`cccc_message_send` receipt. The MCP `cccc_file_send` tool itself does not
+accept a question. A remote native session cannot transfer local files.
 
 Result:
 ```ts
@@ -8075,7 +8101,7 @@ under the same key does not send the edit. Use a new key for a new reply.
 It does not change the rules for a stored Connect message or for a `send`
 request that supplies `reply_to`.
 
-`reply`, `send_files`, `send_cross_group` and `connect_send` reject a non-null
+`reply`, cross-Group `send_files`, `send_cross_group` and `connect_send` reject a non-null
 `question` before any write. The user answers a question with
 `reply_request_answer`. For an authenticated unattended Chet answer, `reply`
 accepts `group_id`, `reply_to`, `client_id` and `answer`, using Send and the
@@ -9373,12 +9399,12 @@ Notes:
   dispatch, including when forwarding to a remote Hub.
 - For MCP task lists, a null or blank `task_id` counts as omitted and list filters
   remain in effect; a non-string, non-null value fails with `invalid_args`.
-- A nonblank `query` matches a case-insensitive substring of the task ID, title,
-  outcome, notes, assignee, priority, handoff target or the text of any one
-  checklist item, including completed items. Trim the query and lowercase both
-  strings for comparison. Item IDs and statuses are excluded. A match cannot
-  span separate items. Each task is listed at most once regardless of how many
-  fields or items match.
+- Split `query` on whitespace. Each term must occur as a substring of the task ID,
+  title, outcome, notes, assignee, priority, handoff target or the text of a
+  checklist item, including completed items. Lowercase both sides for comparison.
+  Terms may match different fields or items of the same task in any order. A
+  single term cannot span fields or items. Item IDs and statuses are excluded.
+  A blank query does not filter tasks. Each matching task is listed at most once.
 - Filters are applied before pagination. Planned tasks sort newest-created first;
   other columns sort most-recently-updated first, with numeric task id as a stable
   tie-breaker.

@@ -1193,6 +1193,34 @@ fn pending_retry_unlocks_only_when_the_daemon_checked_for_the_previous_answer() 
 }
 
 #[test]
+fn pending_question_names_its_files_before_the_user_answers() {
+    use ratatui::{Terminal, backend::TestBackend};
+    use std::time::Instant;
+
+    let mut app = pending_app();
+    app.handle(press(KeyCode::Enter));
+    for n in 0..=2 {
+        let detail = app.pending_view.detail.as_mut().expect("detail");
+        let files = vec![serde_json::json!({"kind":"image"}); n];
+        detail.event.data.insert("attachments".into(), files.into());
+        let mut terminal = Terminal::new(TestBackend::new(60, 20)).expect("terminal");
+        terminal
+            .draw(|frame| crate::tui::view::render(frame, &app, Instant::now()))
+            .expect("draw");
+        let buffer = terminal.backend().buffer();
+        let rendered = (0..20)
+            .flat_map(|y| (0..60).map(move |x| buffer[(x, y)].symbol()))
+            .collect::<String>();
+        assert!(rendered.contains("A choice"));
+        match n {
+            0 => assert!(!rendered.contains("Open the Web")),
+            1 => assert!(rendered.contains("This question has 1 file. Open the Web to see it.")),
+            _ => assert!(rendered.contains("This question has 2 files. Open the Web to see them.")),
+        }
+    }
+}
+
+#[test]
 fn pending_details_mark_recommendations_and_name_a_saved_choice() {
     use cccc_contracts::reply_question::Recommendation;
     use ratatui::{Terminal, backend::TestBackend};
