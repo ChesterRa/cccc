@@ -225,6 +225,10 @@ provide a relay, discover devices or change firewall/router settings.
    running the daemon, or retains its saved receiving address. On a shared LAN,
    you normally do not need to type an IP. **Change** offers other local addresses
    (including VPN interfaces) and a custom address for an existing forwarded route.
+   CCCC lists common VPN, tunnel and virtual machine or container adapters
+   last. It recognizes them by name. On tunnels it skips addresses in
+   198.18.0.0/15, which some proxies use locally. If you saved a proxy
+   address earlier, choose your LAN address under **Change**.
    Local suggestions are not a test of reachability from the other machine. On
    isolated VM/container/WSL networks, use an address and port the other machine
    can actually reach. The browser's Web URL is not used as a Direct address.

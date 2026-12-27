@@ -12392,8 +12392,10 @@ lock without a global dispatcher permit, while invitation/join/approval/revocati
 and the shared local store lock. Peer network waits do not hold these permits.
 Status never returns the invitation or secret digest. Local addresses are read
 from operational interfaces on the daemon machine, excluding loopback, wildcard,
-multicast and link-local addresses; suggestions do not promise reachability or
-change saved settings. Enumeration failure yields an empty list, allowing manual
+multicast and link-local addresses. Common tunnel and guest network names
+rank last. Tunnel addresses in 198.18.0.0/15 are omitted. Each IP appears
+once, on its highest-ranked interface. Suggestions do not promise reachability
+or change saved settings. Enumeration failure yields an empty list, allowing manual
 configuration. Each suggestion carries a matching IPv4/IPv6 wildcard bind and the
 configured local port (default 8847). No discovery packet is sent.
 
