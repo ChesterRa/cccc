@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import * as api from "../services/api";
 import { invalidateGroupsRead } from "../services/api/base";
 import {
-  composerDraftEntryKey,
   createComposerDraftWriter,
   dropOtherComposerDraftEntries,
   takeComposerDraftEntries,
@@ -19,17 +18,20 @@ let restoredFor: string | null = null;
 // it. A read-back that arrives later must not undo those changes, including a message already
 // sent or a composer the user emptied. A task view's own prefix is not the user's change.
 const touchedGroups = new Set<string>();
-// While a confirmed credential's kept drafts are being read back, the first change to a Group
-// already removes that Group's kept entry: a send or an emptied composer must not come back on a
-// later load, even if this read-back never finishes.
-let readingBack: Storage | null = null;
 useComposerStore.subscribe((state, previous) => {
   if (state.personEpoch !== previous.personEpoch) {
     touchedGroups.clear();
     return;
   }
   const groupId = state.activeGroupId;
-  if (!groupId || groupId !== previous.activeGroupId) return;
+  if (groupId !== previous.activeGroupId) return;
+  // Dictation can finish in the original Group after the user has left it.
+  if (state.drafts !== previous.drafts) {
+    for (const [id, draft] of Object.entries(state.drafts)) {
+      if (draft.composerText !== previous.drafts[id]?.composerText) touchedGroups.add(id);
+    }
+  }
+  if (!groupId) return;
   const prefixSet = Boolean(state.taskPrefillId) && state.taskPrefillId !== previous.taskPrefillId;
   const prefixLeft =
     Boolean(previous.taskPrefillId) && !state.taskPrefillId && state.composerText === "";
@@ -44,11 +46,6 @@ useComposerStore.subscribe((state, previous) => {
     state.destGroupId !== previous.destGroupId
   ) {
     touchedGroups.add(groupId);
-    try {
-      readingBack?.removeItem(composerDraftEntryKey(groupId));
-    } catch {
-      void 0;
-    }
   }
 });
 
@@ -79,9 +76,8 @@ export function adoptPageCredential(key: string | null): void {
 /**
  * Keep the signed-in credential's unsent composer text across a reload of this tab.
  *
- * Order matters: the composer is empty until the kept drafts are read back, so nothing is
- * written before that, or the empty composer would delete them. The read waits for the
- * credential and a Group list read with it, and drops entries another credential left.
+ * Until this credential's Group list is available, save only what the user has changed.
+ * An empty composer in an untouched Group may still have a draft waiting to be restored.
  */
 export function useComposerDraftKeep(enabled: boolean): void {
   const key = useUIStore((state) => state.webIdentityKey);
@@ -95,46 +91,33 @@ export function useComposerDraftKeep(enabled: boolean): void {
 
     let stopped = false;
     let unsubscribe: (() => void) | null = null;
-    const arm = () => {
+    const arm = (only?: ReadonlySet<string>) => {
+      unsubscribe?.();
       try {
-        const write = createComposerDraftWriter(storage, key);
-        write(useComposerStore.getState());
-        // A change made after another credential took the page waits for this writer to stop.
-        unsubscribe = useComposerStore.subscribe((state) => {
-          if (pageOwner === credential) write(state);
+        const write = createComposerDraftWriter(storage, credential);
+        write(useComposerStore.getState(), only);
+        unsubscribe = useComposerStore.subscribe((state, previous) => {
+          if (pageOwner !== credential) return;
+          // Forgetting a credential clears all of its drafts, even during the first read.
+          write(state, state.personEpoch === previous.personEpoch ? only : undefined);
         });
       } catch {
         // Storage that cannot be read keeps drafts in memory only, as before.
       }
     };
-    if (restoredFor === key) {
-      // The same credential is back, for example after signing in again: its work is in memory.
-      arm();
-      return () => {
-        stopped = true;
-        unsubscribe?.();
-      };
-    }
-
-    try {
-      dropOtherComposerDraftEntries(storage, key);
-      for (const groupId of touchedGroups) storage.removeItem(composerDraftEntryKey(groupId));
-    } catch {
-      return;
-    }
-    readingBack = storage;
     async function readBack(): Promise<void> {
       // The Group list read is shared for a second without regard to the credential.
       invalidateGroupsRead();
       const response = await api.fetchGroups().catch(() => null);
-      if (stopped || useUIStore.getState().webIdentityKey !== credential) return;
-      // Without a list read for this credential nothing is restored or written on this page; the
-      // kept entries stay for the next load. A retry here could race a session re-read.
-      if (!response?.ok) return;
+      if (
+        stopped ||
+        pageOwner !== credential ||
+        useUIStore.getState().webIdentityKey !== credential
+      )
+        return;
+      if (!response?.ok || !Array.isArray(response.result?.groups)) return;
       const visible = new Set(
-        (response.result?.groups ?? [])
-          .map((group) => String(group.group_id || "").trim())
-          .filter(Boolean),
+        response.result.groups.map((group) => String(group.group_id || "").trim()).filter(Boolean),
       );
       try {
         const kept = takeComposerDraftEntries(storage, credential, visible);
@@ -143,14 +126,23 @@ export function useComposerDraftKeep(enabled: boolean): void {
       } catch {
         return;
       }
-      readingBack = null;
       restoredFor = credential;
+      // The read can remove entries, so start with a fresh view of storage.
       arm();
     }
-    void readBack();
+    if (restoredFor === key) {
+      arm();
+    } else {
+      try {
+        dropOtherComposerDraftEntries(storage, key);
+      } catch {
+        return;
+      }
+      arm(touchedGroups);
+      void readBack();
+    }
     return () => {
       stopped = true;
-      if (readingBack === storage) readingBack = null;
       unsubscribe?.();
     };
   }, [enabled, key]);
@@ -160,6 +152,5 @@ export function useComposerDraftKeep(enabled: boolean): void {
 export function resetComposerDraftKeepForTests(): void {
   pageOwner = null;
   restoredFor = null;
-  readingBack = null;
   touchedGroups.clear();
 }

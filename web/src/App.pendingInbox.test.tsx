@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { GroupMeta } from "./types";
 import type { ChatTab } from "./pages/chat";
 import {
@@ -243,6 +243,11 @@ async function start(selected = GROUP_A) {
   expect(localWorkspace()).toBe(`Local ${selected}`);
 }
 
+beforeAll(async () => {
+  // Loading the lazy dialog bundle can take longer than the click itself on a cold worker.
+  await import("./components/AppModals");
+});
+
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   await i18nReady;
@@ -296,6 +301,39 @@ afterEach(async () => {
   if (serviceWorkerDescriptor)
     Object.defineProperty(navigator, "serviceWorker", serviceWorkerDescriptor);
   else Reflect.deleteProperty(navigator, "serviceWorker");
+});
+
+it("offers a guarded refresh when the list failed and the drawer is closed", async () => {
+  useUIStore.setState({ isSmallScreen: true, sidebarOpen: false });
+  useGroupStore.setState({ initialGroupsFailed: true, selectedGroupId: GROUP_A });
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  await act(async () => root.render(<App />));
+  await settle();
+  expect(host.textContent).toContain("Could not load groups.");
+  await act(async () => useComposerStore.getState().setComposerText("Still writing"));
+  await click("Refresh Page");
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(useComposerStore.getState().composerText).toBe("Still writing");
+  await act(async () => useGroupStore.getState().setGroups([group(GROUP_A)]));
+  expect(button("Refresh Page")).toBeUndefined();
+});
+
+it("keeps the notification retry as the only way to reload a missing list while it holds a target", async () => {
+  useUIStore.setState({ isSmallScreen: true, sidebarOpen: false });
+  useGroupStore.setState({ initialGroupsFailed: true });
+  await act(async () => root.render(<App />));
+  await settle();
+  expect(button("Refresh Page")).toBeDefined();
+  vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+  await act(async () => clickNotification(GROUP_B, "evt_waiting"));
+  await settle();
+  expect(button("Try again")).toBeDefined();
+  expect(button("Refresh Page")).toBeUndefined();
+  vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ groups: [group(GROUP_B)] }));
+  await click("Try again");
+  expect(opened).toEqual([{ groupId: GROUP_B, eventId: "evt_waiting", local: `Local ${GROUP_B}` }]);
+  expect(button("Refresh Page")).toBeUndefined();
 });
 
 it("opens and leaves the target's inbox without navigating the entry or mounting its sidebar", async () => {

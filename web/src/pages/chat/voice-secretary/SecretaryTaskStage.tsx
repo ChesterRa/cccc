@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback } from "react";
+import { Suspense, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../../components/ui/button";
 import { LazyMarkdownRenderer } from "../../../components/LazyMarkdownRenderer";
@@ -12,8 +12,9 @@ import {
   secretaryTaskTime,
 } from "./secretaryTaskPresentation";
 import type { SecretaryTasksController } from "./useSecretaryTasks";
+import { lazyPart } from "../../../utils/lazyPart";
 
-const NativeSessionTerminal = lazy(() =>
+const NativeSessionTerminal = lazyPart(() =>
   import("../../../features/voice/NativeSessionTerminal").then((module) => ({
     default: module.NativeSessionTerminal,
   })),

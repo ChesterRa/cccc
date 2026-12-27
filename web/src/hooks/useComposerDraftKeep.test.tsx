@@ -10,6 +10,7 @@ vi.mock("../services/api", async (importOriginal) => ({
 }));
 
 import { clearSendComposerState } from "./chat/chatComposerState";
+import { routeVoiceTextToComposerGroup } from "../pages/chat/voice-secretary/voiceComposerDraftRouting";
 import { composerDraftEntryKey } from "../stores/composerDraftKeep";
 import { useComposerStore } from "../stores/useComposerStore";
 import { useUIStore } from "../stores/useUIStore";
@@ -328,8 +329,9 @@ describe("useComposerDraftKeep", () => {
     expect(groupsApi.fetchGroups).toHaveBeenCalledTimes(1);
   });
 
-  it("still drops a Group's old entry once the user writes there, even if the list never arrives", async () => {
+  it("keeps new typing across a failed read without replacing untouched Groups", async () => {
     stored("g-a", X, "old draft");
+    stored("g-b", X, "untouched");
     groupsApi.fetchGroups.mockResolvedValue({
       ok: false,
       error: { code: "network", message: "offline" },
@@ -338,7 +340,91 @@ describe("useComposerDraftKeep", () => {
     await render();
     await settle();
     act(() => useComposerStore.getState().setComposerText("typed meanwhile"));
+    expect(storedText("g-a")).toBe("typed meanwhile");
+    expect(storedText("g-b")).toBe("untouched");
+    await unmount();
+    resetComposerDraftKeepForTests();
+    useComposerStore.setState(initialComposer, true);
+    useComposerStore.getState().switchGroup(null, "g-a");
+    groupsApi.fetchGroups.mockResolvedValue(groupsResponse("g-a", "g-b"));
+    await render();
+    await settle();
+    expect(useComposerStore.getState().composerText).toBe("typed meanwhile");
+    expect(useComposerStore.getState().drafts["g-b"]?.composerText).toBe("untouched");
+  });
+
+  it("persists only eligible edits while waiting and keeps them when the old list omits a new Group", async () => {
+    stored("g-b", X, "untouched");
+    const groups = deferred<ReturnType<typeof groupsResponse>>();
+    groupsApi.fetchGroups.mockReturnValue(groups.promise);
+    useUIStore.setState({ webIdentityKey: X });
+    await render();
+    const composer = useComposerStore.getState();
+    act(() => composer.setComposerText("new"));
+    expect(storedText("g-a")).toBe("new");
+    act(() => composer.setComposerFiles([new File(["data"], "sample.txt")]));
     expect(storedText("g-a")).toBeNull();
+    act(() => composer.setComposerFiles([]));
+    act(() => composer.switchGroup("g-a", "g-b"));
+    act(() => composer.setTaskPrefill("T1", "Re T1: "));
+    act(() => composer.switchGroup("g-b", "g-a"));
+    expect(storedText("g-b")).toBe("untouched");
+    groups.resolve(groupsResponse("g-b"));
+    await settle();
+    expect(storedText("g-a")).toBe("new");
+    expect(storedText("g-b")).toBe("untouched");
+    act(() => clearSendComposerState("g-a"));
+    expect(storedText("g-a")).toBeNull();
+  });
+
+  it("saves dictation that reached the original Group after the user switched Groups", async () => {
+    stored("g-a", X, "old");
+    stored("g-b", X, "untouched");
+    groupsApi.fetchGroups.mockRejectedValue(new Error("offline"));
+    useUIStore.setState({ webIdentityKey: X });
+    await render();
+    act(() => useComposerStore.getState().switchGroup("g-a", "g-b"));
+    act(() => {
+      routeVoiceTextToComposerGroup({ groupId: "g-a", text: "dictated", mode: "append" });
+    });
+    expect(storedText("g-a")).toBe("dictated");
+    expect(storedText("g-b")).toBe("untouched");
+    act(() => useComposerStore.getState().clearDraft("g-a"));
+    expect(storedText("g-a")).toBeNull();
+  });
+
+  it("clears provisional drafts immediately when another credential takes over", async () => {
+    groupsApi.fetchGroups.mockRejectedValue(new Error("offline"));
+    useUIStore.setState({ webIdentityKey: X });
+    await render();
+    act(() => useComposerStore.getState().setComposerText("private"));
+    expect(storedText("g-a")).toBe("private");
+    act(() => adoptPageCredential(Y));
+    expect(storedText("g-a")).toBeNull();
+  });
+
+  it("does not take an incomplete response for an empty list", async () => {
+    stored("g-a", X, "untouched");
+    groupsApi.fetchGroups.mockResolvedValue({ ok: true, result: {} });
+    useUIStore.setState({ webIdentityKey: X });
+    await render();
+    await settle();
+    expect(storedText("g-a")).toBe("untouched");
+    expect(useComposerStore.getState().composerText).toBe("");
+  });
+
+  it("discards a late read as soon as the sign-in gate adopts another credential", async () => {
+    stored("g-a", X, "private");
+    const late = deferred<ReturnType<typeof groupsResponse>>();
+    groupsApi.fetchGroups.mockReturnValue(late.promise);
+    useUIStore.setState({ webIdentityKey: X });
+    await render();
+    act(() => adoptPageCredential(Y));
+    late.resolve(groupsResponse("g-a"));
+    await settle();
+    expect(useComposerStore.getState().composerText).toBe("");
+    act(() => useComposerStore.getState().setComposerText("another person"));
+    expect(storedText("g-a")).not.toBe("another person");
   });
 
   it("ignores a Group list that arrives after the credential changed", async () => {

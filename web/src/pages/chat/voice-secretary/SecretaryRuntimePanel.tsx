@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProcessRecoveryDialog } from "../../../components/modals/ProcessRecoveryDialog";
 import { Button } from "../../../components/ui/button";
@@ -9,11 +9,12 @@ import type { ProcessRecoveryOwner } from "../../../services/api/processRecovery
 import type { SecretaryRuntimeState } from "../../../services/api/voiceSecretary";
 import { secretaryTaskSubject } from "./secretaryTaskPresentation";
 import { secretaryReadinessIssue } from "../../../features/voice/secretaryReadiness";
+import { lazyPart } from "../../../utils/lazyPart";
 
 // The runtime reports only the daemon's records, so the review shows that owner alone.
 const DAEMON_RECORDS: ProcessRecoveryOwner[] = ["daemon"];
 
-const NativeSessionTerminal = lazy(() =>
+const NativeSessionTerminal = lazyPart(() =>
   import("../../../features/voice/NativeSessionTerminal").then((module) => ({
     default: module.NativeSessionTerminal,
   })),

@@ -1,8 +1,9 @@
-import { lazy, memo, Suspense, type ReactNode } from "react";
+import { memo, Suspense, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Actor, AgentState } from "../types";
+import { lazyPart } from "../utils/lazyPart";
 
-const LazyAgentTab = lazy(() =>
+const LazyAgentTab = lazyPart(() =>
   import("../components/AgentTab").then((m) => ({ default: m.AgentTab })),
 );
 

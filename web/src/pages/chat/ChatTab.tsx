@@ -2,7 +2,6 @@
 // Refactored to use useChatTab hook for business logic, reducing prop drilling.
 
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -10,7 +9,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentType,
   type MutableRefObject,
   type RefObject,
 } from "react";
@@ -33,7 +31,6 @@ import {
 import { reportedStartupWait } from "../../utils/terminalProgramStatus";
 import { hasPendingActorSwitch } from "../../features/runtimeSwitch/runtimeSwitchState";
 import { VirtualMessageList } from "../../components/VirtualMessageList";
-import type { MessageSearchProps } from "../../components/MessageSearch";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
 import { getReadingTopAnchorOffset } from "../../components/virtualMessageListAnchorRestore";
 import { PendingReplyEditingContext } from "../../components/messageBubble/PendingReplyEditingContext";
@@ -43,8 +40,9 @@ import { pendingIndicator } from "../../features/pendingReplies/indicator";
 import { useNewsSeen } from "../../features/pendingReplies/useNewsSeen";
 import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
 import { useLivePendingStatuses } from "../../features/pendingReplies/useLivePendingStatuses";
-import { reloadForNewBuild } from "../../features/connect/reloadPage";
-import { isDynamicImportError } from "../../utils/vitePreloadRecovery";
+import { PanelNotLoaded } from "../../components/PartNotLoaded";
+import { ChangesNotLoaded } from "../../components/workspace/ChangesNotLoaded";
+import { lazyPart } from "../../utils/lazyPart";
 import { NotificationPrompt } from "../../features/pushNotifications/NotificationPrompt";
 import { useNotificationPromptOffer } from "../../features/pushNotifications/useNotificationPromptOffer";
 import { classNames } from "../../utils/classNames";
@@ -131,47 +129,41 @@ import {
 // The filter's 44px content row has a 1px bottom border.
 const MOBILE_READING_CHROME_HEIGHT_PX = MOBILE_APP_HEADER_HEIGHT_PX + 45;
 
-const PresentationRail = lazy(() =>
+const PresentationRail = lazyPart(() =>
   import("../../components/presentation/PresentationRail").then((module) => ({
     default: module.PresentationRail,
   })),
 );
-const WorkspaceFilesPanel = lazy(() =>
+const WorkspaceFilesPanel = lazyPart(() =>
   import("../../components/workspace/WorkspaceFilesPanel").then((module) => ({
     default: module.WorkspaceFilesPanel,
   })),
 );
-function SearchLoadFailure({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation("chat");
-  useEffect(() => {
-    // lazy caches the failed load. A later visit may have no draft left to protect.
-    if (!useModalStore.getState().modals.search || reloadForNewBuild()) return;
-    onClose();
-    useUIStore.getState().showError(t("searchLoadFailed"));
-  }, [onClose, t]);
-  return null;
+const MessageSearch = lazyPart(
+  () =>
+    import("../../components/MessageSearch").then((module) => ({ default: module.MessageSearch })),
+  PanelNotLoaded,
+);
+const WorkspaceViewer = lazyPart(
+  () =>
+    import("../../components/workspace/WorkspaceViewer").then((module) => ({
+      default: module.WorkspaceViewer,
+    })),
+  ChangesNotLoaded,
+);
+function ResourcePanelNotLoaded({ groupId }: { groupId: string }) {
+  const { open } = useGroupResourcePanel(groupId);
+  const setOpen = useResourcePanelStore((state) => state.setOpen);
+  return <PanelNotLoaded isOpen={open} onClose={() => setOpen(groupId, false)} />;
 }
-
-const MessageSearch = lazy<ComponentType<MessageSearchProps>>(async () => {
-  try {
-    const module = await import("../../components/MessageSearch");
-    return { default: module.MessageSearch };
-  } catch (error) {
-    if (!isDynamicImportError(error)) throw error;
-    return { default: SearchLoadFailure };
-  }
-});
-const WorkspaceViewer = lazy(() =>
-  import("../../components/workspace/WorkspaceViewer").then((module) => ({
-    default: module.WorkspaceViewer,
-  })),
+const ResourcePanel = lazyPart(
+  () =>
+    import("../../components/resourcePanel/ResourcePanel").then((module) => ({
+      default: module.ResourcePanel,
+    })),
+  ResourcePanelNotLoaded,
 );
-const ResourcePanel = lazy(() =>
-  import("../../components/resourcePanel/ResourcePanel").then((module) => ({
-    default: module.ResourcePanel,
-  })),
-);
-const SetupChecklist = lazy(() =>
+const SetupChecklist = lazyPart(() =>
   import("./SetupChecklist").then((module) => ({ default: module.SetupChecklist })),
 );
 
@@ -615,6 +607,7 @@ export function ChatTab({
     state.groupDoc?.runtime_switches?.length ? state.groupDoc : null,
   );
   const lifecycle = selectedGroupRuntimeStatus?.lifecycle_state;
+  const awaitingGroups = useGroupStore((state) => !selectedGroupId && !state.groupsLoaded);
   // A program waiting for input during startup says nothing about which message it holds.
   const terminalNotices = useMemo(() => {
     const members: Actor[] = [];
@@ -1986,7 +1979,9 @@ export function ChatTab({
                       </div>
                     )}
 
-                    {attachmentsActive ? (
+                    {awaitingGroups ? (
+                      <div className="flex-1" />
+                    ) : attachmentsActive ? (
                       <ChatAttachmentList
                         groupId={selectedGroupId}
                         senders={chatSenderFilter}

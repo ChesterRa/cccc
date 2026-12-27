@@ -9,9 +9,10 @@ import { VirtualMessageList } from "./VirtualMessageList";
 // The opening place, bottom follow and anchor restoration run for real here; only rendering
 // and unrelated follow hooks are stubbed.
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-const { virtualizerCalls, scrollToBottom } = vi.hoisted(() => ({
+const { recordedSize, virtualizerCalls, scrollToBottom } = vi.hoisted(() => ({
   virtualizerCalls: [] as boolean[],
   scrollToBottom: vi.fn(),
+  recordedSize: { ref: null as { current: number } | null },
 }));
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: (options: { enabled: boolean }) => {
@@ -59,7 +60,9 @@ vi.mock("./virtualMessageList/useBottomScrollController", () => ({
   useBottomScrollController: () => ({ activeRequestRef: { current: null }, scrollToBottom }),
 }));
 vi.mock("./virtualMessageList/useMessageTailAutoFollow", () => ({
-  useMessageTailAutoFollow: () => {},
+  useMessageTailAutoFollow: (options: { previousContentSizeRef: { current: number } }) => {
+    recordedSize.ref = options.previousContentSizeRef;
+  },
 }));
 vi.mock("./virtualMessageList/useViewChangeAutoFollow", () => ({
   useViewChangeAutoFollow: () => {},
@@ -97,7 +100,16 @@ function resizeViewport(scroller: Element) {
     if (observer.targets.includes(scroller)) observer.callback([], {} as ResizeObserver);
   }
 }
+/** Reports the message column laid out at a width, as when a file opens beside the chat. */
+function layOutMessages(scroller: Element, width: number) {
+  const entry = { contentRect: { width } } as ResizeObserverEntry;
+  for (const observer of observers) {
+    if (observer.targets.some((target) => target !== scroller && scroller.contains(target)))
+      observer.callback([entry], {} as ResizeObserver);
+  }
+}
 let viewportHeight = 400;
+let contentHeight = 1000;
 let host: HTMLDivElement;
 let root: Root;
 const frames = new Map<number, FrameRequestCallback>();
@@ -121,7 +133,10 @@ beforeEach(() => {
     frames.delete(id);
   });
   // A list taller than its view, read at the top: away from the bottom.
-  const scroll = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(1000);
+  contentHeight = 1000;
+  const scroll = vi
+    .spyOn(Element.prototype, "scrollHeight", "get")
+    .mockImplementation(() => contentHeight);
   viewportHeight = 400;
   const client = vi
     .spyOn(HTMLElement.prototype, "clientHeight", "get")
@@ -461,6 +476,56 @@ it.each([true, false])(
       flushFrames();
     });
     expect(scrollToBottom).toHaveBeenCalledTimes(following ? 1 : 0);
+  },
+);
+
+it.each(["follower", "reader the taller window brought to the end", "reader further up"] as const)(
+  "keeps the place of a %s when a file opens beside the chat",
+  async (who) => {
+    const values = { ...props(), initialScrollAnchorId: undefined, showScrollButton: false };
+    await act(async () => root.render(<VirtualMessageList {...values} />));
+    const log = host.querySelector<HTMLElement>('[role="log"]')!;
+    const settle = () => {
+      flushFrames();
+      flushFrames();
+    };
+    await act(async () => {
+      settle();
+      log.scrollTop = 600;
+      log.dispatchEvent(new Event("scroll"));
+      layOutMessages(log, 960);
+      settle();
+      // Pressing the file ends the scroll that opened the view.
+      log.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    if (who !== "follower") {
+      await act(async () => {
+        log.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -20 }));
+        log.scrollTop = 300;
+        log.dispatchEvent(new Event("scroll"));
+        settle();
+      });
+    }
+    if (who === "reader the taller window brought to the end") {
+      await act(async () => {
+        viewportHeight = 700;
+        resizeViewport(log);
+        log.dispatchEvent(new Event("scroll"));
+        settle();
+      });
+    }
+    scrollToBottom.mockClear();
+    // Every message wraps anew. A render records the new height before the width is reported.
+    contentHeight = 1600;
+    recordedSize.ref!.current = contentHeight;
+    const toTheEnd = who !== "reader further up";
+    await act(async () => {
+      layOutMessages(log, 744);
+      // Before this frame is painted, not a frame later.
+      expect(log.scrollTop === contentHeight).toBe(toTheEnd);
+      settle();
+    });
+    expect(scrollToBottom).toHaveBeenCalledTimes(toTheEnd ? 1 : 0);
   },
 );
 

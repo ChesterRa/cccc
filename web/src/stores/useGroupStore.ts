@@ -171,6 +171,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   // Initial state
   groups: [],
   groupsLoaded: false,
+  initialGroupsFailed: false,
   groupOrder: loadGroupOrder(),
   archivedGroupIds: loadArchivedGroupIds(),
   selectedGroupId: initialSelectedGroupId,
@@ -193,7 +194,7 @@ export const useGroupStore = create<GroupState>((set, get) => ({
   setGroups: (groups) => {
     const saved = loadGroupOrder();
     const groupOrder = mergeGroupOrder(saved.length ? saved : get().groupOrder, groups);
-    set({ groups, groupsLoaded: true, groupOrder });
+    set({ groups, groupsLoaded: true, initialGroupsFailed: false, groupOrder });
   },
   setGroupOrder: (order) => {
     saveGroupOrder(order);

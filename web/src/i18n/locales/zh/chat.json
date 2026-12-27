@@ -760,7 +760,6 @@
   "streamFinalAnswerPending": "正在生成回复…",
   "streamWorkingPending": "处理中…",
   "searchMessages": "搜索消息",
-  "searchLoadFailed": "搜索加载失败。请先发出或复制没发的内容，再刷新页面。",
   "query": "搜索关键词",
   "searchPlaceholder": "搜索文本 (不区分大小写)…",
   "kind": "类型",

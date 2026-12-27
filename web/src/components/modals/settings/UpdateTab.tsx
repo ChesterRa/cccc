@@ -62,14 +62,11 @@ export function UpdateTab({
   isActive = true,
   releaseCheckRequest = 0,
   onReleaseCheckConsumed,
-  mayHoldDrafts,
   onOpenMember,
 }: {
   isActive?: boolean;
   releaseCheckRequest?: number;
   onReleaseCheckConsumed?: () => void;
-  /** Whether another section of Settings may hold an unsaved field, which a refresh would lose. */
-  mayHoldDrafts?: () => boolean;
   onOpenMember?: (groupId: string, actorId: string) => void;
 }) {
   const { t, i18n } = useTranslation("settings");
@@ -321,9 +318,7 @@ export function UpdateTab({
                 <button
                   type="button"
                   className={primaryButtonClass()}
-                  onClick={() =>
-                    reloadPageOnRequest(t("layout:webUpdateReloadConfirm"), mayHoldDrafts?.())
-                  }
+                  onClick={() => reloadPageOnRequest(t("layout:webUpdateReloadConfirm"))}
                 >
                   {t("layout:webUpdateReload")}
                 </button>

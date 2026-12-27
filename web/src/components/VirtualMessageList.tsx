@@ -335,13 +335,18 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     },
     [],
   );
+  // Until the view has taken its opening place, where it stands is not the reader's choice.
+  const isOpening = useCallback(
+    () => !didInitialScrollRef.current || initialScrollRafRef.current !== null,
+    [didInitialScrollRef],
+  );
   // A message asked for while its whole row is readable is marked where it is: a jump to it
   // would open a new view, and the list would be laid out again under the reader.
   const highlightVisibleMessage = useCallback(
     (eventId: string) => {
       // Until the view has taken its opening place, what shows is not where the reader will be:
       // a view opened together with the request would mark the message, then leave it.
-      if (!didInitialScrollRef.current || initialScrollRafRef.current !== null) return false;
+      if (isOpening()) return false;
       const el = parentRef.current;
       const row = getMessageRowById(eventId);
       if (!el || !row || el.clientHeight <= 0) return false;
@@ -353,7 +358,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       markArrival(eventId);
       return true;
     },
-    [bottomInset, didInitialScrollRef, getMessageRowById, markArrival, topInset],
+    [bottomInset, getMessageRowById, isOpening, markArrival, topInset],
   );
   useLayoutEffect(() => {
     if (!highlightVisibleMessageRef) return;
@@ -995,13 +1000,16 @@ const VirtualMessageListInner = function VirtualMessageListInner({
 
   const handleScroll = useCallback(() => {
     setUnscrollable(false);
+    if (isOpening() && !engagedRef.current) return;
     const currentEl = parentRef.current;
     if (currentEl && !isContainerResizingRef.current) {
       const curTop = currentEl.scrollTop;
       const previousTop = lastScrollTopRef.current;
       const atBottom = checkIsAtBottom();
       const wasAtBottom = isAtBottomRef.current;
-      setAtBottom(atBottom);
+      // A list already on its way to the newest message has not left it.
+      const returning = !atBottom && shouldForceStickToBottom();
+      if (!returning) setAtBottom(atBottom);
       const recentDown =
         scrollIntentIdRef.current !== consumedContextScrollIntentRef.current &&
         curTop > scrollIntentStartTopRef.current &&
@@ -1063,7 +1071,10 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         setFollowMode("detached");
         cancelPendingBottomScroll();
       }
-      if (shouldNotifyScrollChange({ wasAtBottom, atBottom, showScrollButton, chatUnreadCount })) {
+      if (
+        !returning &&
+        shouldNotifyScrollChange({ wasAtBottom, atBottom, showScrollButton, chatUnreadCount })
+      ) {
         onScrollChange?.(atBottom);
       }
       if (loadingNewer) {
@@ -1118,8 +1129,12 @@ const VirtualMessageListInner = function VirtualMessageListInner({
         }
       }
       const wasAtBottom = isAtBottomRef.current;
-      setAtBottom(atBottom);
-      if (shouldNotifyScrollChange({ wasAtBottom, atBottom, showScrollButton, chatUnreadCount })) {
+      const returning = !atBottom && shouldForceStickToBottom();
+      if (!returning) setAtBottom(atBottom);
+      if (
+        !returning &&
+        shouldNotifyScrollChange({ wasAtBottom, atBottom, showScrollButton, chatUnreadCount })
+      ) {
         onScrollChange?.(atBottom);
       }
 
@@ -1171,6 +1186,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     bottomScrollRequestTokenRef,
     chatUnreadCount,
     checkIsAtBottom,
+    engagedRef,
     getAnchorSnapshot,
     hasMoreHistory,
     followModeRef,
@@ -1178,6 +1194,7 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     isContainerResizingRef,
     isLoadingHistory,
     isLoadingNewerContext,
+    isOpening,
     lastScrollTopRef,
     latestSnapshotRef,
     onScrollChange,
@@ -1282,6 +1299,34 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     snapshotFlushTimerRef,
     scrollTokenRef,
     topHistoryLoad,
+  ]);
+
+  // A list short enough to be drawn whole opens on its newest messages too: until the first
+  // scheduled scroll it would show the oldest. Only a view that has not opened yet is placed.
+  useLayoutEffect(() => {
+    const el = parentRef.current;
+    if (
+      !el ||
+      shouldVirtualize ||
+      !displayMessages.length ||
+      didInitialScrollRef.current ||
+      engagedRef.current ||
+      contextWindow ||
+      initialScrollTargetId ||
+      initialScrollAnchorId ||
+      initialScrollOffsetPx != null
+    )
+      return;
+    el.scrollTop = el.scrollHeight;
+  }, [
+    contextWindow,
+    didInitialScrollRef,
+    displayMessages,
+    engagedRef,
+    initialScrollAnchorId,
+    initialScrollOffsetPx,
+    initialScrollTargetId,
+    shouldVirtualize,
   ]);
 
   useInitialMessageScroll({
@@ -1452,7 +1497,21 @@ const VirtualMessageListInner = function VirtualMessageListInner({
       }
       const snapshot = latestSnapshotRef.current;
       // Width changes reflow earlier messages, so the old pixel scroll offset
-      // no longer identifies the message being read. Reuse its saved anchor.
+      // no longer identifies the message being read. A reader at the newest one
+      // stays there, also one who is not following: a tall question opens at its
+      // top, and a taller window then shows it to its end. The content size
+      // cannot tell: a render may have recorded the new one already.
+      if (
+        widthChanged &&
+        !contextWindow &&
+        didInitialScrollRef.current &&
+        (followModeRef.current === "follow" || isAtBottomRef.current)
+      ) {
+        // Placed before this frame is painted; the follow covers rows measured later.
+        scrollEl.scrollTop = scrollEl.scrollHeight;
+        scheduleForceStickToBottom();
+      }
+      // Anyone else keeps the message saved as their anchor.
       if (
         widthChanged &&
         followModeRef.current === "detached" &&
@@ -1480,11 +1539,15 @@ const VirtualMessageListInner = function VirtualMessageListInner({
     return () => observer.disconnect();
   }, [
     anchorRestoration,
+    contextWindow,
+    didInitialScrollRef,
     followModeRef,
     getCurrentContentSize,
+    isAtBottomRef,
     lastScrollTopRef,
     latestSnapshotRef,
     previousContentSizeRef,
+    scheduleForceStickToBottom,
     scheduleScroll,
     followLatestMessage,
     shouldAutoScrollNow,

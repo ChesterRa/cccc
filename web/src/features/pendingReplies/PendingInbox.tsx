@@ -6,6 +6,7 @@ import { MobileSidebarKey } from "../../components/layout/MobileSidebarKey";
 import { ChevronLeftIcon } from "../../components/Icons";
 import { IconButton } from "../../components/ui/icon-button";
 import { useAttachmentPreviewStore } from "../../stores/useAttachmentPreviewStore";
+import { useGroupStore } from "../../stores/useGroupStore";
 import { useUIStore } from "../../stores/useUIStore";
 import type { Actor, GroupMeta, Task } from "../../types";
 import { inboxGroupOrder, inboxReadable, inboxStillOpen, inboxUnknown } from "./inbox";
@@ -259,6 +260,11 @@ export function PendingInbox({
   const readable = groups.filter((group) => inboxReadable(summaries[group.group_id]));
   const unknown = groups.filter((group) => inboxUnknown(summaries[group.group_id]));
   const allUnknown = groups.length > 0 && unknown.length === groups.length;
+  // Without the Group list nobody knows whether something waits. The notice that the list could
+  // not be read, shown beside this view, has the way to read it again.
+  const missingGroups = useGroupStore((state) => !groups.length && !state.groupsLoaded);
+  const failedGroups = useGroupStore((state) => state.initialGroupsFailed) && missingGroups;
+  const unread = missingGroups || groups.some((group) => summaries[group.group_id]?.unread);
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-pending-inbox>
@@ -289,15 +295,17 @@ export function PendingInbox({
             <p role="status" className="text-sm text-[var(--color-text-secondary)]">
               {t("chat:pendingReply.daemonUnsupported")}
             </p>
-          ) : allUnknown ? (
+          ) : allUnknown || failedGroups ? (
             <div
               role="status"
               className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]"
             >
               <span>{t("pendingInboxUnavailable")}</span>
-              <button type="button" className="min-h-9 underline" onClick={summary?.refresh}>
-                {t("common:retry")}
-              </button>
+              {allUnknown ? (
+                <button type="button" className="min-h-9 underline" onClick={summary?.refresh}>
+                  {t("common:retry")}
+                </button>
+              ) : null}
             </div>
           ) : (
             <>
@@ -338,8 +346,13 @@ export function PendingInbox({
                 </div>
               ))}
               {readable.length === 0 && unknown.length === 0 ? (
-                <p className="break-words py-8 text-center text-sm text-[var(--color-text-secondary)]">
-                  {t(otherInstances ? "pendingInboxEmptyHere" : "pendingInboxEmpty")}
+                <p
+                  role={unread ? "status" : undefined}
+                  className="break-words py-8 text-center text-sm text-[var(--color-text-secondary)]"
+                >
+                  {unread
+                    ? t("common:loading")
+                    : t(otherInstances ? "pendingInboxEmptyHere" : "pendingInboxEmpty")}
                 </p>
               ) : null}
             </>

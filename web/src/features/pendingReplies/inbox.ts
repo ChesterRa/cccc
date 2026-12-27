@@ -16,9 +16,10 @@ export function inboxReadable(summary: Summary | undefined): boolean {
 
 /** Without a count, or with a zero that a failed refresh left behind, a Group gets one line. */
 export function inboxUnknown(summary: Summary | undefined): boolean {
-  return (
-    !summary || summary.pending === null || (summary.state !== "fresh" && summary.pending === 0)
-  );
+  if (!summary) return true;
+  // Not read yet: the list says that it is loading.
+  if (summary.unread) return false;
+  return summary.pending === null || (summary.state !== "fresh" && summary.pending === 0);
 }
 
 /** An open request stays listed until the ledger confirms an answer or a withdrawal. */

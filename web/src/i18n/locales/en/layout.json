@@ -171,6 +171,8 @@
   "unexpectedError": "An unexpected error occurred",
   "tryAgain": "Try Again",
   "refreshPage": "Refresh Page",
+  "partUnreachable": "CCCC cannot be reached, so this part did not load. Open it again when CCCC is back.",
+  "partNeedsRefresh": "This part did not load. Send or save anything unfinished, then refresh the page.",
   "addFirstAgent": "Add your first agent (foreman)",
   "addAgent": "Add agent",
   "navigationTabs": "Navigation tabs",

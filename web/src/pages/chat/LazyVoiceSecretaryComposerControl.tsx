@@ -1,16 +1,16 @@
-import { lazy, memo, Suspense } from "react";
+import { memo, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { MicrophoneIcon } from "../../components/Icons";
 import { classNames } from "../../utils/classNames";
-import { recoverDynamicImportError } from "../../utils/vitePreloadRecovery";
-import { reloadForNewBuild, reloadPage } from "../../features/connect/reloadPage";
+import { lazyPart } from "../../utils/lazyPart";
+import { reloadPageOnRequest } from "../../features/connect/reloadPage";
 import type {
   VoiceSecretaryCaptureMode,
   VoiceSecretaryComposerControlProps,
 } from "./VoiceSecretaryComposerControl";
 
 function VoiceSecretaryLoadFailure(props: VoiceSecretaryComposerControlProps) {
-  const { t } = useTranslation("chat");
+  const { t } = useTranslation(["chat", "layout"]);
   const assistantRow = props.variant === "assistantRow";
   const label = t("voiceSecretaryLoadFailed", {
     defaultValue: "Voice controls failed to load. Reload the page to retry.",
@@ -24,7 +24,7 @@ function VoiceSecretaryLoadFailure(props: VoiceSecretaryComposerControlProps) {
       )}
       aria-label={label}
       title={label}
-      onClick={reloadPage}
+      onClick={() => reloadPageOnRequest(t("layout:webUpdateReloadConfirm"))}
     >
       <MicrophoneIcon size={15} aria-hidden="true" />
       {assistantRow ? t("voiceSecretaryReloadShort", { defaultValue: "Reload" }) : null}
@@ -32,18 +32,13 @@ function VoiceSecretaryLoadFailure(props: VoiceSecretaryComposerControlProps) {
   );
 }
 
-async function loadVoiceSecretaryComposerControl() {
-  try {
-    const module = await import("./VoiceSecretaryComposerControl");
-    return { default: module.VoiceSecretaryComposerControl };
-  } catch (error) {
-    const recovered = recoverDynamicImportError(error, reloadForNewBuild);
-    if (!recovered) throw error;
-    return { default: VoiceSecretaryLoadFailure };
-  }
-}
-
-const VoiceSecretaryComposerControl = lazy(loadVoiceSecretaryComposerControl);
+const VoiceSecretaryComposerControl = lazyPart(
+  () =>
+    import("./VoiceSecretaryComposerControl").then((module) => ({
+      default: module.VoiceSecretaryComposerControl,
+    })),
+  VoiceSecretaryLoadFailure,
+);
 
 export type { VoiceSecretaryCaptureMode };
 

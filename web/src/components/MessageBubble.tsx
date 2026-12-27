@@ -76,6 +76,7 @@ import {
 } from "../utils/chetIdentity";
 import {
   localizedAnswerReceipt,
+  parseQuestion,
   pendingReplyView,
   withLiveReplyStatus,
   questionDisplayParts,
@@ -317,6 +318,10 @@ export const MessageBubble = memo(
         if (replyView.state === "answered" || replyView.state === "withdrawn")
           return recordedQuestionText(replyView.question, t("pendingReply.recommended"));
       }
+      // Until its status is read a question has no card. The message's own text, written for
+      // members without one, returns if the status cannot be read, so it can be answered by hand.
+      const unread = liveEntry?.settled === false ? parseQuestion(msgData?.question) : null;
+      if (unread) return recordedQuestionText(unread, t("pendingReply.recommended"));
       if (delegationSourceOutbound) return t("delegationOutboundStatus");
       const receipt =
         isUserMessage || isChetAnswerMessage
@@ -333,6 +338,8 @@ export const MessageBubble = memo(
       ev.data,
       isChetAnswerMessage,
       isUserMessage,
+      liveEntry?.settled,
+      msgData?.question,
       replyView?.state,
       replyView?.question,
       t,

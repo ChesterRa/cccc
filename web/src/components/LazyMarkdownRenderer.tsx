@@ -1,8 +1,13 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import type { MessageMentionToken, MessageTaskToken } from "../utils/mentionHighlight";
+import { lazyPart } from "../utils/lazyPart";
 
-const MarkdownRenderer = lazy(() =>
-  import("./MarkdownRenderer").then((module) => ({ default: module.MarkdownRenderer })),
+function PlainText({ content, className = "" }: { content: string; className?: string }) {
+  return <div className={`whitespace-pre-wrap ${className}`}>{content}</div>;
+}
+const MarkdownRenderer = lazyPart(
+  () => import("./MarkdownRenderer").then((module) => ({ default: module.MarkdownRenderer })),
+  PlainText,
 );
 
 type LazyMarkdownRendererProps = {

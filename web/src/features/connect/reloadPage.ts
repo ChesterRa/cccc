@@ -1,7 +1,8 @@
 import { useComposerStore } from "../../stores/useComposerStore";
 import { usePendingPageWork } from "../../stores/usePendingPageWork";
 import { useWorkspaceNavigation } from "../../stores/workspaceNavigation";
-import { claimVitePreloadReload } from "../../utils/vitePreloadRecovery";
+import { ccccAnswers } from "../../services/api/system";
+import { claimVitePreloadReload, refetchFailedPreloads } from "../../utils/vitePreloadRecovery";
 import { CONNECT_CHANNEL, readFrameProof } from "./protocol";
 import { hasUnsentComposerWork } from "./composerWork";
 
@@ -14,9 +15,10 @@ export function hasUnsavedPageWork(): boolean {
   );
 }
 
-/** The same, and an answer started on a waiting card but not sent. */
+/** The same, an answer started on a waiting card but not sent, or a field perhaps left in Settings. */
 function reloadWouldDiscardWork(): boolean {
-  return hasUnsavedPageWork() || usePendingPageWork.getState().hasUnsentReply?.() === true;
+  const { hasUnsentReply, settingsMayBeUnsaved } = usePendingPageWork.getState();
+  return hasUnsavedPageWork() || hasUnsentReply?.() === true || settingsMayBeUnsaved?.() === true;
 }
 
 /**
@@ -30,12 +32,36 @@ export function reloadForNewBuild(storage?: Storage, now: number = Date.now()): 
   return true;
 }
 
+/** What became of a part of the page that did not load. */
+export type FailedPart = "reloading" | "unreachable" | "held";
+
+const ANSWER_MS = 4_000;
+let asking: Promise<FailedPart> | undefined;
+
+async function bringInFailedPart(): Promise<FailedPart> {
+  if (!(await ccccAnswers(ANSWER_MS))) return "unreachable";
+  // Looked at after each wait, since someone may start to type meanwhile.
+  if (reloadWouldDiscardWork()) return "held";
+  await refetchFailedPreloads(ANSWER_MS);
+  return reloadForNewBuild() ? "reloading" : "held";
+}
+
 /**
- * The reload the user asked for. It asks again, with this question, only when work would be lost:
- * what the page knows of, or what the caller says may be unsaved.
+ * Brings in a part of the page that did not load, because a newer build replaced it or CCCC could
+ * not be reached. The browser never fetches such a part again, so the page has to reload, but only
+ * once CCCC answers: until then that would put the browser's error page in place of this one.
  */
-export function reloadPageOnRequest(question: string, mayHoldDrafts = false) {
-  if ((!mayHoldDrafts && !reloadWouldDiscardWork()) || window.confirm(question)) reloadPage();
+export function reloadForFailedPart(): Promise<FailedPart> {
+  asking ??= bringInFailedPart().finally(() => {
+    asking = undefined;
+  });
+  return asking;
+}
+
+/** The reload the user asked for. It asks again, with this question, only when work may be lost. */
+export async function reloadPageOnRequest(question: string): Promise<void> {
+  await refetchFailedPreloads(ANSWER_MS);
+  if (!reloadWouldDiscardWork() || window.confirm(question)) reloadPage();
 }
 
 // React's dirty-reporting effect may not have run when a lazy import fails in

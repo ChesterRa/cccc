@@ -1,9 +1,12 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   claimVitePreloadReload,
   isDynamicImportError,
+  markFailedPreloads,
   recoverDynamicImportError,
+  refetchFailedPreloads,
 } from "./vitePreloadRecovery";
 
 function memoryStorage(): Storage {
@@ -55,6 +58,7 @@ describe("isDynamicImportError", () => {
   it.each([
     "Failed to fetch dynamically imported module: http://localhost:5555/ui/chunk.js",
     "error loading dynamically imported module: /ui/chunk.js",
+    "Unable to preload CSS for /ui/assets/AppModals.css",
     "Importing a module script failed.",
   ])("recognizes a browser module-load failure: %s", (message) => {
     expect(isDynamicImportError(new TypeError(message))).toBe(true);
@@ -82,4 +86,31 @@ describe("recoverDynamicImportError", () => {
     ).toBe(false);
     expect(reload).not.toHaveBeenCalled();
   });
+});
+
+it("fetches again only the scripts whose preload failed, and not for longer than allowed", async () => {
+  const link = (rel: string, name: string) => {
+    const element = document.head.appendChild(document.createElement("link"));
+    element.rel = rel;
+    element.href = `http://localhost/ui/${name}`;
+    return element;
+  };
+  markFailedPreloads();
+  link("modulepreload", "loaded.js");
+  link("modulepreload", "a.js").dispatchEvent(new Event("error"));
+  link("modulepreload", "b.js").dispatchEvent(new Event("error"));
+  // Any other file is asked for again anyway.
+  link("icon", "c.png").dispatchEvent(new Event("error"));
+  const asked: string[] = [];
+  const get = vi.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
+    asked.push(String(url).split("/").at(-1)!);
+    if (String(url).endsWith("a.js")) return Promise.reject(new TypeError("cut"));
+    // No answer ever comes, until the time is up.
+    return new Promise((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new Error("too long")));
+    });
+  });
+  await refetchFailedPreloads(20);
+  expect(asked).toEqual(["a.js", "b.js"]);
+  get.mockRestore();
 });

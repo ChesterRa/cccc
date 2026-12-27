@@ -123,6 +123,18 @@ export function retireGroupEditors(): void {
   }
 }
 
+/** Closes every window that AppModals shows, when its code did not load. */
+export function closeAppModals(): void {
+  const state = useModalStore.getState();
+  for (const name of Object.keys(state.modals) as (keyof ModalState["modals"])[]) {
+    if (state.modals[name]) state.closeModal(name);
+  }
+  state.setRecipientsModal(null);
+  state.setPresentationViewer(null);
+  state.setPresentationPin(null);
+  state.setEditingActor(null);
+}
+
 export const useModalStore = create<ModalState>((set) => ({
   cancelPendingJump: null,
   modals: {

@@ -760,7 +760,6 @@
   "streamFinalAnswerPending": "Drafting reply…",
   "streamWorkingPending": "Working…",
   "searchMessages": "Search Messages",
-  "searchLoadFailed": "Search could not load. Send or copy your drafts before refreshing the page.",
   "query": "Query",
   "searchPlaceholder": "Search text (case-insensitive)…",
   "kind": "Kind",

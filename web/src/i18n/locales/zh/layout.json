@@ -171,6 +171,8 @@
   "unexpectedError": "发生了意外错误",
   "tryAgain": "重试",
   "refreshPage": "刷新页面",
+  "partUnreachable": "连不上 CCCC，这一部分没载入。连上后再打开。",
+  "partNeedsRefresh": "这一部分没载入。没发的、没存的先处理好，再刷新页面。",
   "addFirstAgent": "添加第一个智能体（领班）",
   "addAgent": "添加智能体",
   "navigationTabs": "导航标签",

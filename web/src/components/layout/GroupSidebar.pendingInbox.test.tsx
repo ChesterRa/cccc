@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { PendingSummaryContext } from "../../features/pendingReplies/context";
+import { useGroupStore } from "../../stores/useGroupStore";
 import { useUIStore } from "../../stores/useUIStore";
 import type { GroupMeta } from "../../types";
 import { GroupSidebar, type GroupSidebarProps } from "./GroupSidebar";
@@ -47,6 +48,39 @@ const context = {
 afterEach(() => {
   useUIStore.setState({ showPendingPrompts: true });
   localStorage.removeItem("cccc-pending-prompts");
+});
+
+it("offers a first Group only when the list is known to be empty", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const original = useGroupStore.getState();
+  try {
+    useGroupStore.setState({ groupsLoaded: false, initialGroupsFailed: false });
+    await act(async () => {
+      root.render(
+        <GroupSidebar
+          {...sidebar}
+          orderedGroups={[]}
+          selectedGroupId=""
+          readOnly={false}
+          onCreateGroup={noop}
+        />,
+      );
+    });
+    expect(host.querySelector("[data-create-first-group]")).toBeNull();
+    expect(host.textContent).not.toContain("noGroupsYet");
+    await act(async () => useGroupStore.setState({ initialGroupsFailed: true }));
+    expect(host.textContent).toContain("chat:notifications.groupsUnavailable");
+    expect(host.querySelector("[data-create-first-group]")).toBeNull();
+    await act(async () => useGroupStore.getState().setGroups([]));
+    expect(host.querySelector("[data-create-first-group]")).not.toBeNull();
+    expect(host.textContent).toContain("noGroupsYet");
+    expect(host.textContent).not.toContain("chat:notifications.groupsUnavailable");
+  } finally {
+    await act(async () => root.unmount());
+    useGroupStore.setState(original, true);
+  }
 });
 
 it("offers the list of every Group's requests with the total, expanded and collapsed", async () => {

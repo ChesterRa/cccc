@@ -2,7 +2,7 @@
 export { useGroupStore } from "./useGroupStore";
 export { selectChatBucketState } from "./groupStoreCore";
 export { useUIStore } from "./useUIStore";
-export { useModalStore } from "./useModalStore";
+export { closeAppModals, useModalStore } from "./useModalStore";
 export { useComposerStore } from "./useComposerStore";
 export { useInboxStore } from "./useInboxStore";
 export { useFormStore } from "./useFormStore";

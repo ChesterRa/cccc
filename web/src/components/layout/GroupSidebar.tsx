@@ -1,4 +1,6 @@
 import { useUIStore } from "../../stores/useUIStore";
+import { useGroupStore } from "../../stores/useGroupStore";
+import { GroupListNotice } from "../app/ConnectionNotice";
 import { groupConnectionCount } from "../../features/connect/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { instanceName } from "../../features/connect/instanceName";
@@ -117,6 +119,9 @@ export function GroupSidebar({
   pendingInbox,
 }: GroupSidebarProps) {
   const { t } = useTranslation("layout");
+  const groupsLoaded = useGroupStore((state) => state.groupsLoaded);
+  const initialGroupsFailed = useGroupStore((state) => state.initialGroupsFailed);
+  const notificationRetry = useUIStore((state) => state.notice?.retriesGroupList);
   const pending = useVisiblePendingSummary();
   const controlsBusy = useUIStore((state) => state.busy.startsWith("group-"));
   const branding = useBrandingStore((s) => s.branding);
@@ -596,8 +601,20 @@ export function GroupSidebar({
             </div>
           )}
 
-          {/* Empty state */}
-          {!orderedGroups.length && !isCollapsed && (
+          {!isCollapsed &&
+            !groupsLoaded &&
+            !notificationRetry &&
+            (initialGroupsFailed ? (
+              <GroupListNotice />
+            ) : (
+              <p
+                role="status"
+                className="p-6 text-center text-xs text-[var(--color-text-tertiary)]"
+              >
+                {t("common:loading")}
+              </p>
+            ))}
+          {!orderedGroups.length && !isCollapsed && groupsLoaded && (
             <div className="p-6 text-center">
               <div
                 className={classNames(

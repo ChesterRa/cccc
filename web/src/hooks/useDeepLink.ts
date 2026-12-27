@@ -401,6 +401,7 @@ export function useDeepLink({
       const notice = {
         message: t("notifications.groupsUnavailable"),
         actionLabel: t("notifications.retryMessage"),
+        retriesGroupList: true,
         onAction: () => {
           if (lookupVersionRef.current !== version || useUIStore.getState().notice !== notice)
             return;

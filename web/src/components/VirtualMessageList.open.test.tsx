@@ -190,6 +190,53 @@ it.each([
   expect(mounted).not.toContain("m119");
 });
 
+it("places a list drawn whole at its end before the first scheduled scroll", async () => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(3000);
+  const scroller = () => host.querySelector<HTMLElement>(".chat-reading-scroller")!;
+  await openList({ messages: messages.slice(0, 30) });
+  expect(scroller().scrollTop).toBe(3000);
+  // Once it has opened, later messages and pictures leave the reader where they are.
+  scroller().scrollTop = 500;
+  await openList({ messages: messages.slice(0, 31) });
+  expect(scroller().scrollTop).toBe(500);
+});
+
+it("counts only the reader as leaving the newest message while the list takes its place", async () => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(3000);
+  const frames: FrameRequestCallback[] = [];
+  vi.mocked(window.requestAnimationFrame).mockImplementation((run) => frames.push(run));
+  const onScrollChange = vi.fn();
+  await openList({ messages: messages.slice(0, 30), onScrollChange });
+  const scroller = host.querySelector<HTMLElement>(".chat-reading-scroller")!;
+  const scrollTo = (top: number) =>
+    act(async () => {
+      scroller.scrollTop = top;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+  // Rows and the composer still change height: first before the scheduled scroll, then on its way.
+  await scrollTo(2400);
+  expect(onScrollChange).not.toHaveBeenCalled();
+  await act(async () => frames.splice(0).forEach((run) => run(0)));
+  await scrollTo(2300);
+  expect(onScrollChange).not.toHaveBeenCalled();
+  await act(async () => {
+    scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true }));
+  });
+  await scrollTo(2000);
+  expect(onScrollChange).toHaveBeenLastCalledWith(false);
+});
+
+it.each([
+  { initialScrollOffsetPx: 40 },
+  { initialScrollTargetId: "m4" },
+  { initialScrollAnchorId: "m4" },
+  { contextWindow: true },
+])("leaves a list drawn whole to its opening place for %o", async (props) => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(3000);
+  await openList({ messages: messages.slice(0, 30), ...props });
+  expect(host.querySelector<HTMLElement>(".chat-reading-scroller")!.scrollTop).not.toBe(3000);
+});
+
 it("does not jump to the end when an open list becomes virtual", async () => {
   await openList({ messages: messages.slice(0, 79) });
   await openList();

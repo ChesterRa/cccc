@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -76,9 +75,10 @@ import {
   mountedAttachments,
   noteRecentAttachment,
 } from "./attachmentMounts";
+import { lazyPart } from "../../utils/lazyPart";
 
 // The Presentation viewer is large and only needed once a slot is open in the panel.
-const PresentationResourceView = lazy(() =>
+const PresentationResourceView = lazyPart(() =>
   import("./views/PresentationResourceView").then((module) => ({
     default: module.PresentationResourceView,
   })),

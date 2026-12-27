@@ -28,6 +28,54 @@ const errorsOf = (id: string) =>
   useGroupStore.getState().groups.find((group) => group.group_id === id)?.runtime_status
     ?.error_actor_count;
 
+describe("first Group list", () => {
+  beforeEach(() => {
+    fetchGroups.mockReset();
+    useGroupStore.setState({
+      groups: [],
+      groupsLoaded: false,
+      initialGroupsFailed: false,
+      selectedGroupId: "",
+    });
+  });
+
+  it("distinguishes a failed or incomplete read from a confirmed empty list", async () => {
+    const store = useGroupStore.getState();
+    for (const response of [{ ok: false }, { ok: true, result: {} }]) {
+      fetchGroups.mockResolvedValueOnce(response);
+      await store.refreshGroups();
+      expect(useGroupStore.getState()).toMatchObject({
+        groupsLoaded: false,
+        initialGroupsFailed: true,
+      });
+    }
+    fetchGroups.mockResolvedValueOnce({ ok: true, result: { groups: [] } });
+    await store.refreshGroups();
+    expect(useGroupStore.getState()).toMatchObject({
+      groupsLoaded: true,
+      initialGroupsFailed: false,
+    });
+  });
+
+  it("keeps a list supplied by a notification while a slow first request fails", async () => {
+    const store = useGroupStore.getState();
+    let answer = (_value: unknown) => {};
+    fetchGroups.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const request = store.refreshGroups();
+    const group = row("target", 0);
+    store.setGroups([group]);
+    answer({ ok: false });
+    await request;
+    fetchGroups.mockResolvedValueOnce({ ok: true, result: {} });
+    await store.refreshGroups();
+    expect(useGroupStore.getState()).toMatchObject({
+      groups: [group],
+      groupsLoaded: true,
+      initialGroupsFailed: false,
+    });
+  });
+});
+
 describe("error counts from the live stream", () => {
   beforeEach(() => {
     groupViewCache.clear();

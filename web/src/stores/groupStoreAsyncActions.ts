@@ -194,8 +194,8 @@ export function createGroupStoreAsyncActions(
         errorCountsDuringRead.clear();
         setRefreshGroupsInFlight(request);
         const resp = await request;
-        if (resp.ok) {
-          const next = (resp.result.groups || []).map((group) =>
+        if (resp.ok && Array.isArray(resp.result?.groups)) {
+          const next = resp.result.groups.map((group) =>
             withErrorCount(group, errorCountsDuringRead.get(group.group_id)),
           );
           const selectedBeforeApply = String(get().selectedGroupId || "").trim();
@@ -282,6 +282,9 @@ export function createGroupStoreAsyncActions(
         if (refreshGroupsQueued) {
           setRefreshGroupsQueued(false);
           void get().refreshGroups();
+        } else if (!get().groupsLoaded) {
+          // A notification may already have supplied the list during this read.
+          set({ initialGroupsFailed: true });
         }
       }
     },

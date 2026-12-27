@@ -2,11 +2,12 @@
 import { GroupConnectionsPanel } from "../features/connect/GroupConnectionsControl";
 import { ExistingSessionsHint } from "../features/connect/ExistingSessionsHint";
 import { canOpenExistingSessions } from "../features/connect/existingSessionsAccess";
-import { lazy, Suspense, useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { Suspense, useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { GroupDoc, GroupSettings, WebAccessSession } from "../types";
 import * as api from "../services/api";
 import { useModalStore } from "../stores";
+import { usePendingPageWork } from "../stores/usePendingPageWork";
 import { useUIStore } from "../stores/useUIStore";
 import { SettingsScope, GroupTabId, GlobalTabId } from "./modals/settings/types";
 import {
@@ -22,75 +23,76 @@ import { useSettingsIMBridge } from "./modals/settings/useSettingsIMBridge";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useChatObscuringView } from "../hooks/useChatObscuringView";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { lazyPart } from "../utils/lazyPart";
 
-const AutomationTab = lazy(() =>
+const AutomationTab = lazyPart(() =>
   import("./modals/settings/AutomationTab").then((module) => ({ default: module.AutomationTab })),
 );
-const DeliveryTab = lazy(() =>
+const DeliveryTab = lazyPart(() =>
   import("./modals/settings/DeliveryTab").then((module) => ({ default: module.DeliveryTab })),
 );
-const MessagingTab = lazy(() =>
+const MessagingTab = lazyPart(() =>
   import("./modals/settings/MessagingTab").then((module) => ({ default: module.MessagingTab })),
 );
-const IMBridgeTab = lazy(() =>
+const IMBridgeTab = lazyPart(() =>
   import("./modals/settings/IMBridgeTab").then((module) => ({ default: module.IMBridgeTab })),
 );
-const TranscriptTab = lazy(() =>
+const TranscriptTab = lazyPart(() =>
   import("./modals/settings/TranscriptTab").then((module) => ({ default: module.TranscriptTab })),
 );
-const GuidanceTab = lazy(() =>
+const GuidanceTab = lazyPart(() =>
   import("./modals/settings/GuidanceTab").then((module) => ({ default: module.GuidanceTab })),
 );
-const VoiceSettingsTab = lazy(() =>
+const VoiceSettingsTab = lazyPart(() =>
   import("./modals/settings/VoiceSettingsTab").then((module) => ({
     default: module.VoiceSettingsTab,
   })),
 );
-const GroupSpaceTab = lazy(() =>
+const GroupSpaceTab = lazyPart(() =>
   import("./modals/settings/GroupSpaceTab").then((module) => ({ default: module.GroupSpaceTab })),
 );
-const CopyGroupsTab = lazy(() =>
+const CopyGroupsTab = lazyPart(() =>
   import("./modals/settings/CopyGroupsTab").then((module) => ({ default: module.CopyGroupsTab })),
 );
-const CapabilitiesTab = lazy(() =>
+const CapabilitiesTab = lazyPart(() =>
   import("./modals/settings/CapabilitiesTab").then((module) => ({
     default: module.CapabilitiesTab,
   })),
 );
-const ActorProfilesTab = lazy(() =>
+const ActorProfilesTab = lazyPart(() =>
   import("./modals/settings/ActorProfilesTab").then((module) => ({
     default: module.ActorProfilesTab,
   })),
 );
-const BrandingTab = lazy(() =>
+const BrandingTab = lazyPart(() =>
   import("./modals/settings/BrandingTab").then((module) => ({ default: module.BrandingTab })),
 );
-const AccountTab = lazy(() =>
+const AccountTab = lazyPart(() =>
   import("./modals/settings/AccountTab").then((module) => ({ default: module.AccountTab })),
 );
-const WebAccessTab = lazy(() =>
+const WebAccessTab = lazyPart(() =>
   import("./modals/settings/WebAccessTab").then((module) => ({ default: module.WebAccessTab })),
 );
-const SessionAccessTab = lazy(() =>
+const SessionAccessTab = lazyPart(() =>
   import("./modals/settings/SessionAccessTab").then((module) => ({
     default: module.SessionAccessTab,
   })),
 );
-const WebModelConnectorsTab = lazy(() =>
+const WebModelConnectorsTab = lazyPart(() =>
   import("./modals/settings/WebModelConnectorsTab").then((module) => ({ default: module.default })),
 );
-const DeveloperTab = lazy(() =>
+const DeveloperTab = lazyPart(() =>
   import("./modals/settings/DeveloperTab").then((module) => ({ default: module.DeveloperTab })),
 );
-const UpdateTab = lazy(() =>
+const UpdateTab = lazyPart(() =>
   import("./modals/settings/UpdateTab").then((module) => ({ default: module.UpdateTab })),
 );
-const QuickRepliesTab = lazy(() =>
+const QuickRepliesTab = lazyPart(() =>
   import("./modals/settings/QuickRepliesTab").then((module) => ({
     default: module.QuickRepliesTab,
   })),
 );
-const NotificationsTab = lazy(() =>
+const NotificationsTab = lazyPart(() =>
   import("./modals/settings/NotificationsTab").then((module) => ({
     default: module.NotificationsTab,
   })),
@@ -150,6 +152,10 @@ export function SettingsModal({
   };
   // Whoever chose a section here may have left an unsaved field in another one.
   const sectionChosen = useRef(false);
+  useEffect(() => {
+    usePendingPageWork.setState({ settingsMayBeUnsaved: () => sectionChosen.current });
+    return () => usePendingPageWork.setState({ settingsMayBeUnsaved: undefined });
+  }, []);
   const initialVoiceFocus = useRef<HTMLElement | null>(null);
   const { modalRef } = useModalA11y(isOpen, requestClose, { initialFocusRef: initialVoiceFocus });
   const phoneLayout = useMediaQuery("(width < 40rem)");
@@ -980,7 +986,6 @@ export function SettingsModal({
                     isActive={scope === "global" && activeTab === "update"}
                     releaseCheckRequest={releaseCheckRequest}
                     onReleaseCheckConsumed={consumeReleaseCheck}
-                    mayHoldDrafts={() => sectionChosen.current}
                     onOpenMember={
                       onOpenMember &&
                       ((groupId, actorId) => {

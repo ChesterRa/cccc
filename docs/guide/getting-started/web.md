@@ -7,6 +7,7 @@ Use the Web interface to create a working Group, start Agents and follow their w
 Run `cccc`, in a new terminal if you have just installed it, then open
 [http://127.0.0.1:8848/](http://127.0.0.1:8848/).
 This starts the daemon and Web interface. Keep the terminal running.
+If the Group list fails to load, choose **Refresh Page** to try again.
 
 ## 2. Create a Group
 

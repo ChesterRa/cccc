@@ -6,6 +6,7 @@ import { AppHeader, type AppHeaderProps } from "./AppHeader";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { groupMessagesVisible, useUIStore } from "../../stores/useUIStore";
 import { useModalStore } from "../../stores/useModalStore";
+import { useGroupStore } from "../../stores/useGroupStore";
 import type { TextScale, Theme } from "../../types";
 
 const { changeLanguage } = vi.hoisted(() => ({ changeLanguage: vi.fn() }));
@@ -71,6 +72,7 @@ afterEach(async () => {
   vi.clearAllMocks();
   useUIStore.setState({ chatSessions: {} });
   useModalStore.setState({ presentationAttention: {} });
+  useGroupStore.setState({ groupsLoaded: false });
 });
 
 describe("header settings menu", () => {
@@ -295,7 +297,15 @@ it("does not open the menu on hover, leaving focus where it was", async () => {
   }
 });
 
+it("waits for the Group list before asking the user to choose a Group", async () => {
+  await mount({ selectedGroupId: "" });
+  expect(host.querySelector("h1")?.textContent).toBe("");
+  await act(async () => useGroupStore.setState({ groupsLoaded: true }));
+  expect(host.querySelector("h1")?.textContent).toBe("selectGroup");
+});
+
 it("keeps the title readable without exposing editing when unavailable", async () => {
+  useGroupStore.setState({ groupsLoaded: true });
   await mount();
   expect(host.querySelector('[aria-label="editGroup"]')).not.toBeNull();
   for (const unavailable of [

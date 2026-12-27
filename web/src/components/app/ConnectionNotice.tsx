@@ -1,10 +1,27 @@
 import { useTranslation } from "react-i18next";
+import { reloadPageOnRequest } from "../../features/connect/reloadPage";
 import { useCopyFeedback } from "../../hooks/useCopyFeedback";
 import { isLoopbackHost } from "../modals/settings/webAccessReachabilityModel";
 import { noticeActionClass, noticeFocusClass, TopNotice } from "./WebUpdateNotice";
 
 const START_COMMAND = "cccc";
 const START_GUIDE = "https://chesterra.github.io/cccc/guide/operations#start-at-sign-in";
+
+export function GroupListNotice() {
+  const { t } = useTranslation(["layout", "chat"]);
+  return (
+    <TopNotice message={t("chat:notifications.groupsUnavailable")}>
+      <button
+        type="button"
+        data-lcd-key
+        className={noticeActionClass}
+        onClick={() => reloadPageOnRequest(t("webUpdateReloadConfirm"))}
+      >
+        {t("refreshPage")}
+      </button>
+    </TopNotice>
+  );
+}
 
 /** Says that the page is from before CCCC stopped answering, and how to bring it back. */
 export function ConnectionNotice({ host = window.location.hostname }: { host?: string }) {

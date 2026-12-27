@@ -25,6 +25,16 @@ it("only sums known counts and keeps unknown Groups visible", () => {
   expect(aggregatePendingIndicator(summaries, [])).toBeNull();
 });
 
+it("shows no badge for a count that has not been read yet", () => {
+  const unread = { state: "unknown" as const, pending: null, unread: true };
+  expect(pendingIndicator(unread)).toBeNull();
+  expect(aggregatePendingIndicator({ a: unread, b: unread }, ["a", "b"])).toBeNull();
+  // One Group's count stands by itself, but is not yet everyone's.
+  const known = { state: "fresh" as const, pending: 2 };
+  expect(pendingIndicator(known)?.text).toBe("2");
+  expect(aggregatePendingIndicator({ a: known, b: unread }, ["a", "b"])).toBeNull();
+});
+
 it("says when the running daemon cannot give a count, still without a zero", () => {
   const unsupported = { state: "unknown" as const, pending: null, daemonUnsupported: true };
   expect(pendingIndicator(unsupported)).toEqual({

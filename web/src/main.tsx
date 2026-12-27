@@ -6,23 +6,22 @@ import { useBrandingStore } from "./stores";
 import { applyBrandingToDocument, DEFAULT_WEB_BRANDING } from "./utils/branding";
 import { applyTextScale, getStoredTextScale } from "./utils/textScale";
 import { applyUiStylePrefs, getUiStylePrefs } from "./utils/uiStyle";
-import { recoverDynamicImportError } from "./utils/vitePreloadRecovery";
+import { markFailedPreloads, recoverDynamicImportError } from "./utils/vitePreloadRecovery";
 import { cleanupLegacyWorkers } from "./features/pushNotifications/legacyWorkers";
 import { receivePushTargets } from "./features/pushNotifications/navigation";
 import { WebRoot } from "./WebRoot";
-import { reloadForNewBuild } from "./features/connect/reloadPage";
+import { reloadForFailedPart } from "./features/connect/reloadPage";
 
 // Before anything renders, so that a notification click reaching a starting page is kept.
 receivePushTargets();
 
 function reloadAfterStaleModuleError(error: unknown): boolean {
-  return recoverDynamicImportError(error, reloadForNewBuild);
+  return recoverDynamicImportError(error, () => void reloadForFailedPart());
 }
 
-// Without a reload the import fails with its own error, which the part that loads it can show.
-window.addEventListener("vite:preloadError", (event) => {
-  if (reloadForNewBuild()) event.preventDefault();
-});
+markFailedPreloads();
+// The import still fails with its own error, which the part that loads it shows until a reload.
+window.addEventListener("vite:preloadError", () => void reloadForFailedPart());
 
 // Development imports are not wrapped by Vite's production preload helper.
 window.addEventListener("error", (event) => {

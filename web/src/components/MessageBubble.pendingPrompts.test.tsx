@@ -7,6 +7,10 @@ import {
   createPendingReplyStore,
   PendingReplyStoreContext,
 } from "../features/pendingReplies/store";
+import {
+  LivePendingStatusContext,
+  type LivePendingStatus,
+} from "../features/pendingReplies/liveStatusContext";
 import { useUIStore } from "../stores/useUIStore";
 import type { LedgerEvent } from "../types";
 
@@ -15,26 +19,28 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 // The store is read on the client, as in the app; a server render would see its initial state.
-async function render(event: LedgerEvent, replyStore = true) {
+async function render(event: LedgerEvent, replyStore = true, live?: LivePendingStatus) {
   const host = document.createElement("div");
   const root = createRoot(host);
   await act(async () =>
     root.render(
       <PendingReplyStoreContext.Provider value={replyStore ? createPendingReplyStore() : null}>
-        <MessageBubble
-          event={event}
-          actorById={new Map()}
-          actors={[]}
-          displayNameMap={new Map()}
-          agentState={null}
-          taskById={new Map()}
-          isDark={false}
-          groupId="g_local"
-          groupLabelById={{}}
-          onReply={() => undefined}
-          onShowRecipients={() => undefined}
-          onOpenSource={() => undefined}
-        />
+        <LivePendingStatusContext.Provider value={live ? { [String(event.id)]: live } : null}>
+          <MessageBubble
+            event={event}
+            actorById={new Map()}
+            actors={[]}
+            displayNameMap={new Map()}
+            agentState={null}
+            taskById={new Map()}
+            isDark={false}
+            groupId="g_local"
+            groupLabelById={{}}
+            onReply={() => undefined}
+            onShowRecipients={() => undefined}
+            onOpenSource={() => undefined}
+          />
+        </LivePendingStatusContext.Provider>
       </PendingReplyStoreContext.Provider>,
     ),
   );
@@ -90,4 +96,33 @@ it("keeps the mark on a request between members while the indicators are off", a
   useUIStore.getState().setShowPendingPrompts(false);
   const markup = await render(betweenMembers);
   expect(markup).toContain("needReply");
+});
+
+it("words a question for the page until its status is read, and keeps its text if it cannot be", async () => {
+  const text = "Which path?\n\nA. Left\nB. Right\n\nRecommended: A — Shorter\n\nReply with A or B.";
+  const asked: LedgerEvent = {
+    id: "asked",
+    kind: "chat.message",
+    by: "worker",
+    data: {
+      message_mode: "request_reply",
+      to: ["user"],
+      text,
+      question: {
+        v: 1,
+        prompt: "Which path?",
+        options: [
+          { id: "A", label: "Left" },
+          { id: "B", label: "Right" },
+        ],
+        recommended: { option_id: "A", reason: "Shorter" },
+      },
+    },
+  };
+  const unread = await render(asked, true, { status: null, checking: true, settled: false });
+  expect(unread).toContain("Left");
+  expect(unread).toContain("pendingReply.recommended: A — Shorter");
+  expect(unread).not.toContain("Reply with A or B.");
+  const failed = await render(asked, true, { status: null, checking: true, settled: true });
+  expect(failed).toContain("Reply with A or B.");
 });

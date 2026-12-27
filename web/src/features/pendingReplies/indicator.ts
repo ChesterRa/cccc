@@ -68,6 +68,8 @@ export function pendingIndicatorSummaryLabel(t: Translator, indicator: PendingIn
 }
 
 export function pendingIndicator(summary: Summary | undefined): PendingIndicator | null {
+  // Not read yet is not "unavailable": say nothing until the first read has finished.
+  if (summary?.unread) return null;
   if (!summary || summary.state === "unknown" || summary.pending === null)
     return summary?.daemonUnsupported
       ? { text: "?", state: "unknown", count: null, daemonUnsupported: true }
@@ -226,6 +228,8 @@ export function aggregatePendingIndicator(
   let daemonUnsupported = false;
   for (const id of new Set(groupIds)) {
     const summary = summaries[id];
+    // A total that leaves out a Group not read yet would pass for the whole.
+    if (summary?.unread) return null;
     if (summary?.daemonUnsupported) daemonUnsupported = true;
     if (summary?.unattended) anyUnattended = true;
     if (!summary || summary.state !== "fresh" || summary.pending === null) {

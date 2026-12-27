@@ -171,6 +171,8 @@
   "unexpectedError": "予期しないエラーが発生しました",
   "tryAgain": "再試行",
   "refreshPage": "ページを再読み込み",
+  "partUnreachable": "CCCC に接続できないため、この部分を読み込めませんでした。接続が戻ったら、もう一度開いてください。",
+  "partNeedsRefresh": "この部分を読み込めませんでした。未送信や未保存の内容を片付けてから、ページを再読み込みしてください。",
   "addFirstAgent": "最初のエージェント（フォアマン）を追加",
   "addAgent": "エージェントを追加",
   "navigationTabs": "ナビゲーションタブ",

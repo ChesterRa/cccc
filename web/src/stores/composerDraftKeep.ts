@@ -252,16 +252,16 @@ export function dropOtherComposerDraftEntries(storage: Storage, key: string): vo
 export function createComposerDraftWriter(
   storage: Storage,
   key: string,
-): (state: ComposerState) => void {
+): (state: ComposerState, only?: ReadonlySet<string>) => void {
   const written = new Map<string, string>();
   for (const groupId of storedGroupIds(storage)) {
     const raw = storage.getItem(composerDraftEntryKey(groupId));
     if (raw !== null && entryOwner(raw) === key) written.set(groupId, raw);
   }
-  return (state) => {
+  return (state, only) => {
     const desired = desiredComposerDraftEntries(state, key);
     for (const groupId of [...written.keys()]) {
-      if (desired.has(groupId)) continue;
+      if ((only && !only.has(groupId)) || desired.has(groupId)) continue;
       try {
         storage.removeItem(composerDraftEntryKey(groupId));
       } catch {
@@ -270,7 +270,7 @@ export function createComposerDraftWriter(
       written.delete(groupId);
     }
     for (const [groupId, raw] of desired) {
-      if (written.get(groupId) === raw) continue;
+      if ((only && !only.has(groupId)) || written.get(groupId) === raw) continue;
       const name = composerDraftEntryKey(groupId);
       try {
         storage.setItem(name, raw);

@@ -7,16 +7,18 @@ import { describe, expect, it, vi } from "vite-plus/test";
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
 
-const recoverDynamicImportError = vi.hoisted(() => vi.fn(() => true));
+const reloadPageOnRequest = vi.hoisted(() => vi.fn());
 
-vi.mock("../../../src/utils/vitePreloadRecovery", () => ({ recoverDynamicImportError }));
+vi.mock("../../../src/features/connect/reloadPage", () => ({ reloadPageOnRequest }));
+// Vitest puts its own words around what the factory below throws.
+vi.mock("../../../src/utils/vitePreloadRecovery", () => ({ isDynamicImportError: () => true }));
 
 vi.mock("../../../src/pages/chat/VoiceSecretaryComposerControl", () => {
   throw new TypeError("Failed to fetch dynamically imported module: /ui/voice-secretary.js");
 });
 
 describe("LazyVoiceSecretaryComposerControl load failure", () => {
-  it("recovers a stale preload without throwing into the React tree", async () => {
+  it("offers a refresh in its place without throwing into the React tree", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { LazyVoiceSecretaryComposerControl } =
       await import("../../../src/pages/chat/LazyVoiceSecretaryComposerControl");
@@ -34,10 +36,13 @@ describe("LazyVoiceSecretaryComposerControl load failure", () => {
       ),
     );
 
-    await vi.waitFor(() => expect(recoverDynamicImportError).toHaveBeenCalledTimes(1));
-    const fallback = host.querySelector<HTMLButtonElement>("button");
-    expect(fallback?.getAttribute("aria-label")).toMatch(/failed|加载失败|読み込めません/i);
+    const button = () => host.querySelector<HTMLButtonElement>("button:not([disabled])");
+    await vi.waitFor(() =>
+      expect(button()?.getAttribute("aria-label")).toMatch(/failed|加载失败|読み込めません/i),
+    );
     expect(consoleError).not.toHaveBeenCalled();
+    await act(async () => button()!.click());
+    expect(reloadPageOnRequest).toHaveBeenCalledTimes(1);
 
     await act(async () => root.unmount());
     consoleError.mockRestore();

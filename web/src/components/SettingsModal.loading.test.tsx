@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { SettingsModal, SettingsTabFallback } from "./SettingsModal";
 import type { DeveloperTab } from "./modals/settings/DeveloperTab";
 import type { IMBridgeTab } from "./modals/settings/IMBridgeTab";
-import type { UpdateTab } from "./modals/settings/UpdateTab";
 import { writeSettingsLastLocation } from "./modals/settings/settingsLastLocation";
 import { useModalStore } from "../stores";
+import { usePendingPageWork } from "../stores/usePendingPageWork";
 import * as api from "../services/api";
 import type { GroupDoc, WeixinLoginStatus } from "../types";
 
@@ -25,13 +25,7 @@ vi.mock("./modals/settings/IMBridgeTab", () => ({
     return <div data-testid="bridge">{props.groupId}</div>;
   },
 }));
-const update = vi.hoisted(() => ({ props: null as ComponentProps<typeof UpdateTab> | null }));
-vi.mock("./modals/settings/UpdateTab", () => ({
-  UpdateTab: (props: ComponentProps<typeof UpdateTab>) => {
-    update.props = props;
-    return <div>Update fixture</div>;
-  },
-}));
+vi.mock("./modals/settings/UpdateTab", () => ({ UpdateTab: () => <div>Update fixture</div> }));
 vi.mock("./modals/settings/GuidanceTab", () => ({
   GuidanceTab: () => <div>Guidance fixture</div>,
 }));
@@ -206,13 +200,14 @@ describe("settings read ownership", () => {
     expect(api.fetchObservability).toHaveBeenCalledTimes(1);
     expect(developer.props?.terminalBacklogMiB).toBe(15);
   });
-  it("tells the update page of possible drafts only after the user chose a section", async () => {
+  it("tells the page of possible drafts only after the user chose a section", async () => {
+    const mayBeUnsaved = () => usePendingPageWork.getState().settingsMayBeUnsaved?.();
     await render();
     await act(async () =>
       useModalStore.getState().openSettingsTarget({ scope: "global", tab: "update" }),
     );
     // Straight from the notice about a release: nothing here was edited.
-    expect(update.props!.mayHoldDrafts!()).toBe(false);
+    expect(mayBeUnsaved()).toBe(false);
     const section = (name: string) =>
       [...host.querySelectorAll<HTMLElement>('[role="tab"], button')].find(
         (element) => element.textContent?.trim() === name,
@@ -220,7 +215,9 @@ describe("settings read ownership", () => {
     await act(async () => section("tabs.developer").click());
     await act(async () => developer.props!.setTerminalBacklogMiB(15));
     await act(async () => section("tabs.update").click());
-    expect(update.props!.mayHoldDrafts!()).toBe(true);
+    expect(mayBeUnsaved()).toBe(true);
+    await act(async () => root.render(null));
+    expect(mayBeUnsaved()).toBeUndefined();
   });
   it("keeps an IM draft across tab visits without rehydrating it", async () => {
     await render();

@@ -23,6 +23,8 @@ export interface GroupState {
   groups: GroupMeta[];
   /** A Group list has been loaded, possibly an empty one. */
   groupsLoaded: boolean;
+  /** Initial reads ended without a usable list. A later refresh can still supply it. */
+  initialGroupsFailed: boolean;
   groupOrder: string[];
   archivedGroupIds: string[];
   selectedGroupId: string;

@@ -1,12 +1,14 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo } from "react";
 import i18n from "i18next";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { WindowNotLoaded } from "./components/PartNotLoaded";
 import { DropOverlay } from "./components/DropOverlay";
-const AppModals = lazy(() =>
-  import("./components/AppModals").then((m) => ({ default: m.AppModals })),
+const AppModals = lazyPart(
+  () => import("./components/AppModals").then((m) => ({ default: m.AppModals })),
+  () => <WindowNotLoaded onClose={closeAppModals} />,
 );
 import { ReleaseUpdateNotice, WebUpdateNotice } from "./components/app/WebUpdateNotice";
-import { ConnectionNotice } from "./components/app/ConnectionNotice";
+import { ConnectionNotice, GroupListNotice } from "./components/app/ConnectionNotice";
 import { useCcccUnreachable } from "./hooks/useCcccUnreachable";
 import { AppFeedback } from "./components/app/AppFeedback";
 import { DaemonVersionNotice } from "./components/app/DaemonVersionNotice";
@@ -40,6 +42,7 @@ import { useAppTabState } from "./hooks/useAppTabState";
 import {
   useGroupStore,
   useUIStore,
+  closeAppModals,
   useModalStore,
   useComposerStore,
   useFormStore,
@@ -50,6 +53,7 @@ import { requestWorkspaceNavigation } from "./stores/workspaceNavigation";
 import type { LedgerEvent } from "./types";
 import type { ComposerMentionKind } from "./pages/chat/chatMentionSuggestions";
 import { shouldMountAppModals } from "./utils/appLazyMount";
+import { lazyPart } from "./utils/lazyPart";
 import { publishCapabilityChanged } from "./utils/capabilityEvents";
 import { filterVisibleRuntimeActors } from "./utils/runtimeVisibility";
 import { getEffectiveComposerDestGroupId } from "./stores/useComposerStore";
@@ -95,6 +99,7 @@ export default function App({
   // Zustand stores
   const groups = useGroupStore((state) => state.groups);
   const groupsLoaded = useGroupStore((state) => state.groupsLoaded);
+  const initialGroupsFailed = useGroupStore((state) => state.initialGroupsFailed);
   const archivedGroupIds = useGroupStore((state) => state.archivedGroupIds);
   const selectedGroupId = useGroupStore((state) => state.selectedGroupId);
   const groupDoc = useGroupStore((state) => state.groupDoc);
@@ -542,8 +547,18 @@ export default function App({
   const ccccUnreachable = useCcccUnreachable(
     !connectEmbedded && !!shownGroupId && sseStatus !== "connected",
   );
+  // Keep the action reachable when the local list itself is out of view.
+  const groupListNotice =
+    initialGroupsFailed &&
+    !notice?.retriesGroupList &&
+    !remoteSelected &&
+    (connectEmbedded || sidebarCollapsed || (isSmallScreen && !sidebarOpen));
   const hasNotice = Boolean(
-    ccccUnreachable || daemonVersionMismatch || webUpdateAvailable || releaseUpdate.notice,
+    ccccUnreachable ||
+    groupListNotice ||
+    daemonVersionMismatch ||
+    webUpdateAvailable ||
+    releaseUpdate.notice,
   );
   const topNoticeRef = React.useRef<HTMLDivElement>(null);
   const [topNoticeHeight, setTopNoticeHeight] = React.useState(0);
@@ -597,6 +612,8 @@ export default function App({
         >
           {ccccUnreachable ? (
             <ConnectionNotice />
+          ) : groupListNotice ? (
+            <GroupListNotice />
           ) : daemonVersionMismatch ? (
             <DaemonVersionNotice
               difference={daemonVersionMismatch}

@@ -6,6 +6,8 @@ export const usePendingPageWork = create<{
   owners: ReadonlySet<symbol>;
   /** Consult the active page's reply drafts only before a reload. */
   hasUnsentReply?: () => boolean;
+  /** The same for the settings window, which cannot tell whether a field was really edited. */
+  settingsMayBeUnsaved?: () => boolean;
 }>(() => ({ owners: new Set() }));
 
 /** Register one operation and return its idempotent release. */

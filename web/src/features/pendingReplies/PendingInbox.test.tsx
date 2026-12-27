@@ -348,6 +348,40 @@ it("shows one line when no Group's count is known, or when the daemon lacks the 
   expect(mocks.page).not.toHaveBeenCalled();
 });
 
+it("says it is loading, not that nothing can be read, until every count has been read", async () => {
+  const list = groups(["g_alpha", "Alpha"], ["g_beta", "Beta"]);
+  const unread = { state: "unknown" as const, pending: null, unread: true };
+  await render(list, { g_alpha: unread, g_beta: unread });
+  expect(host.textContent).toContain("common:loading");
+  expect(host.textContent).not.toContain("pendingInboxUnavailable");
+  expect(button(host, "common:retry")).toBeUndefined();
+  // One Group read as empty does not yet mean that nothing is waiting.
+  await render(list, { g_alpha: { state: "fresh", pending: 0, revision: "a" }, g_beta: unread });
+  expect(host.textContent).toContain("common:loading");
+  expect(host.textContent).not.toContain("pendingInboxEmpty");
+  expect(host.querySelector("[data-pending-inbox-unknown]")).toBeNull();
+});
+
+it("does not say that nothing is waiting before the Group list has been read", async () => {
+  const { groupsLoaded, initialGroupsFailed } = useGroupStore.getState();
+  const state = (next: object) => act(async () => useGroupStore.setState(next));
+  try {
+    await state({ groupsLoaded: false, initialGroupsFailed: false });
+    await render([], {});
+    expect(host.textContent).toContain("common:loading");
+    expect(host.textContent).not.toContain("pendingInboxEmpty");
+    // The failed list has its own notice and refresh; reading the counts again would not help.
+    await state({ initialGroupsFailed: true });
+    expect(host.textContent).toContain("pendingInboxUnavailable");
+    expect(host.textContent).not.toContain("pendingInboxEmpty");
+    expect(button(host, "common:retry")).toBeUndefined();
+    await state({ groupsLoaded: true, initialGroupsFailed: false });
+    expect(host.textContent).toContain("pendingInboxEmpty");
+  } finally {
+    await state({ groupsLoaded, initialGroupsFailed });
+  }
+});
+
 it("opens a pasted picture from any Group's card in the list's own viewer", async () => {
   // The list takes the place of the conversation and its viewer; a card from a Group other than
   // the one last open still shows its waiting picture at full size.

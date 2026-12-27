@@ -1,9 +1,12 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { WorkspaceFileViewer } from "./WorkspaceFileViewer";
 import type { WorkspaceFilesController } from "./useWorkspaceFiles";
-const WorkspaceDiffViewer = lazy(() =>
-  import("./WorkspaceDiffViewer").then((module) => ({ default: module.WorkspaceDiffViewer })),
+import { lazyPart } from "../../utils/lazyPart";
+import { ChangesNotLoaded } from "./ChangesNotLoaded";
+const WorkspaceDiffViewer = lazyPart(
+  () => import("./WorkspaceDiffViewer").then((module) => ({ default: module.WorkspaceDiffViewer })),
+  ChangesNotLoaded,
 );
 
 export function WorkspaceViewer({

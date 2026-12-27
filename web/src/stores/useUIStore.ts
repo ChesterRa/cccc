@@ -19,6 +19,8 @@ export interface UINotice {
   message: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** This retry keeps a notification target that a page reload would lose. */
+  retriesGroupList?: boolean;
   /** Show with the composer for this Group. */
   composerGroupId?: string;
   /** An actionable notice stays until dismissed unless it has its own lifetime, like an undo. */

@@ -1,4 +1,5 @@
 import { useUIStore } from "../../stores/useUIStore";
+import { useGroupStore } from "../../stores/useGroupStore";
 import { useModalStore } from "../../stores/useModalStore";
 import { type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
@@ -101,7 +102,8 @@ export function AppHeader({
   const totalPending = usePendingTotal();
   const controlsBusy = useUIStore((state) => state.busy.startsWith("group-"));
   const isSmallScreen = useUIStore((state) => state.isSmallScreen);
-  const groupTitle = groupDoc?.title || (selectedGroupId ? selectedGroupId : t("selectGroup"));
+  const groupsLoaded = useGroupStore((state) => state.groupsLoaded);
+  const groupTitle = groupDoc?.title || selectedGroupId || (groupsLoaded ? t("selectGroup") : "");
   const canEditGroup = !!selectedGroupId && !webReadOnly && !!onOpenGroupEdit;
   const selectedStatus = selectedGroupId
     ? getSelectedGroupStatus(selectedGroupRunning, selectedGroupRuntimeStatus, groupDoc?.state)

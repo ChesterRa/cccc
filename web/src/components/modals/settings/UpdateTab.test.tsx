@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { UpdateTab } from "./UpdateTab";
 import { usePageOutdated } from "../../../stores/usePageOutdated";
+import { usePendingPageWork } from "../../../stores/usePendingPageWork";
 import * as api from "../../../services/api";
 import type { KeepRefusal, UpdateCheck, UpdateStatus } from "../../../services/api";
 
@@ -306,7 +307,8 @@ it("offers the refresh beside the result, which covers the notice at the top", a
   vi.stubGlobal("confirm", confirm);
   let drafts = true;
   try {
-    await act(async () => root.render(<UpdateTab mayHoldDrafts={() => drafts} />));
+    usePendingPageWork.setState({ settingsMayBeUnsaved: () => drafts });
+    await act(async () => root.render(<UpdateTab />));
     expect(button("layout:webUpdateReload")).toBeUndefined();
     vi.mocked(api.checkForUpdate).mockResolvedValue({
       ok: true,
@@ -330,6 +332,7 @@ it("offers the refresh beside the result, which covers the notice at the top", a
   } finally {
     vi.unstubAllGlobals();
     usePageOutdated.setState({ outdated: false });
+    usePendingPageWork.setState({ settingsMayBeUnsaved: undefined });
     reload.mockRestore();
   }
 });

@@ -760,7 +760,6 @@
   "streamFinalAnswerPending": "返信を作成中…",
   "streamWorkingPending": "処理中…",
   "searchMessages": "メッセージの検索",
-  "searchLoadFailed": "検索を読み込めませんでした。未送信の内容を送信またはコピーしてから、ページを更新してください。",
   "query": "クエリ",
   "searchPlaceholder": "検索（大小文字を区別しない）",
   "kind": "種類",
