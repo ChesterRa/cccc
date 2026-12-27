@@ -25,7 +25,11 @@ import {
   isBrowserWebModelRuntime,
 } from "../../types";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
-import { currentReplyAttention, sameTerminalNotice } from "../../utils/currentReplyErrors";
+import {
+  currentReplyAttention,
+  pausedStartup,
+  sameTerminalNotice,
+} from "../../utils/currentReplyErrors";
 import { reportedStartupWait } from "../../utils/terminalProgramStatus";
 import { hasPendingActorSwitch } from "../../features/runtimeSwitch/runtimeSwitchState";
 import { VirtualMessageList } from "../../components/VirtualMessageList";
@@ -615,6 +619,22 @@ export function ChatTab({
   const terminalNotices = useMemo(() => {
     const members: Actor[] = [];
     const messages: Actor[] = [];
+    const paused = [];
+    const open = (actor: Actor) => {
+      const group = useGroupStore.getState();
+      const current = group.actors.find((a) => a.id === actor.id);
+      if (
+        group.selectedGroupId === selectedGroupId &&
+        !group.selectedGroupActorsHydrating &&
+        !group.selectedGroupActorStatusProvisional &&
+        !useUIStore.getState().webReadOnly &&
+        useObservabilityStore.getState().peerRuntimeVisibility === "visible" &&
+        current &&
+        sameTerminalNotice(actor, current) &&
+        actorGenerationIdentity(current) === actorGenerationIdentity(actor)
+      )
+        jumpToRuntimeActor(actor.id);
+    };
     if (selectedGroupActorsSettled && !readOnly) {
       for (const actor of runtimeActors) {
         if (actor.runtime_confirmation_required) messages.push(actor);
@@ -623,12 +643,20 @@ export function ChatTab({
           lifecycle !== "stopped" &&
           !hasPendingActorSwitch(switchingGroup, actor, selectedGroupId)
         ) {
+          const reason = pausedStartup(actor);
+          if (reason)
+            paused.push({
+              id: actor.id,
+              label: actor.title || actor.id,
+              reason,
+              open: () => open(actor),
+            });
           if (reportedStartupWait(actor)) members.push(actor);
           else messages.push(actor);
         }
       }
     }
-    return { members, messages };
+    return { members, messages, paused, open };
   }, [
     selectedGroupActorsSettled,
     readOnly,
@@ -636,27 +664,14 @@ export function ChatTab({
     lifecycle,
     switchingGroup,
     selectedGroupId,
+    jumpToRuntimeActor,
   ]);
   const replyAttentionByEventId = useMemo(
     () =>
       selectedGroupActorsSettled && !readOnly
         ? currentReplyAttention(selectedGroupId, liveWorkBucket?.events, actors, {
             visible: terminalNotices.messages,
-            open: (actor) => {
-              const group = useGroupStore.getState();
-              const current = group.actors.find((a) => a.id === actor.id);
-              if (
-                group.selectedGroupId === selectedGroupId &&
-                !group.selectedGroupActorsHydrating &&
-                !group.selectedGroupActorStatusProvisional &&
-                !useUIStore.getState().webReadOnly &&
-                useObservabilityStore.getState().peerRuntimeVisibility === "visible" &&
-                current &&
-                sameTerminalNotice(actor, current) &&
-                actorGenerationIdentity(current) === actorGenerationIdentity(actor)
-              )
-                jumpToRuntimeActor(actor.id);
-            },
+            open: terminalNotices.open,
           })
         : undefined,
     [
@@ -664,7 +679,6 @@ export function ChatTab({
       liveWorkBucket?.events,
       readOnly,
       terminalNotices,
-      jumpToRuntimeActor,
       selectedGroupActorsSettled,
       selectedGroupId,
     ],
@@ -2019,6 +2033,7 @@ export function ChatTab({
                                   needsScope={needsScope}
                                   needsActors={needsActors}
                                   needsStart={needsStart}
+                                  pausedMembers={terminalNotices.paused}
                                   needsNativeResume={needsNativeResume}
                                   onAddAgent={addAgent}
                                   quickAdd={quickAdd(t("quickAddFirst"))}

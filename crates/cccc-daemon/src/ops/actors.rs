@@ -1134,14 +1134,32 @@ pub(super) fn lifecycle_leading(
                     observe_actor_process_running(home, &group, &original_actor).ok(),
                 )
             };
-            return Err(rollback_actor_lifecycle(
+            let mut error = rollback_actor_lifecycle(
                 home,
                 &group,
                 &original_actor,
                 runtime_session_snapshot.as_ref(),
                 effect,
                 error,
-            ));
+            );
+            // Rollback can restore the previous session or fail in its own
+            // right. Report only a confirmed absence after it has finished.
+            if kind != "actor.stop"
+                && let Some(reason) = error.not_started
+                && matches!(
+                    observe_actor_process_running(home, &group, &original_actor),
+                    Ok(false)
+                )
+            {
+                error.details.insert(
+                    "failed_actors".into(),
+                    json!([cccc_contracts::FailedActor {
+                        actor_id,
+                        reason: Some(reason),
+                    }]),
+                );
+            }
+            return Err(error);
         }
     };
     let effect = if stop_target.is_some() {

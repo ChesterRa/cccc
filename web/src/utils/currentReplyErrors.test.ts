@@ -95,9 +95,12 @@ describe("current member errors beside reply requests", () => {
       effective_working_state: "waiting" as const,
       runtime_startup_input: { generation: "1" },
     };
+    // Before its terminal is ready nothing was written to it, whatever it waits for.
     expect(
-      currentReplyAttention("g", [held], [starting], { ...terminals, visible: [starting] }).size,
-    ).toBe(0);
+      currentReplyAttention("g", [held], [starting], { ...terminals, visible: [starting] })
+        .get("first")
+        ?.startup?.map((entry) => entry.id),
+    ).toEqual(["builder"]);
   });
 
   it("marks the latest open request for each affected member independently", () => {
@@ -131,7 +134,7 @@ describe("current member errors beside reply requests", () => {
     expect(currentRecipientErrors("g", cancelled, members)).toEqual([]);
   });
 
-  it("offers the current startup terminal only for an explicitly unsubmitted send", () => {
+  it("offers the current startup terminal only for a send that has not reached it", () => {
     const actor: Actor = {
       ...error,
       effective_working_state: "waiting",
@@ -152,7 +155,11 @@ describe("current member errors beside reply requests", () => {
     const notices = (next: LedgerEvent) =>
       currentReplyAttention("g", [sent, next], [actor], terminals);
     const latest = { ...sent, id: "second" };
-    expect([...notices(latest).keys()]).toEqual(["second"]);
+    const claimed = { ...pending, reply_requested: false, delivery_state: "claimed" };
+    for (const held of [status, claimed])
+      expect([...notices({ ...latest, _obligation_status: { builder: held } }).keys()]).toEqual([
+        "second",
+      ]);
     expect(notices(latest).get("second")?.startup?.[0]).toMatchObject({
       id: "builder",
       generation: "pty-1",
@@ -167,10 +174,23 @@ describe("current member errors beside reply requests", () => {
     expect(
       currentReplyAttention("g", [review], [lead, actor], terminals).get("review")?.startup?.[0].id,
     ).toBe("builder");
+    // Sent to a role: the receipt still names who held it, the line only who holds it now.
+    const toForeman = { ...latest, data: { ...latest.data, to: ["@foreman"] } };
+    for (const [role, shown] of [
+      ["foreman", 1],
+      ["peer", 0],
+    ] as const)
+      expect(
+        currentReplyAttention(
+          "g",
+          [{ ...toForeman, _obligation_status: { builder: claimed } }],
+          [{ ...actor, role }],
+          { ...terminals, visible: [{ ...actor, role }] },
+        ).size,
+      ).toBe(shown);
     for (const change of [
       { delivery_state: "accepted" },
       { delivery_state: "ambiguous" },
-      { delivery_state: "claimed" },
       { waiting_reason: "member_disabled" },
       { waiting_reason: undefined },
       { replied: true },
@@ -192,6 +212,131 @@ describe("current member errors beside reply requests", () => {
       ).toBe(0);
     }
   });
+
+  it("links an unfinished start to the last waiting send, whether it came before or after exit", () => {
+    const paused: Actor = {
+      id: "builder",
+      created_at: error.created_at,
+      runtime: "claude",
+      enabled: true,
+      running: false,
+      runtime_confirmation_paused: true,
+    };
+    const receipt = { ...pending, reply_requested: false, delivery_state: "" };
+    const sent: LedgerEvent = {
+      ...request,
+      data: { text: "Check", message_mode: "send", to: ["builder"] },
+      _obligation_status: { builder: receipt },
+    };
+    const beforeExit = {
+      ...sent,
+      id: "earlier",
+      _obligation_status: {
+        builder: {
+          ...receipt,
+          delivery_state: "failed",
+          delivery_reason_code: "runtime_confirmation_paused",
+          waiting_reason: "not_submitted",
+        },
+      },
+    };
+    const opened: string[] = [];
+    const marks = (events: LedgerEvent[], actor = paused) =>
+      currentReplyAttention("g", events, [actor], {
+        visible: [actor],
+        open: (a) => opened.push(a.id),
+      });
+    expect(marks([beforeExit]).get("earlier")?.confirmations?.[0]?.paused).toBe(
+      "runtimeStartupInputPaused",
+    );
+    const latest = marks([beforeExit, sent]);
+    expect([...latest.keys()]).toEqual(["first"]);
+    latest.get("first")?.confirmations?.[0]?.open();
+    expect(opened).toEqual(["builder"]);
+    // The terminal can close while a message is still claimed for it: the line stays, its reason changes.
+    const receiptIs = (delivery_state: string) => ({
+      ...sent,
+      _obligation_status: { builder: { ...receipt, delivery_state } },
+    });
+    const waiting: Actor = {
+      ...paused,
+      running: true,
+      runtime_confirmation_paused: false,
+      runtime_startup_input: { generation: "pty-1" },
+    };
+    expect(marks([receiptIs("claimed")], waiting).get("first")?.startup?.[0].id).toBe("builder");
+    expect(marks([receiptIs("claimed")]).get("first")?.confirmations?.[0].paused).toBe(
+      "runtimeStartupInputPaused",
+    );
+    for (const actor of [paused, waiting])
+      expect(marks([receiptIs("accepted")], actor).size).toBe(0);
+    const login = { ...paused, runtime_confirmation_pause_reason: "grok_login_required" };
+    expect(marks([sent], login).get("first")?.confirmations?.[0]?.paused).toBe(
+      "runtimeGrokLoginPaused",
+    );
+    expect(sameTerminalNotice(paused, paused)).toBe(true);
+    expect(sameTerminalNotice(paused, login)).toBe(false);
+    for (const change of [
+      { runtime_confirmation_paused: false },
+      { runtime_confirmation_paused: undefined },
+      { running: true },
+      { running: undefined },
+      { enabled: false },
+      { runtime_retired: true },
+      { external_session_id: "outside" },
+      { external_session_kind: "device" as const },
+      { effective_runtime: "web_model" },
+      { internal_kind: "helper" },
+    ]) {
+      const next = { ...paused, ...change };
+      expect(marks([sent], next).size).toBe(0);
+      expect(sameTerminalNotice(paused, next)).toBe(false);
+    }
+    for (const change of [
+      { delivery_state: "accepted" },
+      { delivery_state: "ambiguous" },
+      { delivery_state: "failed" },
+      { delivery_state: "withdrawn" },
+      { replied: true },
+      { cancelled: true },
+    ]) {
+      const newer = { ...sent, _obligation_status: { builder: { ...receipt, ...change } } };
+      expect(marks([beforeExit, newer]).size).toBe(0);
+    }
+    expect(marks([{ ...sent, data: { ...sent.data, message_mode: "mail" } }]).size).toBe(0);
+    expect(marks([{ ...sent, data: { text: "Historical", to: ["builder"] } }]).size).toBe(0);
+    expect(marks([{ ...sent, by: "builder", id: "answer" }]).size).toBe(0);
+    expect(marks([sent, { ...sent, by: "builder", id: "answer" }]).size).toBe(0);
+    expect(marks([{ ...sent, ts: paused.created_at }]).size).toBe(0);
+    expect(currentReplyAttention("g", [sent], [paused]).size).toBe(0);
+  });
+
+  it("checks the current recipient and an older receipt after a restart", () => {
+    const member: Actor = {
+      id: "builder",
+      created_at: error.created_at,
+      running: false,
+      runtime_confirmation_paused: true,
+    };
+    const marks = (actor: Actor, to: string[], waiting_reason?: string, delivery_state = "") => {
+      const sent: LedgerEvent = {
+        ...request,
+        data: { message_mode: "send", to, text: "Who can answer?" },
+        _obligation_status: {
+          builder: { ...pending, reply_requested: false, delivery_state, waiting_reason },
+        },
+      };
+      return currentReplyAttention("g", [sent], [actor], { visible: [actor], open: () => {} });
+    };
+    const foreman = { ...member, role: "foreman" };
+    const peer = { ...member, role: "peer" };
+    expect(marks(peer, ["@foreman"]).size).toBe(0);
+    expect(marks(foreman, ["@peers"]).size).toBe(0);
+    expect(marks(foreman, ["@foreman"], "group_paused").has("first")).toBe(true);
+    expect(marks(peer, ["@peers"], "group_stopped", "failed").has("first")).toBe(true);
+    expect(marks(peer, ["@foreman", "builder"]).has("first")).toBe(true);
+  });
+
   it("shares one mark across sends and requests and ignores transient activity", () => {
     const sent = {
       ...request,

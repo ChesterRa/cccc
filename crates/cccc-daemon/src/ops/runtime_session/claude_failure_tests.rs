@@ -46,7 +46,9 @@ impl Fixture {
     }
 
     fn prepare(&self) -> io::Result<Option<ResumeAttempt>> {
-        prepare_managed(&self.home, &self.group, "worker", &self.launch())
+        prepare_managed(&self.home, &self.group, "worker", &self.launch())?
+            .map(|plan| plan.begin(&self.home, &self.group, "worker"))
+            .transpose()
     }
 
     fn success(&self) {

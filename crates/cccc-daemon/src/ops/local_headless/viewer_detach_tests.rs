@@ -254,7 +254,11 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
         "claude-1",
         &launch,
     )
-    .expect("prepare durable resume");
+    .expect("prepare durable resume")
+    .map(|plan| {
+        plan.begin(&home, &group.group_id, "claude-1")
+            .expect("begin")
+    });
     assert_eq!(
         resumed.as_ref().map(|attempt| attempt.session_id.as_str()),
         Some(session_id)

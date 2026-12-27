@@ -1,9 +1,8 @@
 import { isWebModelRuntime, type Actor } from "../types";
 import { getTerminalProgramReport } from "./terminalProgramStatus";
 
-export function localRuntime(actor: Actor): boolean {
+export function localMember(actor: Actor): boolean {
   return (
-    actor.running === true &&
     !actor.internal_kind &&
     !actor.external_session_id &&
     !actor.external_session_kind &&
@@ -11,6 +10,10 @@ export function localRuntime(actor: Actor): boolean {
     !isWebModelRuntime(actor.runtime) &&
     !isWebModelRuntime(actor.effective_runtime)
   );
+}
+
+export function localRuntime(actor: Actor): boolean {
+  return actor.running === true && localMember(actor);
 }
 
 /** The message mark and the Group list share this test. */

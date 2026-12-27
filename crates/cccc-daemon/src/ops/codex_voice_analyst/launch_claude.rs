@@ -135,7 +135,7 @@ impl AnalystSession {
                     environment: &environment,
                     config_dir,
                 });
-        let resume_attempt = match (actor, &record) {
+        let resume_plan = match (actor, &record) {
             (Some((group_id, actor_id)), Some(launch)) => {
                 super::super::runtime_session::prepare_claude_managed_session(
                     home, group_id, actor_id, launch,
@@ -143,17 +143,6 @@ impl AnalystSession {
             }
             _ => None,
         };
-        let resume_session_id = resume_attempt
-            .as_ref()
-            .map(|attempt| attempt.session_id.as_str())
-            .or(requested_session_id.as_deref());
-        let rebuild = resume_attempt
-            .as_ref()
-            .and_then(|attempt| attempt.rebuild.as_ref())
-            .map(|rebuild| claude::Rebuild {
-                models: &rebuild.models,
-                cccc_moved: rebuild.cccc_moved,
-            });
         let prepared = if let Some(inherited) = inherited.as_ref() {
             claude::prepare_with_host(
                 home,
@@ -178,7 +167,30 @@ impl AnalystSession {
                 preferred.as_deref(),
             )
         };
-        let result = match prepared {
+        // A launcher refusal precedes even an attempted resume. Keep the
+        // normal cleanup path, including for a temporary secretary.
+        let version = match &prepared {
+            Ok(launch) => launch.check_version(&binding.root).await,
+            Err(_) => Ok(()),
+        };
+        let resume_attempt = match (actor, resume_plan) {
+            (Some((group, member)), Some(plan)) if version.is_ok() => {
+                Some(plan.begin(home, group, member)?)
+            }
+            _ => None,
+        };
+        let resume_session_id = resume_attempt
+            .as_ref()
+            .map(|attempt| attempt.session_id.as_str())
+            .or(requested_session_id.as_deref());
+        let rebuild = resume_attempt
+            .as_ref()
+            .and_then(|attempt| attempt.rebuild.as_ref())
+            .map(|rebuild| claude::Rebuild {
+                models: &rebuild.models,
+                cccc_moved: rebuild.cccc_moved,
+            });
+        let result = match version.and(prepared) {
             Ok(prepared) => {
                 if let Some((group_id, actor_id)) = actor {
                     crate::session_owner::protect_detached_work(group_id, actor_id)?;

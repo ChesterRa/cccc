@@ -5,6 +5,15 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// A whole version number, not a fragment of a warning, path or IP address.
+pub(super) fn version_number(text: &str) -> Option<(u64, u64, u64)> {
+    let number = text.strip_prefix('v').unwrap_or(text);
+    let mut parts = number.split('.');
+    let mut part = || parts.next()?.parse::<u64>().ok();
+    let (a, b, c) = (part()?, part()?, part()?);
+    (number == format!("{a}.{b}.{c}")).then_some((a, b, c))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PreparedLaunch {
     pub(super) app_server: Vec<String>,

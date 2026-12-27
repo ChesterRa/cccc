@@ -65,6 +65,7 @@ struct Fixture {
     group: GroupDoc,
     actor: Actor,
     config: PathBuf,
+    settings: PathBuf,
     server: Child,
     control: PathBuf,
 }
@@ -215,6 +216,7 @@ impl Fixture {
             group,
             actor,
             config,
+            settings,
             server,
             control,
         };
@@ -409,6 +411,34 @@ impl Drop for Fixture {
         let _ = self.server.wait();
         let _ = std::fs::remove_dir_all(&self.control);
     }
+}
+
+#[test]
+fn an_old_claude_launcher_leaves_the_saved_conversation_ready_for_group_start() {
+    if isolated("an_old_claude_launcher_leaves_the_saved_conversation_ready_for_group_start") {
+        return;
+    }
+    let f = Fixture::new("healthy");
+    let original = f.receipt();
+    let marker = f.config.join("old_launcher");
+    std::fs::write(&marker, "").expect("old Claude");
+    let refused = f.lifecycle("group_start");
+    f.assert_no_private_output(&refused);
+    let error = refused.error.expect("no member started");
+    assert_eq!(error.code, "actors_not_started");
+    assert_eq!(
+        error.details["failed_actors"],
+        json!([{"actor_id":"claude-1","reason":"command_outdated"}])
+    );
+    assert_eq!(f.receipt(), original);
+    assert_eq!(f.launches(), 0);
+    std::fs::remove_file(marker).expect("update Claude");
+    let started = f.lifecycle("group_start");
+    assert!(started.ok, "{:?}", started.error);
+    assert!(started.result.get("failed_actors").is_none());
+    assert_eq!(f.launches(), 1);
+    assert_eq!(f.receipt()["provider_session_id"], SAVED);
+    assert_eq!(f.receipt()["status"], "usable");
 }
 
 #[test]

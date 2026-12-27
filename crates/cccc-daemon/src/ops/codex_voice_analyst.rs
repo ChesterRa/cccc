@@ -51,6 +51,7 @@ mod native_input;
 mod opencode;
 pub(super) use opencode::{matches_opencode_auto_switch, validate_kilo_member_command};
 mod pi_rpc;
+pub(super) use pi_rpc::PiPromptRejected;
 #[cfg(test)]
 pub(crate) use pi_rpc::{
     CAPTURED_LENGTH_STOP as CAPTURED_PI_LENGTH_STOP, CAPTURED_TOOL_TURN as CAPTURED_PI_TOOL_TURN,

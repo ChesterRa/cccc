@@ -376,7 +376,9 @@ mod tests {
                 environment: &environment,
                 config_dir: Path::new(config),
             };
-            receipts::prepare_claude_managed_session(&self.home, &self.group, "peer", &launch)
+            receipts::prepare_claude_managed_session(&self.home, &self.group, "peer", &launch)?
+                .map(|plan| plan.begin(&self.home, &self.group, "peer"))
+                .transpose()
         }
 
         fn resumes(&self, model: &str, config: &str) -> Option<String> {

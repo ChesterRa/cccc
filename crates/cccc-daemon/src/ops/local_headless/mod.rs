@@ -218,6 +218,8 @@ pub enum BatchSubmission {
     Accepted(Option<DeliveryEvidence>),
     /// A retained runtime replied with a definitive turn failure.
     LegacyFailed,
+    /// The Pi owner explicitly refused this chat during prompt preflight.
+    PiRejected,
     Unconfirmed,
     /// Early Mail notices the Actor is no longer ready for. Nothing was sent;
     /// the unread tick re-issues them once the Actor is idle and the Mail is
@@ -237,6 +239,7 @@ impl BatchSubmission {
             Self::Accepted(_) => "Accepted",
             Self::Unconfirmed => "Unconfirmed",
             Self::LegacyFailed => "LegacyFailed",
+            Self::PiRejected => "PiRejected",
             Self::Withheld => "Withheld",
         };
         let mut result = json!({"backend":"managed","outcome":outcome,"started":started});
@@ -259,6 +262,9 @@ impl BatchSubmission {
         Some(match result.get("outcome")?.as_str()? {
             "Deferred" => Self::Deferred,
             "Accepted" => Self::Accepted(DeliveryEvidence::from_json(&result["delivery_evidence"])),
+            "PiRejected" if result["backend"] == "managed" && result["started"] == true => {
+                Self::PiRejected
+            }
             "Unconfirmed" => Self::Unconfirmed,
             "Withheld" => Self::Withheld,
             _ => return None,

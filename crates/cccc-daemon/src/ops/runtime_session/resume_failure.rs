@@ -376,7 +376,9 @@ mod tests {
                 cwd,
                 &command,
                 &BTreeMap::new(),
-            ),
+            )?
+            .map(|plan| plan.begin(home, "g_resume", "peer"))
+            .transpose(),
         }
     }
 

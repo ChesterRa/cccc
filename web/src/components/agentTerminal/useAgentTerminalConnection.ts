@@ -78,8 +78,10 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     onCollaboration,
   } = args;
 
+  // "disconnected" tells the reader that the connection was lost, so a terminal not opened yet or
+  // between two connections waits at "connecting".
   const [connectionStatus, setConnectionStatus] =
-    useState<AgentTerminalConnectionStatus>("disconnected");
+    useState<AgentTerminalConnectionStatus>("connecting");
   const [connectionFailed, setConnectionFailed] = useState(false);
   const [terminalReady, setTerminalReady] = useState(false);
   const [terminalWritable, setTerminalWritable] = useState(false);
@@ -662,7 +664,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
         }
         wsRef.current = null;
       }
-      setConnectionStatus("disconnected");
+      setConnectionStatus("connecting");
       setTerminalReady(false);
       updateTerminalWritable(false);
     };

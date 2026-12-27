@@ -260,6 +260,32 @@ describe("Group run actions", () => {
     }
   });
 
+  it("keeps a CLI that is too old on screen with its way out, until the next start", async () => {
+    await i18nReady;
+    await i18n.changeLanguage("en");
+    const refused = {
+      ok: false as const,
+      error: {
+        code: "actors_not_started",
+        message: "worker did not start.",
+        details: { failed_actors: [{ actor_id: "worker", reason: "command_outdated" }] },
+      },
+    };
+    vi.mocked(api.startGroup).mockResolvedValueOnce(refused);
+    await act(async () => result.handleGroupControl("g2", "launch"));
+    expect(showError).not.toHaveBeenCalled();
+    expect(useUIStore.getState().notice).toMatchObject({
+      message: "Background: Not started: worker (its CLI is too old).",
+      actionLabel: "How to update",
+    });
+    // Once the CLI is updated the start succeeds, and nothing stale is left behind.
+    vi.mocked(api.startGroup).mockResolvedValueOnce(
+      success("g2") as Awaited<ReturnType<typeof api.startGroup>>,
+    );
+    await act(async () => result.handleGroupControl("g2", "launch"));
+    expect(useUIStore.getState().notice).toBeNull();
+  });
+
   it("closes the dialog that asked for a deletion only after the deletion is confirmed", async () => {
     const confirm = vi.fn(() => false);
     const afterConfirm = vi.fn();

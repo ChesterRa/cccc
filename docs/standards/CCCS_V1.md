@@ -512,8 +512,10 @@ data: {
   source's recipient and delivery history intact. It MUST skip automatic
   delivery and refuse explicit delivery before claiming the work, allowing it
   to be delivered after the member switches to an available runtime.
-- During daemon startup, a latest `claimed` state left by the previous daemon
-  process MUST be settled to `ambiguous` before runtime recovery begins.
+- During daemon startup, use a verified retained outcome to settle a prior
+  `claimed` state. An operation still pending with its owner remains in
+  progress. Without either, the daemon MUST settle the stranded claim to
+  `ambiguous` before runtime recovery begins.
 - `accepted` means the runtime adapter accepted the payload (queue, PTY,
   headless API, or browser submission boundary). It does not claim that the
   model read, understood, or acted on it.
@@ -534,6 +536,9 @@ data: {
   replay after `accepted`, `ambiguous` or `withdrawn`.
 - A daemon-managed runtime that retries a failed turn on its own MAY record the
   final failure with `retryable=false` once that bounded retry budget is spent.
+  A managed Pi Actor's explicit preflight refusal of a chat submission also
+  records `failed` with `retryable=false` and `reason_code="pi_prompt_rejected"`.
+  A missing or uncertain command response is not evidence of a refusal.
   Automatic delivery MUST NOT start that delivery again, including after an
   Actor or daemon restart; an explicit delivery request MAY still retry it. A
   failed record without the flag keeps its existing recovery.

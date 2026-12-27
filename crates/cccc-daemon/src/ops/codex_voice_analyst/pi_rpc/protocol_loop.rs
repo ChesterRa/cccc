@@ -1,9 +1,10 @@
 use super::{
-    Command, MANAGED_AGENT_DISCONNECTED_METHOD, Value, VisibleInteraction, before_expiry,
-    closed_error,
+    Command, MANAGED_AGENT_DISCONNECTED_METHOD, PiPromptRejected, Value, VisibleInteraction,
+    before_expiry, closed_error,
     events::{self, Turn},
     framing, interactions, json,
 };
+use crate::ops::runtime_session::pi::FirstPrompt;
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::process::ChildStdin;
@@ -56,6 +57,8 @@ pub(super) async fn run(
 ) {
     let mut pending = HashMap::<String, Pending>::new();
     let mut active: Option<Turn> = None;
+    let mut chat_preflight = false;
+    let mut first_prompt = None;
     let mut dialogs = BTreeMap::<String, Interaction>::new();
     let mut serial = 0_u64;
     let reason = 'protocol: loop {
@@ -89,6 +92,8 @@ pub(super) async fn run(
                     session_id: requested,
                     delegation_id,
                     text,
+                    chat,
+                    fresh_actor,
                     response,
                 }) => {
                     if requested != session_id || delegation_id.is_empty() || text.trim().is_empty() {
@@ -117,15 +122,18 @@ pub(super) async fn run(
                     let attempted = prompt_receipt
                         .lock()
                         .map_err(|_| io::Error::other("Pi prompt receipt lock is unavailable"))
-                        .and_then(|receipt| {
-                            receipt
-                                .as_ref()
-                                .map_or(Ok(()), |receipt| receipt.mark_attempted())
+                        .and_then(|receipt| match receipt.as_ref() {
+                            Some(r) if fresh_actor => FirstPrompt::mark(r),
+                            Some(r) => r.mark_attempted().map(|_| None),
+                            None => Ok(None),
                         });
-                    if let Err(error) = attempted {
-                        let _ = response.send(Err(error));
-                        continue;
-                    }
+                    first_prompt = match attempted {
+                        Ok(first) => first,
+                        Err(error) => {
+                            let _ = response.send(Err(error));
+                            continue;
+                        }
+                    };
                     let turn = Turn::new(delegation_id, text, response);
                     let id = next_id(&generation, &mut serial);
                     if framing::write(&stdin, json!({"id":id,"type":"prompt","message":turn.text}))
@@ -143,6 +151,7 @@ pub(super) async fn run(
                             turn_id: turn.id.clone(),
                         },
                     );
+                    chat_preflight = chat;
                     active = Some(turn);
                 }
                 Some(Command::Cancel {
@@ -255,6 +264,10 @@ pub(super) async fn run(
                     Some(Ok(record)) => record,
                     _ => break 'protocol "Pi RPC lifecycle stream ended or became invalid",
                 };
+                // Any preceding frame (including a tool, dialog or user echo)
+                // rules out treating this as an untouched first prompt.
+                let preflight = std::mem::take(&mut chat_preflight);
+                let first = first_prompt.take();
                 if record["type"] == "response" {
                     let Some(id) = record["id"].as_str() else {
                         break 'protocol "Pi RPC returned an uncorrelated command response";
@@ -295,11 +308,30 @@ pub(super) async fn run(
                             };
                             if !success || record["data"]["disposition"] == "handled" {
                                 if let Some(response) = turn.admission.take() {
-                                    let _ = response.send(Err(io::Error::other(if success {
-                                        "Pi handled the input without starting its controlled model task"
+                                    let rejected = record["success"] == false
+                                        && record["error"].is_string()
+                                        && record.get("data").is_none()
+                                        && !turn.cancelling
+                                        && !response.is_closed();
+                                    let error = if rejected && preflight {
+                                        io::Error::other(PiPromptRejected)
+                                    } else if success {
+                                        io::Error::other("Pi handled the input without starting its controlled model task")
                                     } else {
-                                        "Pi rejected the controlled prompt before execution"
-                                    })));
+                                        io::Error::other(PiPromptRejected.to_string())
+                                    };
+                                    // Mail and notices keep their delivery rules, but a refused
+                                    // first prompt cannot create missing history for them either.
+                                    if rejected && let Some(first) = first
+                                        && !prompt_receipt.lock().is_ok_and(|slot| {
+                                            slot.as_ref().is_some_and(|r| first.refused(r).is_ok())
+                                        })
+                                    {
+                                        // Do not reuse a cached attempt flag after an uncertain write.
+                                        let _ = response.send(Err(error));
+                                        break 'protocol "Pi RPC session was closed";
+                                    }
+                                    let _ = response.send(Err(error));
                                 }
                                 if turn.admitted {
                                     turn.finish(

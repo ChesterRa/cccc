@@ -3,6 +3,8 @@ use super::{
     acp::{PermissionPolicy, PromptCompletion},
     launch_command, process,
 };
+use crate::ops::not_started;
+use cccc_contracts::NotStarted;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
@@ -37,6 +39,21 @@ pub(super) struct PreparedOpenCode {
     model: Option<String>,
     pub(super) verify_continuation: bool,
     agent: Option<String>,
+}
+
+impl PreparedOpenCode {
+    pub(super) async fn check_version(
+        &self,
+        cwd: &Path,
+        environment: &BTreeMap<String, String>,
+    ) -> io::Result<()> {
+        if self.runtime == super::ActorRuntime::Opencode {
+            require_supported_version(&self.launch_prefix[0], cwd, environment)
+                .await
+                .map_err(not_started::version_probe)?;
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct LaunchedOpenCode {
@@ -91,7 +108,6 @@ pub(super) async fn launch(
     mcp_server: Value,
 ) -> io::Result<LaunchedOpenCode> {
     if prepared.runtime == super::ActorRuntime::Opencode {
-        require_supported_version(&prepared.launch_prefix[0], cwd, &base_environment).await?;
         return v2::launch(
             prepared,
             cwd,
@@ -289,8 +305,14 @@ async fn require_supported_version(
             "OpenCode version could not be verified for a managed V2 session",
         ));
     }
-    let version = parse_version(&String::from_utf8_lossy(&output.stdout))
-        .or_else(|| parse_version(&String::from_utf8_lossy(&output.stderr)))
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // A warning before the version can contain another program's version
+    // or an IP address. Prefer the launcher's own line, as for Claude.
+    let own = launcher_version(&stdout).or_else(|| launcher_version(&stderr));
+    let version = own
+        .or_else(|| parse_version(&stdout))
+        .or_else(|| parse_version(&stderr))
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -298,7 +320,13 @@ async fn require_supported_version(
             )
         })?;
     if version < MIN_MANAGED_VERSION {
-        return Err(io::Error::new(
+        let reason = if own.is_some() {
+            NotStarted::Outdated
+        } else {
+            NotStarted::Process
+        };
+        return Err(not_started::error(
+            reason,
             io::ErrorKind::Unsupported,
             format!(
                 "OpenCode {}.{}.{} is unsupported; install official OpenCode V2 2.1.4 or newer",
@@ -307,6 +335,17 @@ async fn require_supported_version(
         ));
     }
     Ok(())
+}
+
+fn launcher_version(text: &str) -> Option<(u64, u64, u64)> {
+    text.lines().find_map(|line| {
+        let line = line.trim();
+        let raw = line
+            .strip_prefix("opencode ")
+            .or_else(|| line.strip_prefix("OpenCode "))
+            .unwrap_or(line);
+        launch_command::version_number(raw.strip_suffix(" (stable)").unwrap_or(raw))
+    })
 }
 
 fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
@@ -328,6 +367,9 @@ mod tests {
 
     #[test]
     fn parses_official_opencode_versions() {
+        assert_eq!(launcher_version("opencode v2.6.7"), Some((2, 6, 7)));
+        assert_eq!(launcher_version("proxy 127.0.0.1"), None);
+        assert_eq!(launcher_version("shim 1.2.3 ready"), None);
         assert_eq!(parse_version("1.18.27"), Some((1, 18, 27)));
         assert_eq!(
             parse_version("opencode 2.1.4 (stable)"),
@@ -343,7 +385,11 @@ mod tests {
 
         let root = tempfile::tempdir().expect("tempdir");
         let executable = root.path().join("opencode");
-        std::fs::write(&executable, "#!/bin/sh\necho 1.18.13\n").expect("old OpenCode");
+        std::fs::write(
+            &executable,
+            "#!/bin/sh\necho 'proxy 127.0.0.1'\necho 1.18.13\n",
+        )
+        .expect("old OpenCode");
         let mut permissions = executable.metadata().expect("metadata").permissions();
         permissions.set_mode(0o700);
         std::fs::set_permissions(&executable, permissions).expect("permissions");
@@ -356,6 +402,7 @@ mod tests {
         .await
         .expect_err("old OpenCode must fail closed");
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(not_started::from_io(&error), Some(NotStarted::Outdated));
         assert!(error.to_string().contains("OpenCode V2 2.1.4 or newer"));
 
         std::fs::write(&executable, "#!/bin/sh\necho 2.1.4\n").expect("supported OpenCode");

@@ -1,7 +1,7 @@
 //! `cccc group start` with the real program: members are launched by its
 //! session host, and their CLIs are stand-ins.
 use cccc_client::DaemonClient;
-use cccc_contracts::DaemonRequest;
+use cccc_contracts::{DaemonRequest, DaemonResponse};
 use cccc_core::HomeLayout;
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
@@ -52,6 +52,7 @@ impl Fixture {
             .env_clear()
             .env("CCCC_HOME", self.path("home"))
             .env("HOME", self.path("user"))
+            .env("CODEX_HOME", self.path("codex"))
             .env(
                 "PATH",
                 format!("{}:/usr/bin:/bin", self.path("bin").display()),
@@ -60,7 +61,7 @@ impl Fixture {
             .expect("run cccc")
     }
 
-    async fn call(&self, op: &str, mut args: Value) -> Value {
+    async fn response(&self, op: &str, mut args: Value) -> DaemonResponse {
         args["group_id"] = json!(self.group);
         args["by"] = json!("user");
         let request = DaemonRequest {
@@ -68,7 +69,11 @@ impl Fixture {
             op: op.into(),
             args: args.as_object().expect("arguments").clone(),
         };
-        let response = self.client.call(&request).await.expect("daemon response");
+        self.client.call(&request).await.expect("daemon response")
+    }
+
+    async fn call(&self, op: &str, args: Value) -> Value {
+        let response = self.response(op, args).await;
         assert!(response.ok, "{op}: {:?}", response.error);
         Value::Object(response.result)
     }
@@ -89,6 +94,225 @@ impl Fixture {
             (id, actor["running"] == true)
         };
         actors.iter().map(read).collect()
+    }
+}
+
+#[tokio::test]
+async fn an_outdated_program_leaves_its_neighbour_running_in_either_order() {
+    for first in [true, false] {
+        let f = Fixture::new().await;
+        f.cli("opencode", "echo 1.19.6");
+        for old in [first, !first] {
+            if old {
+                f.member("old", "opencode", Value::Null).await;
+            } else {
+                f.member("good", "custom", json!(["/bin/sleep", "300"]))
+                    .await;
+            }
+        }
+        let absent = json!([{"actor_id":"old", "reason":"command_outdated"}]);
+        let mut pid = Value::Null;
+        for _ in 0..2 {
+            let result = f.call("group_start", json!({})).await;
+            assert_eq!(result["failed_actors"], absent);
+            let members = f.call("actor_list", json!({})).await;
+            let good = &members["actors"][usize::from(first)];
+            let old = &members["actors"][usize::from(!first)];
+            assert_eq!(old["id"], "old");
+            assert_eq!(old["running"], false);
+            assert_eq!(old["enabled"], true);
+            assert_eq!(good["id"], "good");
+            assert_eq!(good["running"], true);
+            assert!(good["pid"].is_number());
+            if !pid.is_null() {
+                assert_eq!(good["pid"], pid, "the running member was replaced");
+            }
+            pid = good["pid"].clone();
+        }
+    }
+}
+
+#[tokio::test]
+async fn version_refusals_keep_single_start_errors_and_name_every_absent_member() {
+    let f = Fixture::new().await;
+    let mut absent = Vec::new();
+    for (runtime, probe) in [
+        ("claude", "echo '2.1.258 (Claude Code)'"),
+        ("opencode", "echo 1.19.6"),
+        ("pi", "echo 0.73.1 >&2"),
+    ] {
+        f.cli(runtime, probe);
+        f.member(runtime, runtime, Value::Null).await;
+        absent.push(json!({"actor_id":runtime, "reason":"command_outdated"}));
+    }
+    let group = f
+        .response("group_start", json!({}))
+        .await
+        .error
+        .expect("none started");
+    assert_eq!(group.code, "actors_not_started");
+    assert_eq!(group.details["failed_actors"], json!(absent));
+    for op in ["actor_start", "actor_restart", "actor_new_session"] {
+        let error = f
+            .response(op, json!({"actor_id":"opencode"}))
+            .await
+            .error
+            .expect("old program");
+        assert_eq!(error.code, "io_error", "{op}");
+        assert_eq!(
+            error.message,
+            "runtime_error: OpenCode 1.19.6 is unsupported; install official OpenCode V2 2.1.4 or newer"
+        );
+        assert_eq!(error.details["failed_actors"], json!([absent[1]]), "{op}");
+    }
+}
+
+#[tokio::test]
+async fn version_checks_that_cannot_identify_a_program_do_not_call_it_outdated() {
+    let f = Fixture::new().await;
+    for (runtime, probe) in [
+        ("claude", "echo 'shim: claude 2.1.258 ready'"),
+        ("opencode", "echo 'proxy 1.2.3.4'"),
+        ("pi", "printf '%-4200s' 0.73.1"),
+    ] {
+        f.cli(runtime, probe);
+        f.member(runtime, runtime, Value::Null).await;
+    }
+    f.member("good", "custom", json!(["/bin/sleep", "300"]))
+        .await;
+    let absent = json!([
+        {"actor_id":"claude", "reason":"process_not_started"},
+        {"actor_id":"opencode", "reason":"process_not_started"},
+        {"actor_id":"pi", "reason":"process_not_started"}
+    ]);
+    let started = f.call("group_start", json!({})).await;
+    assert_eq!(started["failed_actors"], absent);
+    f.cli("claude", "echo '2.1.258 (Claude Code)'; exit 1");
+    f.cli("opencode", "echo unknown");
+    f.cli("pi", "echo 0.73.1 >&2; exit 1");
+    let repeated = f.call("group_start", json!({})).await;
+    assert_eq!(repeated["failed_actors"], absent);
+}
+
+fn install_unconfigured_pi(f: &Fixture) {
+    let pi = f.path("provider.py");
+    std::fs::write(
+        &pi,
+        include_str!("../../../cccc-daemon/src/ops/codex_voice_analyst/pi_rpc/fixture.py"),
+    )
+    .expect("Pi fixture");
+    f.cli(
+        "pi",
+        &format!(
+            "PI_FIXTURE_REFUSE='{}' exec python3 '{}' \"$@\"",
+            f.path("configured").display(),
+            pi.display()
+        ),
+    );
+}
+
+#[tokio::test]
+async fn pi_first_mail_notice_does_not_lock_an_empty_session_or_change_mail_delivery() {
+    use std::time::{Duration, Instant};
+    let f = Fixture::new().await;
+    install_unconfigured_pi(&f);
+    f.member("lead", "custom", json!(["/bin/sleep", "300"]))
+        .await;
+    f.member("peer", "pi", Value::Null).await;
+    f.call("group_start", json!({})).await;
+    let request = DaemonRequest {
+        v: 1,
+        op: "send".into(),
+        args: json!({"group_id": f.group, "by":"lead", "text":"hello", "to":["peer"], "message_mode":"mail"})
+            .as_object().expect("arguments").clone(),
+    };
+    let response = f.client.call(&request).await.expect("mail");
+    assert!(response.ok, "{:?}", response.error);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let tail = f.call("ledger_tail", json!({"lines":50})).await;
+        if let Some(event) = tail["events"].as_array().expect("ledger").iter().find(|e| {
+            e["kind"] == "runtime.delivery"
+                && e["data"]["actor_id"] == "peer"
+                && e["data"]["state"] != "claimed"
+        }) {
+            assert_eq!(event["data"]["state"], "ambiguous");
+            assert!(event["data"]["reason_code"].is_null());
+            break;
+        }
+        assert!(Instant::now() < deadline, "missing Mail notice receipt");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    std::fs::write(f.path("configured"), b"").expect("configure Pi");
+    f.call("actor_restart", json!({"actor_id":"peer"})).await;
+    assert_eq!(f.running().await, state(&[("lead", true), ("peer", true)]));
+}
+
+#[tokio::test]
+async fn pi_rejected_chat_can_be_retried_but_does_not_replay_on_restart() {
+    use std::time::{Duration, Instant};
+    let f = Fixture::new().await;
+    install_unconfigured_pi(&f);
+    f.member("peer", "pi", Value::Null).await;
+    f.call("group_start", json!({})).await;
+    let sent = f
+        .call(
+            "send",
+            json!({"text":"hello","to":["peer"],"message_mode":"send"}),
+        )
+        .await;
+    let id = &sent["event"]["id"];
+    let retry = json!({"source_event_id":id,"actor_ids":["peer"]});
+    for attempt in 1..=3 {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        if attempt == 3 {
+            std::fs::write(f.path("configured"), b"").expect("configure Pi");
+            f.call("actor_restart", json!({"actor_id":"peer"})).await;
+            f.call("message_deliver", retry.clone()).await;
+        } else if attempt == 2 {
+            // The first failure is visible before the owner releases its delivery slot.
+            loop {
+                let response = f.response("message_deliver", retry.clone()).await;
+                if response.ok {
+                    break;
+                }
+                assert_eq!(response.error.expect("retry").code, "delivery_in_progress");
+                assert!(Instant::now() < deadline, "delivery slot still held");
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }
+        loop {
+            let tail = f
+                .call(
+                    "ledger_tail",
+                    json!({"lines":40, "with_obligation_status":true}),
+                )
+                .await;
+            let events = tail["events"].as_array().expect("ledger");
+            let deliveries: Vec<_> = events
+                .iter()
+                .filter(|e| e["kind"] == "runtime.delivery" && e["data"]["source_event_id"] == *id)
+                .collect();
+            if deliveries.len() >= 2 * attempt {
+                assert_eq!(deliveries.len(), 2 * attempt);
+                let record = &deliveries.last().expect("outcome")["data"];
+                let message = events.iter().find(|e| e["id"] == *id).expect("source");
+                let status = &message["_obligation_status"]["peer"];
+                if attempt < 3 {
+                    assert_eq!(record["state"], "failed");
+                    assert_eq!(record["retryable"], false);
+                    assert_eq!(status["delivery_reason_code"], "pi_prompt_rejected");
+                    assert!(status["waiting_reason"].is_null());
+                    assert!(!tail.to_string().contains("private fixture"));
+                } else {
+                    assert_eq!(record["state"], "accepted");
+                    assert!(status["delivery_reason_code"].is_null());
+                }
+                break;
+            }
+            assert!(Instant::now() < deadline, "missing receipt {attempt}");
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
     }
 }
 

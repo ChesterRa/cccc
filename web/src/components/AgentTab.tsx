@@ -1316,9 +1316,13 @@ export function AgentTab({
                 {stoppedTerminalLoading ? (
                   t("loadingLastTerminalOutput")
                 ) : (
-                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-left font-mono text-xs leading-relaxed">
-                    {stoppedTerminalOutputText}
-                  </pre>
+                  // What ended a program stands at the end of what it printed. A reversed box starts
+                  // there, and stays there when the font arrives late and a line wraps differently.
+                  <div className="flex max-h-64 flex-col-reverse overflow-auto">
+                    <pre className="shrink-0 whitespace-pre-wrap break-words text-left font-mono text-xs leading-relaxed">
+                      {stoppedTerminalOutputText}
+                    </pre>
+                  </div>
                 )}
               </div>
             ) : (

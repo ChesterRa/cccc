@@ -2,6 +2,7 @@
 //! only where the failure is raised, so a Group start can leave that member out
 //! and keep the others. An error without it says nothing about the process, and
 //! no error code, `io::ErrorKind` or message text may stand in for it.
+use super::codex_voice_analyst::ProgramProblem;
 use crate::dispatch::OpError;
 use crate::session_owner::runtime as cccc_runtime;
 use ::cccc_runtime::CommandError;
@@ -32,7 +33,21 @@ pub(crate) fn from_io(error: &io::Error) -> Option<NotStarted> {
     if let Some(evidence) = cause.downcast_ref::<Evidence>() {
         return Some(evidence.reason);
     }
+    // Keep the typed version pair intact for Chet, including across its owner.
+    if let Some(ProgramProblem::ClaudeOutdated { .. }) = cause.downcast_ref::<ProgramProblem>() {
+        return Some(NotStarted::Outdated);
+    }
     cccc_runtime::not_started(error)
+}
+
+/// Only for the --version check before a managed launch. The check itself
+/// can run (and even time out) without starting the member.
+pub(crate) fn version_probe(failure: io::Error) -> io::Error {
+    if from_io(&failure).is_some() {
+        failure
+    } else {
+        error(NotStarted::Process, failure.kind(), failure.to_string())
+    }
 }
 
 /// For the terminal that is itself the member.
@@ -99,6 +114,16 @@ mod tests {
         assert_eq!(from_io(&error), Some(NotStarted::Command));
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(error.to_string(), "no codex");
+    }
+
+    #[test]
+    fn a_timeout_is_evidence_only_at_the_version_probe() {
+        let timeout = io::Error::new(io::ErrorKind::TimedOut, "version query timed out");
+        assert_eq!(from_io(&timeout), None);
+        let refusal = version_probe(timeout);
+        assert_eq!(from_io(&refusal), Some(NotStarted::Process));
+        assert_eq!(refusal.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(refusal.to_string(), "version query timed out");
     }
 
     #[test]

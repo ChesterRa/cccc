@@ -232,8 +232,9 @@ When space allows, the header also shows the state text; narrow headers keep a c
 The sidebar shows Group status below the name where applicable: how many Agents are online,
 whether or not they are working, and how many report an error. It places run actions in each
 Group’s **⋮** menu and context menu. These actions target that exact Group without switching views. **Start Group** starts enabled
-Agents. An Agent whose command is missing or cannot be launched is left out and named with the reason;
-the others start. **Pause message delivery** pauses CCCC delivery; work already in progress may continue.
+Agents. An Agent whose command is missing, too old or cannot be launched is left out and named with
+the reason; the others start. For a command that is too old, **How to update** opens the
+[steps for each one](./getting-started/#update-your-cli). **Pause message delivery** pauses CCCC delivery; work already in progress may continue.
 **Resume running** resumes delivery, starting enabled Agents if none are running. **Stop Group**
 stops running Agents while preserving their enabled settings. Pending operations disable run and
 delete menu actions to prevent duplicate submissions. Read-only views retain passive status

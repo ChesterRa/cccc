@@ -536,6 +536,11 @@ pub(crate) fn observe_attempt(
                         Some(crate::ops::local_headless::BatchSubmission::Accepted(evidence)) => {
                             RetainedDelivery::Accepted(evidence)
                         }
+                        Some(crate::ops::local_headless::BatchSubmission::PiRejected) => {
+                            RetainedDelivery::Failed(
+                                crate::ops::runtime_delivery::DeliveryReason::pi_prompt_rejected(),
+                            )
+                        }
                         Some(crate::ops::local_headless::BatchSubmission::Withheld) => {
                             RetainedDelivery::Withdrawn
                         }

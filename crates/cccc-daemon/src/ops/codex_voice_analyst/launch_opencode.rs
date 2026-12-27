@@ -55,7 +55,7 @@ impl AnalystSession {
         add_mcp_session_identity(&mut mcp_server, &env, purpose, &generation);
         let session_command = command.clone();
         let mut prepared = opencode::prepare(&command, &env, runtime, preferred.as_deref())?;
-        let resume_attempt = if let Some((group_id, actor_id)) = actor {
+        let resume_plan = if let Some((group_id, actor_id)) = actor {
             super::super::runtime_session::prepare_opencode_managed_session(
                 runtime,
                 home,
@@ -67,6 +67,11 @@ impl AnalystSession {
             )?
         } else {
             None
+        };
+        prepared.check_version(&binding.root, &env).await?;
+        let resume_attempt = match (actor, resume_plan) {
+            (Some((group, member)), Some(plan)) => Some(plan.begin(home, group, member)?),
+            _ => None,
         };
         let verifying = resume_attempt
             .as_ref()

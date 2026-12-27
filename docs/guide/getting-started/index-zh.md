@@ -11,12 +11,14 @@ next:
 
 从零到两个智能体互相挑错，大约十分钟。
 
-## 1. 要准备什么
+## 1. 要准备什么 {#what-you-need}
 
 - **一台电脑**：Windows（x86-64）、Apple 芯片的 Mac（macOS 11 以上），或 x86-64 的 Linux（glibc 2.28 以上）。
 - **一两个智能体命令行，装好并登录。** [Claude Code](https://docs.anthropic.com/en/docs/claude-code) 和 [Codex](https://github.com/openai/codex) 搭着用很合适，[还有很多家](../runtimes)也行。
 
 CCCC 自己不需要数据库、Docker 或 Python，也不用注册账号。
+
+CCCC 已经开着才来装的，装好并登录以后点**重新检测**。还是没找到，就等别的工作组忙完，退出 CCCC，新开一个终端，那条命令能用了，再从那里启动 `cccc`。
 
 ## 2. 安装 {#installation}
 
@@ -74,3 +76,15 @@ CCCC 启动的智能体，多数可以不逐次问你，直接改文件、跑命
 - [全在终端里做](./cli-zh)
 - [把已经开着的会话接进来](../local-sessions)（英文）
 - [适合拿它做什么](../use-cases)，每种都有一句能照抄的话（英文）
+
+## 命令行版本太旧 {#update-your-cli}
+
+提示某位的命令行太旧，就在运行 CCCC 的那台电脑上升级，再启动这一位。别的成员可以先干活。
+
+| 命令行 | 至少要 | 怎么升 |
+| --- | --- | --- |
+| Claude Code | 2.1.259 | 运行 `claude update`。用 npm、Homebrew、WinGet 这类包管理器装的，[在那里升级](https://code.claude.com/docs/zh-CN/setup#update-claude-code)。 |
+| OpenCode | 2.1.4 | 2 开头的，运行 `opencode upgrade`。1 开头的，用官方脚本[装第 2 版](https://opencode.ai/docs/)，会直接换掉旧的；包管理器装的，先在那里卸掉。[换了什么](https://opencode.ai/docs/migrate-v1/)（英文）。 |
+| Pi | 1.1.0 | 包换了名字：卸掉 `@mariozechner/pi-coding-agent`，装 `@earendil-works/pi-coding-agent`。 |
+
+升级后又说没找到它的命令，先在运行 CCCC 的电脑上新开一个终端试这条命令。能用的话，等别的工作组忙完，退出 CCCC，再从这个终端启动。

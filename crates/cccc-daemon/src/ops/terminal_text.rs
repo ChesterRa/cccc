@@ -80,6 +80,8 @@ impl Screen {
                 self.ensure_row();
                 index + 2
             }
+            // One more character follows these, as in `ESC ( B` from `tput sgr0`.
+            ' '..='/' => skip_intermediates(input, index + 2),
             _ => index + 2,
         }
     }
@@ -269,6 +271,16 @@ fn skip_string_sequence(input: &[char], mut index: usize) -> usize {
         index += 1;
     }
     input.len()
+}
+
+fn skip_intermediates(input: &[char], mut index: usize) -> usize {
+    while matches!(input.get(index), Some(' '..='/')) {
+        index += 1;
+    }
+    match input.get(index) {
+        Some('0'..='~') => index + 1,
+        _ => index,
+    }
 }
 
 fn compact_lines(lines: Vec<String>) -> Vec<String> {

@@ -37,15 +37,19 @@ Claude Code suggests. You can also press the same one again for a second Agent o
 same CLI. The list goes away once the Group has two Agents or a message.
 
 A listed CLI is installed, but it may not be signed in. If an Agent's terminal still
-needs you while it starts, for example to trust the folder or to sign in, a notice in the
-empty chat says so. Select it to open that terminal. When the terminal itself reports what
-it is waiting for, the notice names it and stays after your first message until the Agent
-is ready.
+needs you while it starts, for example to trust the folder or to sign in, a notice says so:
+in the empty chat and, once you have sent a message, below the message that waits for it.
+Select it to open that terminal. When the terminal itself reports what it is waiting for,
+the notice names it and stays beside the Agents until that Agent is ready.
+
+If startup stops before the Agent is ready, look for its name under **Start Group** in the
+empty chat or below a message waiting for it. Select the notice to open that Agent's terminal.
+If CCCC knows which sign-in or setup step is needed, the notice names it.
 
 **More options…** opens the full form, where you can set the agent ID, the command or
 a saved profile, or choose a Web Model or an existing session. **+** in the Agent bar
-above the message box opens the same form at any time. If no CLI is found, the Group
-shows **Add Agent**, which also opens it.
+above the message box opens the same form at any time. If a new Group finds no CLI to add,
+choose **How to get one** for installation help, then **Check again** after you install it.
 
 For CLI Runtimes, CCCC sets up the Agent's CCCC MCP tools each time it starts the
 Agent, so no separate setup command is needed. DeepSeek Harness is the exception:

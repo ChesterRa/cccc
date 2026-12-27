@@ -15,6 +15,7 @@ it.each([
   "rollback_failure",
   "ordinary_success",
   "ordinary_failure",
+  "outdated",
 ] as const)(
   "handles %s without losing confirmation or the original save result",
   async (waitingAt) => {
@@ -24,7 +25,8 @@ it.each([
     const originalGroup = useGroupStore.getState();
     const originalUI = useUIStore.getState();
     const originalModal = useModalStore.getState();
-    const waiting = !waitingAt.startsWith("ordinary");
+    const outdated = waitingAt === "outdated";
+    const waiting = !waitingAt.startsWith("ordinary") && !outdated;
     const failed = waitingAt.startsWith("rollback") || waitingAt === "ordinary_failure";
     const actor: Actor = {
       id: "claude",
@@ -74,6 +76,15 @@ it.each([
     const restart = vi
       .spyOn(api, "restartActor")
       .mockResolvedValue({ ok: true, result: { runtime_confirmation_required: waiting } });
+    if (outdated)
+      restart.mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "io_error",
+          message: "Fixture version refusal",
+          details: { failed_actors: [{ actor_id: "claude", reason: "command_outdated" }] },
+        },
+      });
     const setEditingActor = vi.fn(useModalStore.getState().setEditingActor);
     const args: Parameters<typeof useAppModalActorActions>[0] = {
       selectedGroupId: "g",
@@ -118,7 +129,7 @@ it.each([
     try {
       await act(async () => root.render(<Probe />));
       let failure: unknown;
-      await act(async () => {
+      const saveOnce = async () => {
         try {
           const save =
             waitingAt === "save_only"
@@ -134,7 +145,8 @@ it.each([
         } catch (error) {
           failure = error;
         }
-      });
+      };
+      await act(saveOnce);
       expect(update).toHaveBeenCalledOnce();
       if (failed || waitingAt === "save_only") expect(restart).not.toHaveBeenCalled();
       else expect(restart).toHaveBeenCalledExactlyOnceWith("g", "claude");
@@ -154,7 +166,16 @@ it.each([
         if (waiting) expect(ui.chatSessions.g.workView).toBe("terminals");
         if (waitingAt === "save_only")
           expect(useUIStore.getState().notice?.message).toContain("Saved for the next start");
-        else expect(useUIStore.getState().notice).toBeNull();
+        else if (outdated) {
+          // The settings are kept and the way to update stays, until the next try answers anew.
+          expect(useUIStore.getState().notice).toMatchObject({
+            message: "Saved.\nNot started: Updated Claude (its CLI is too old).",
+            onAction: expect.any(Function),
+          });
+          await act(saveOnce);
+          expect(failure).toBeUndefined();
+          expect(useUIStore.getState().notice).toBeNull();
+        } else expect(useUIStore.getState().notice).toBeNull();
       }
       expect(args.showError).not.toHaveBeenCalled();
       expect(useUIStore.getState().busy).toBe("");

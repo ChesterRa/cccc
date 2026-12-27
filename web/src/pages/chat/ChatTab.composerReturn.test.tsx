@@ -27,6 +27,7 @@ const captured = vi.hoisted(() => ({
   composerFiles: [] as File[],
   composerGroupSettled: true,
   emptyGroup: false,
+  needsStart: false,
   keepExpanded: false,
   composerState: null as { current: { groupId: string; compact: boolean } } | null,
 }));
@@ -38,9 +39,10 @@ vi.mock("../../components/VirtualMessageList", () => ({
     onViewContext,
   }: Pick<VirtualMessageListProps, "replyAttentionByEventId" | "onViewContext">) => {
     captured.onViewContext = onViewContext;
-    return replyAttentionByEventId
-      ?.get("first")
-      ?.startup?.map(({ id }) => <span key={id} data-test-bubble={id} />);
+    const mark = replyAttentionByEventId?.get("first");
+    return (mark?.startup ?? mark?.confirmations)?.map(({ id, open }) => (
+      <button key={id} data-test-bubble={id} onClick={open} />
+    ));
   },
 }));
 vi.mock("../../components/messageBubble/AttachmentLightbox", () => ({
@@ -205,10 +207,10 @@ function createMockUseChatTabResult(): UseChatTabResult {
     chatUnreadCount: 0,
     sendScrollRequest: null,
     consumeSendScrollRequest: vi.fn(),
-    showSetupCard: false,
+    showSetupCard: captured.needsStart,
     needsScope: false,
     needsActors: false,
-    needsStart: false,
+    needsStart: captured.needsStart,
     needsNativeResume: false,
     nativeResumeActorId: "",
     hasForeman: false,
@@ -317,7 +319,11 @@ describe("ChatTab returns from terminals view when external actions populate the
   let renderChat: (
     summaries?: Record<string, Summary>,
     runtimeActors?: Actor[],
-    screen?: { isSmallScreen: boolean; readOnly?: boolean },
+    screen?: {
+      isSmallScreen: boolean;
+      readOnly?: boolean;
+      selectedGroupRuntimeStatus?: { lifecycle_state: string };
+    },
   ) => Promise<void>;
 
   beforeEach(async () => {
@@ -335,6 +341,7 @@ describe("ChatTab returns from terminals view when external actions populate the
     captured.composerFiles = [];
     captured.composerGroupSettled = true;
     captured.emptyGroup = false;
+    captured.needsStart = false;
 
     host = document.createElement("div");
     document.body.append(host);
@@ -383,7 +390,7 @@ describe("ChatTab returns from terminals view when external actions populate the
               isDark={false}
               {...screen}
               selectedGroupId="g1"
-              selectedGroupRunning={true}
+              selectedGroupRunning={!captured.needsStart}
               selectedGroupActorsHydrating={false}
               selectedGroupActorStatusProvisional={false}
               groupLabelById={{ g1: "Group One" }}
@@ -613,6 +620,108 @@ describe("ChatTab returns from terminals view when external actions populate the
     await act(async () => {
       useGroupStore.setState({ chatByGroup: original });
     });
+  });
+
+  it("opens an unfinished start from the empty chat or its waiting message, only while current", async () => {
+    const actor: Actor = {
+      id: "worker",
+      created_at: "2026-01-01T00:00:00Z",
+      runtime: "claude",
+      running: false,
+      runtime_confirmation_paused: true,
+    };
+    const original = useGroupStore.getState();
+    const notice = () =>
+      host.querySelector<HTMLButtonElement>("[data-setup-step] [data-member-terminal=worker]");
+    const bubble = () => host.querySelector<HTMLButtonElement>("[data-test-bubble=worker]");
+    const clear = () => {
+      useUIStore.getState().setGroupWorkView("g1", "messages");
+      useUIStore.setState({ terminalReveal: null });
+    };
+    try {
+      await import("./SetupChecklist");
+      captured.emptyGroup = captured.needsStart = true;
+      await act(async () => {
+        clear();
+        useGroupStore.setState({
+          selectedGroupId: "g1",
+          selectedGroupActorsHydrating: false,
+          selectedGroupActorStatusProvisional: false,
+          actors: [actor],
+        });
+      });
+      const expectHidden = async () => {
+        for (const state of ["paused", "stopped"]) {
+          await renderChat(undefined, [actor], {
+            isSmallScreen: false,
+            selectedGroupRuntimeStatus: { lifecycle_state: state },
+          });
+          expect(notice() ?? bubble()).toBeNull();
+        }
+        await renderChat(undefined, [actor], { isSmallScreen: true, readOnly: true });
+        expect(notice() ?? bubble()).toBeNull();
+        await renderChat(undefined, [{ ...actor, runtime_confirmation_paused: false }]);
+        expect(notice() ?? bubble()).toBeNull();
+      };
+      await expectHidden();
+      await renderChat(undefined, [actor]);
+      expect(notice()?.textContent).toBe("memberStartupPaused");
+      await act(async () => notice()!.click());
+      expect(useUIStore.getState().terminalReveal).toMatchObject({
+        groupId: "g1",
+        actorId: "worker",
+      });
+      captured.emptyGroup = false;
+      await act(async () => {
+        clear();
+        useGroupStore
+          .getState()
+          .setEvents(
+            [
+              {
+                id: "first",
+                ts: "2026-01-02T00:00:00Z",
+                kind: "chat.message",
+                by: "user",
+                group_id: "g1",
+                data: { text: "Check", message_mode: "send", to: ["worker"] },
+                _obligation_status: {
+                  worker: {
+                    delivery_state: "",
+                    waiting_reason: "group_paused",
+                    replied: false,
+                    reply_requested: false,
+                    cancelled: false,
+                  },
+                },
+              },
+            ],
+            "g1",
+          );
+      });
+      await expectHidden();
+      await renderChat(undefined, [actor]);
+      expect(notice()).toBeNull();
+      expect(bubble()).not.toBeNull();
+      await act(async () => {
+        useGroupStore.setState({ actors: [{ ...actor, running: true }] });
+        bubble()!.click();
+      });
+      expect(useUIStore.getState().terminalReveal).toBeNull();
+      await act(async () => {
+        useGroupStore.setState({ actors: [actor] });
+        bubble()!.click();
+      });
+      expect(useUIStore.getState().terminalReveal).toMatchObject({
+        groupId: "g1",
+        actorId: "worker",
+      });
+    } finally {
+      await act(async () => {
+        clear();
+        useGroupStore.setState(original);
+      });
+    }
   });
 
   it("shows a member through the same reveal from the bar under the messages and the terminals", async () => {

@@ -21,6 +21,23 @@ pub(crate) use events::{CAPTURED_LENGTH_STOP, CAPTURED_TOOL_TURN, replay_capture
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(40);
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
+#[derive(Debug)]
+pub(crate) struct PiPromptRejected;
+
+impl std::fmt::Display for PiPromptRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pi rejected the controlled prompt before execution")
+    }
+}
+
+impl std::error::Error for PiPromptRejected {}
+
+impl PiPromptRejected {
+    pub(crate) fn confirmed(error: &io::Error) -> bool {
+        error.get_ref().is_some_and(|inner| inner.is::<Self>())
+    }
+}
+
 struct Request {
     command: String,
     params: Value,
@@ -33,6 +50,8 @@ enum Command {
         session_id: String,
         delegation_id: String,
         text: String,
+        chat: bool,
+        fresh_actor: bool,
         response: oneshot::Sender<io::Result<String>>,
     },
     Cancel {
@@ -60,6 +79,8 @@ fn before_expiry(expires: Option<Instant>, now: Instant) -> bool {
 
 pub(super) struct PiRpcClient {
     commands: mpsc::Sender<Command>,
+    purpose: SessionPurpose,
+    fresh_actor: bool,
     pub(super) events: broadcast::Sender<AnalystEvent>,
     task: Mutex<Option<JoinHandle<()>>>,
     permissions: Arc<Mutex<BTreeMap<String, VisibleInteraction>>>,
@@ -102,6 +123,8 @@ impl PiRpcClient {
         ));
         Ok(Self {
             commands,
+            purpose,
+            fresh_actor: false,
             events,
             task: Mutex::new(Some(task)),
             permissions,
@@ -111,11 +134,13 @@ impl PiRpcClient {
     }
 
     pub(super) fn set_prompt_receipt(
-        &self,
+        &mut self,
         receipt: super::super::runtime_session::native_acp::PromptReceipt,
+        fresh_actor: bool,
     ) {
         if let Ok(mut current) = self.prompt_receipt.lock() {
             *current = Some(receipt);
+            self.fresh_actor = self.purpose == SessionPurpose::Actor && fresh_actor;
         }
     }
 
@@ -164,13 +189,25 @@ impl PiRpcClient {
         session_id: &str,
         delegation_id: &str,
         text: &str,
+        sources: &[cccc_contracts::Event],
     ) -> io::Result<String> {
         let (response, receiver) = oneshot::channel();
+        let chat = self.purpose == SessionPurpose::Actor
+            && !sources.is_empty()
+            && sources.iter().all(|event| {
+                event.kind == "chat.message"
+                    && matches!(
+                        event.data.get("message_mode").and_then(Value::as_str),
+                        Some("send" | "request_reply")
+                    )
+            });
         self.commands
             .send(Command::Prompt {
                 session_id: session_id.into(),
                 delegation_id: delegation_id.into(),
                 text: text.into(),
+                chat,
+                fresh_actor: self.fresh_actor,
                 response,
             })
             .await

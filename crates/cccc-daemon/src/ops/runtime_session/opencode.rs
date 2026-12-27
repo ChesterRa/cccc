@@ -37,7 +37,7 @@ pub fn prepare_managed(
     cwd: &Path,
     base_command: &[String],
     environment: &BTreeMap<String, String>,
-) -> std::io::Result<Option<super::resume_failure::ResumeAttempt>> {
+) -> std::io::Result<Option<super::ResumePlan<super::resume_failure::ResumeAttempt>>> {
     if !resume_enabled() {
         return Ok(None);
     }
@@ -63,12 +63,17 @@ pub fn prepare_managed(
         environment,
     )?;
     let session_id = string(&document, "provider_session_id");
-    let mut attempt = super::resume_failure::begin(&mut document, session_id)?;
-    if let Some(a) = attempt.as_mut() {
-        a.change = change;
-        paths::write(home, group_id, actor_id, runtime, &document)?;
-    }
-    Ok(attempt)
+    let original = document.clone();
+    let Some(mut attempt) = super::resume_failure::begin(&mut document, session_id)? else {
+        return Ok(None);
+    };
+    attempt.change = change;
+    Ok(Some(super::ResumePlan {
+        runtime,
+        original,
+        updated: document,
+        attempt,
+    }))
 }
 
 pub(super) fn check(
@@ -278,6 +283,9 @@ mod tests {
                 &environment,
             )
             .expect("prepare OpenCode resume")
+            .map(|plan| plan
+                .begin(&home, &group.group_id, "opencode-1")
+                .expect("begin"))
             .as_ref()
             .map(|attempt| attempt.session_id.as_str()),
             Some(SESSION_ID)
@@ -322,7 +330,9 @@ mod tests {
                 check(rt, &home, member.0, actor, cwd, command, &env).expect("preflight");
                 let attempt = prepare_managed(rt, &home, member.0, actor, cwd, command, &env)
                     .expect("launch")
-                    .expect("resume");
+                    .expect("resume")
+                    .begin(&home, member.0, actor)
+                    .expect("begin");
                 assert_eq!(attempt.session_id, SESSION_ID);
                 assert!(attempt.change.is_none());
             }
@@ -387,6 +397,10 @@ mod tests {
                 &command,
                 environment,
             )
+            .and_then(|plan| {
+                plan.map(|p| p.begin(&home, &group.group_id, "kilo-1"))
+                    .transpose()
+            })
         };
         assert_eq!(
             resume(ActorRuntime::Kilo, &environment)

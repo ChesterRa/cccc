@@ -31,6 +31,20 @@ for line in sys.stdin:
     if typ=='get_state':response(r,{'sessionId':sid,'sessionFile':session_file,'isStreaming':active is not None,'isCompacting':False,'pendingMessageCount':int(queued)})
     elif typ=='prompt':
         text=r['message'];active=text
+        if text.startswith('refuse-') or (os.environ.get('PI_FIXTURE_REFUSE') and not pathlib.Path(os.environ['PI_FIXTURE_REFUSE']).exists()):
+            rejected = {'type': 'response', 'id': r['id'], 'command': 'prompt',
+                        'success': False, 'error': 'private fixture configuration'}
+            if text == 'refuse-missing': del rejected['success']
+            if text == 'refuse-string': rejected['success'] = 'false'
+            if text == 'refuse-null': rejected['success'] = None
+            if text == 'refuse-started': rejected['data'] = {'disposition': 'started'}
+            if text == 'refuse-wrong-command': rejected['command'] = 'steer'
+            if text == 'refuse-late': emit({'type': 'agent_start'})
+            if text == 'refuse-other-id': emit({**rejected, 'id': 'someone-else'})
+            if text == 'refuse-history': pathlib.Path(session_file).write_text('history')
+            emit(rejected)
+            active = None
+            continue
         if text == '/tpl hello':
             response(r, {'disposition': 'started'})
             for kind in ('message_start', 'message_end'):

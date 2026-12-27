@@ -22,6 +22,7 @@ impl Fixture {
             &self.config.join("publish_saved_live.json"),
             &json!({
                 "receipt_path": self.receipt_path(),
+                "settings_path": self.settings,
                 "state": {
                 "sessionId": SAVED, "daemonShort": LIVE_SHORT,
                 "cwd": self.group.scopes[0].url,

@@ -331,23 +331,24 @@ pub fn prepare_managed(
     group_id: &str,
     actor_id: &str,
     launch: &ClaudeLaunch<'_>,
-) -> io::Result<Option<ResumeAttempt>> {
+) -> io::Result<Option<super::ResumePlan<ResumeAttempt>>> {
     if !resume_enabled() {
         return Ok(None);
     }
-    let Some(mut document) = paths::read(home, group_id, actor_id, RUNTIME)? else {
+    let Some(original) = paths::read(home, group_id, actor_id, RUNTIME)? else {
         return Ok(None);
     };
-    if !resumable(&document) {
+    if !resumable(&original) {
         return Ok(None);
     }
-    let resume = decide(&document, launch)?;
-    if string(&document, "status") == "resume_failed" {
+    let resume = decide(&original, launch)?;
+    if string(&original, "status") == "resume_failed" {
         return Err(io::Error::other(ResumeBlocked(string(
-            &document,
+            &original,
             "last_resume_error",
         ))));
     }
+    let mut document = original.clone();
     let mut attempted: Vec<String> = document
         .get(ATTEMPTED_MODELS)
         .and_then(|models| serde_json::from_value(models.clone()).ok())
@@ -370,12 +371,16 @@ pub fn prepare_managed(
     document.insert("last_resume_attempt_at".into(), json!(utc_now()));
     document.insert("last_resume_attempt_id".into(), json!(attempt_id));
     document.insert("updated_at".into(), json!(utc_now()));
-    paths::write(home, group_id, actor_id, RUNTIME, &document)?;
-    Ok(Some(ResumeAttempt {
-        session_id,
-        attempt_id,
-        cold_only: resume.cold_only,
-        rebuild,
+    Ok(Some(super::ResumePlan {
+        runtime: RUNTIME,
+        original,
+        updated: document,
+        attempt: ResumeAttempt {
+            session_id,
+            attempt_id,
+            cold_only: resume.cold_only,
+            rebuild,
+        },
     }))
 }
 
@@ -591,7 +596,9 @@ mod tests {
                 &self.group,
                 "claude-1",
                 &self.launch(command, environment),
-            )
+            )?
+            .map(|plan| plan.begin(&self.home, &self.group, "claude-1"))
+            .transpose()
         }
 
         fn refusal(
@@ -661,6 +668,28 @@ mod tests {
         }
         assert_eq!(stored["parts"]["model"], "sonnet");
         assert_eq!(resumes(), Some((SESSION.to_owned(), None)));
+    }
+
+    #[test]
+    fn a_version_probe_cannot_overwrite_a_later_resume_attempt() {
+        let member = Member::new();
+        let command = command(&["--model", "sonnet"]);
+        let env = BTreeMap::new();
+        member.record(&command, &env);
+        let plan = prepare_managed(
+            &member.home,
+            &member.group,
+            "claude-1",
+            &member.launch(&command, &env),
+        )
+        .expect("prepare")
+        .expect("saved conversation");
+        let later = member
+            .prepare(&command, &env)
+            .expect("begin")
+            .expect("resume");
+        assert!(plan.begin(&member.home, &member.group, "claude-1").is_err());
+        assert_eq!(member.receipt()["last_resume_attempt_id"], later.attempt_id);
     }
 
     #[test]

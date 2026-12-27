@@ -51,6 +51,13 @@ pub(crate) struct DeliveryReason {
 }
 
 impl DeliveryReason {
+    pub(crate) fn pi_prompt_rejected() -> Self {
+        Self::coded(
+            super::codex_voice_analyst::PiPromptRejected.to_string(),
+            "pi_prompt_rejected",
+        )
+    }
+
     pub(crate) fn coded(text: impl Into<String>, code: impl Into<String>) -> Self {
         Self {
             text: text.into(),

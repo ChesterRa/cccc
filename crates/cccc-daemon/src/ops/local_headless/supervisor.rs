@@ -1,5 +1,6 @@
 use super::super::codex_voice_analyst::{
-    AnalystSession, is_bare_runtime_program, lifecycle_timing, sanitize_multiline_diagnostic,
+    AnalystSession, PiPromptRejected, is_bare_runtime_program, lifecycle_timing,
+    sanitize_multiline_diagnostic,
 };
 use super::{
     BatchSubmission, HeadlessStatus, Session, managed_reader, poisoned, provider_cli,
@@ -1074,7 +1075,7 @@ fn submit_prepared_admitted(
                         if item.managed.runtime() == cccc_contracts::ActorRuntime::Opencode {
                             item.managed.submit_bound_opencode(item.managed.generation(), &id, prepared).await
                         } else {
-                            item.managed.start_turn(item.managed.generation(), &id, prepared).await.map(drop)
+                            item.managed.start_turn_with_sources(item.managed.generation(), &id, prepared, source_events).await.map(drop)
                         }
                     } => result,
                     _ = async {
@@ -1100,11 +1101,19 @@ fn submit_prepared_admitted(
                 Err(error) => {
                     let diagnostic =
                         sanitize_multiline_diagnostic(&error.to_string(), &item.journal_private);
+                    let status = if PiPromptRejected::confirmed(&error) {
+                        outcome = BatchSubmission::PiRejected;
+                        "failed"
+                    } else {
+                        outcome = BatchSubmission::Unconfirmed;
+                        "unconfirmed"
+                    };
                     tracing::warn!(
                         message = %diagnostic,
+                        status,
                         group_id = %group.group_id,
                         actor_id = %actor.id,
-                        "Managed delivery outcome is unconfirmed; quarantining the batch"
+                        "Managed input was not acknowledged"
                     );
                     if error.kind() != io::ErrorKind::Interrupted {
                         super::output::emit(
@@ -1112,7 +1121,7 @@ fn submit_prepared_admitted(
                             "headless.control.failed",
                             Map::from_iter([
                                 ("control_kind".into(), json!("input")),
-                                ("status".into(), json!("unconfirmed")),
+                                ("status".into(), json!(status)),
                                 (
                                     "event_id".into(),
                                     json!(source_events.first().map(|event| event.id.as_str())),
@@ -1130,7 +1139,6 @@ fn submit_prepared_admitted(
                             ]),
                         );
                     }
-                    outcome = BatchSubmission::Unconfirmed;
                     false
                 }
             }

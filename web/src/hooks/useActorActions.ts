@@ -13,7 +13,11 @@ import { formatDaemonError } from "../utils/daemonErrorText";
 import { isAcpAuthenticationCode } from "../utils/runtimeConfirmationKeys";
 import { revealRuntimeConfirmation } from "./runtimeConfirmation";
 import { readWorkAreaPosition } from "./workAreaPosition";
-import { noticeRuntimeSessionReplaced } from "./runtimeSessionReplacedNotice";
+import {
+  closeOutdatedNotice,
+  noticeRuntimeSessionReplaced,
+  showStartError,
+} from "./runtimeSessionReplacedNotice";
 
 function latestActorHasResumeFailure(groupId: string, actorId: string): boolean {
   if (useGroupStore.getState().selectedGroupId !== groupId) return false;
@@ -81,6 +85,7 @@ export function useActorActions(groupId: string) {
       const origin = readWorkAreaPosition();
       const starting = !isRunning && !actor.external_session_id;
       const signInError = starting ? signInErrorOf(groupId, actor.id) : null;
+      if (starting) closeOutdatedNotice(groupId, actor.id);
       changeActorBusy(groupId, actor.id, 1);
       try {
         const resp = isRunning
@@ -96,10 +101,14 @@ export function useActorActions(groupId: string) {
             isRunning ||
             !latestActorHasResumeFailure(groupId, actor.id)
           ) {
-            showError(
-              formatDaemonError(resp.error),
-              starting ? signInOrigin(groupId, actor.id, resp.error?.code) : undefined,
-            );
+            if (starting)
+              showStartError(
+                groupId,
+                actor.title || actor.id,
+                resp.error,
+                signInOrigin(groupId, actor.id, resp.error?.code),
+              );
+            else showError(formatDaemonError(resp.error));
           }
           return;
         }
@@ -133,6 +142,7 @@ export function useActorActions(groupId: string) {
       if (!beginActorAction(actorActionInFlightRef, actionKey)) return;
       const origin = readWorkAreaPosition();
       const signInError = signInErrorOf(groupId, actor.id);
+      closeOutdatedNotice(groupId, actor.id);
       changeActorBusy(groupId, actor.id, 1);
       try {
         const resp = await api.restartActor(groupId, actor.id);
@@ -140,8 +150,10 @@ export function useActorActions(groupId: string) {
           await Promise.all([refreshActors(groupId), refreshGroups()]);
           const awaitingConfirmation = revealRuntimeConfirmation(groupId, actor.id, origin);
           if (awaitingConfirmation || !latestActorHasResumeFailure(groupId, actor.id)) {
-            showError(
-              formatDaemonError(resp.error),
+            showStartError(
+              groupId,
+              actor.title || actor.id,
+              resp.error,
               signInOrigin(groupId, actor.id, resp.error?.code),
             );
           }
@@ -157,7 +169,7 @@ export function useActorActions(groupId: string) {
         changeActorBusy(groupId, actor.id, -1);
       }
     },
-    [groupId, changeActorBusy, showError, refreshActors, refreshGroups],
+    [groupId, changeActorBusy, refreshActors, refreshGroups],
   );
 
   // Start a fresh runtime session with the actor's current settings.
@@ -167,13 +179,14 @@ export function useActorActions(groupId: string) {
       const actionKey = JSON.stringify([groupId, actor.id]);
       if (!beginActorAction(actorActionInFlightRef, actionKey)) return;
       const origin = readWorkAreaPosition();
+      closeOutdatedNotice(groupId, actor.id);
       changeActorBusy(groupId, actor.id, 1);
       try {
         const resp = await api.newActorSession(groupId, actor.id);
         if (!resp.ok) {
           await Promise.all([refreshActors(groupId), refreshGroups()]);
           revealRuntimeConfirmation(groupId, actor.id, origin);
-          showError(formatDaemonError(resp.error));
+          showStartError(groupId, actor.title || actor.id, resp.error);
         } else {
           clearStreamingEventsForActor(actor.id, groupId);
           await Promise.all([refreshActors(groupId), refreshGroups()]);
@@ -185,14 +198,7 @@ export function useActorActions(groupId: string) {
         changeActorBusy(groupId, actor.id, -1);
       }
     },
-    [
-      groupId,
-      changeActorBusy,
-      showError,
-      refreshActors,
-      refreshGroups,
-      clearStreamingEventsForActor,
-    ],
+    [groupId, changeActorBusy, refreshActors, refreshGroups, clearStreamingEventsForActor],
   );
 
   // Remove actor

@@ -846,6 +846,8 @@ Install the current package (`npm install -g @earendil-works/pi-coding-agent`) a
 cccc actor add pi-worker --runtime pi
 ```
 
+If Pi refuses a chat message before starting, for example because it cannot find a model or an API key, the chat marks it as not delivered, with the reason. Run `pi` on the CCCC host and set it up, choose **Relaunch** for the agent, then retry the message.
+
 The same adapter is available to Chet and the resident global Secretary. There is no separate RPC mode switch or native-terminal attachment: use the existing structured workspace for output, cancellation and extension questions. A native Pi terminal can be launched as an ordinary `custom` Runtime, but that does not provide CCCC's Pi managed controls.
 
 CCCC owns `--mode rpc`, the working directory, session ID, instructions and its session-local MCP registration. Model/provider/thinking options remain configurable. Startup and read-only inspection send no model prompt. A prompt response is admission only; completion comes from `agent_settled`, including aborted or failed outcomes. Provider retries/compaction must not turn `agent_end` into premature completion. Cancellation clears queued input before aborting the exact owned turn. Pi can acknowledge an abort while an unresolved preflight is still pending; cancellation before confirmed provider execution therefore invalidates and stops that process rather than reusing it. The attempted receipt remains and uncertain work is not replayed. Pi's uncorrelated steering command is not exposed as safe exact-turn steering.

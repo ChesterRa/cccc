@@ -47,7 +47,11 @@ import {
 import { commandOverrideForRuntime, formatRuntimeCommand } from "./runtimeProfileControlsModel";
 import { revealRuntimeConfirmation } from "../../hooks/runtimeConfirmation";
 import { isCurrentWorkAreaPosition, readWorkAreaPosition } from "../../hooks/workAreaPosition";
-import { noticeRuntimeSessionReplaced } from "../../hooks/runtimeSessionReplacedNotice";
+import {
+  closeOutdatedNotice,
+  noticeOutdatedMember,
+  noticeRuntimeSessionReplaced,
+} from "../../hooks/runtimeSessionReplacedNotice";
 
 export function useAppModalActorActions(args: {
   selectedGroupId: string;
@@ -657,11 +661,18 @@ export function useAppModalActorActions(args: {
       }
 
       if (options.restart) {
+        closeOutdatedNotice(targetGroupId, actorId);
         const restartResp =
           grokBotUrl !== undefined
             ? await api.startActor(targetGroupId, actorId)
             : await api.restartActor(targetGroupId, actorId);
-        if (!restartResp.ok) {
+        const name = nextTitle || actorId;
+        if (restartResp.ok) {
+          confirmationResult = restartResp.result;
+          noticeRuntimeSessionReplaced(name, restartResp.result);
+        } else if (
+          !noticeOutdatedMember(targetGroupId, name, restartResp.error, t("common:saved"))
+        ) {
           const reason = formatDaemonError(restartResp.error);
           // The settings are saved; only the start was refused, for a command
           // the user changes in this editor or a change the saved conversation
@@ -673,8 +684,6 @@ export function useAppModalActorActions(args: {
               : reason,
           );
         }
-        confirmationResult = restartResp.result;
-        noticeRuntimeSessionReplaced(String(editingActor.title || actorId), restartResp.result);
       }
 
       await refreshActors(targetGroupId);

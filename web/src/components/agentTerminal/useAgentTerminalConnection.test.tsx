@@ -724,11 +724,12 @@ it.each(["daemon_unavailable", "actor_not_running"])(
       } as unknown as Terminal,
     };
     let controls: ReturnType<typeof useAgentTerminalConnection>;
-    function Probe() {
+    const shown: string[] = [];
+    function Probe({ activated = true, isRunning = true }) {
       const [reconnectTrigger, setReconnectTrigger] = useState(0);
       controls = useAgentTerminalConnection({
-        activated: true,
-        isRunning: true,
+        activated,
+        isRunning,
         isHeadless: false,
         groupId: "g1",
         actorId: "a",
@@ -743,6 +744,7 @@ it.each(["daemon_unavailable", "actor_not_running"])(
         setTerminalSignal: vi.fn(),
         clearTerminalSignal: vi.fn(),
       });
+      shown.push(controls.connectionStatus);
       return null;
     }
     // The Web server accepts the socket, then the daemon refuses the attach and the socket closes.
@@ -763,8 +765,11 @@ it.each(["daemon_unavailable", "actor_not_running"])(
     document.body.append(host);
     const root = createRoot(host);
     try {
-      await act(async () => root.render(<Probe />));
-      await refuse(sockets[0]);
+      // Nothing is lost yet in a terminal not opened before, or whose agent stopped and came back.
+      for (const step of [{ activated: false }, {}, { isRunning: false }, {}])
+        await act(async () => root.render(<Probe {...step} />));
+      expect(shown).not.toContain("disconnected");
+      await refuse(sockets[sockets.length - 1]);
       for (let attempt = 0; attempt < 10; attempt++) {
         await act(async () => vi.advanceTimersByTimeAsync(30000));
         await refuse(sockets[sockets.length - 1]);

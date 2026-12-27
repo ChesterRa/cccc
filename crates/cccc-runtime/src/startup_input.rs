@@ -280,7 +280,9 @@ pub(crate) fn ready(runtime: ActorRuntime, rows: &[String]) -> bool {
         ActorRuntime::Copilot => {
             // Copilot 1.0.120 has been observed with either an empty `❯` between rules
             // or an empty shaded block with a lone `┃`.
-            (bordered_input(&lines, "❯") || block_input(&lines)) && !has("Confirm folder trust")
+            (bordered_input(&lines, "❯") || block_input(&lines))
+                && !has("Confirm folder trust")
+                && !has("Please use /login to sign in")
         }
         ActorRuntime::Cline => {
             // The empty input's hint follows Cline's act or plan mode.
@@ -725,6 +727,26 @@ mod tests {
     }
 
     #[test]
+    fn copilot_empty_input_waits_until_the_sign_in_notice_clears() {
+        let terminal = crate::session_history::SessionHistory::new(None).expect("terminal");
+        let ready = || {
+            terminal
+                .startup_input_ready(ActorRuntime::Copilot)
+                .expect("screen")
+        };
+        terminal
+            .push(
+                "Please use /login to sign in to use Copilot\r\nRun on: This computer\r\n──────────\r\n❯\r\n──────────"
+                    .as_bytes(),
+            )
+            .expect("signed out");
+        assert!(!ready());
+        // Erase only the notice. The empty input on the same terminal is now usable.
+        terminal.push(b"\x1b[H\x1b[2K").expect("erase notice");
+        assert!(ready());
+    }
+
+    #[test]
     fn copilot_signed_in_block_input_is_ready_only_when_whole_and_empty() {
         // Copilot 1.0.120 signed in at 120 columns: "╻" and 119 "▄", a lone "┃",
         // "╹" and 119 "▀" (12-05 screen).
@@ -738,6 +760,10 @@ mod tests {
         assert!(!screen(
             ActorRuntime::Copilot,
             &format!("Confirm folder trust\n{ready_screen}")
+        ));
+        assert!(!screen(
+            ActorRuntime::Copilot,
+            &format!("Please use /login to sign\nin to use Copilot\n{ready_screen}")
         ));
         assert!(!screen(
             ActorRuntime::Copilot,

@@ -1166,31 +1166,76 @@ mod structured_admission {
         );
     }
 
+    fn isolated_opencode(test: &str) -> bool {
+        if std::env::var_os("OPENCODE_ACTOR_FIXTURE_CHILD").is_some() {
+            return false;
+        }
+        let temp = tempfile::tempdir().expect("isolated Actor launcher");
+        let launcher = temp.path().join("cccc");
+        std::fs::write(&launcher, "#!/bin/sh\nexit 1\n").expect("offline MCP launcher");
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700))
+            .expect("launcher executable");
+        let name =
+            format!("ops::local_headless::supervisor_managed_tests::structured_admission::{test}");
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", &name, "--nocapture"])
+            .env("OPENCODE_ACTOR_FIXTURE_CHILD", "1")
+            .env("CCCC_LAUNCHER_PATH", launcher)
+            .env("HOME", temp.path().join("home"))
+            .env("CCCC_HOME", temp.path().join("cccc-home"))
+            .env("CODEX_HOME", temp.path().join("codex"))
+            .output()
+            .expect("Actor fixture child");
+        crate::ops::isolated_test::assert_one_passed(output, test);
+        true
+    }
+
+    #[test]
+    fn an_old_opencode_launcher_leaves_the_saved_conversation_ready_for_group_start() {
+        if isolated_opencode(
+            "an_old_opencode_launcher_leaves_the_saved_conversation_ready_for_group_start",
+        ) {
+            return;
+        }
+        let f = Fixture::with_runtime(ActorRuntime::Opencode);
+        let stopped = f.request("group_stop", json!({"by":"user"}));
+        assert!(stopped.ok, "{:?}", stopped.error);
+        let receipt = || {
+            crate::ops::runtime_session::snapshot(&f.home, &f.group.group_id, "worker")
+                .expect("receipt")
+                .expect("saved conversation")
+        };
+        let original = receipt();
+        assert_eq!(original["provider_session_id"], "ses_chet_fixture");
+        let root = f.temp.path().join("opencode-events");
+        let marker = root.join("old-launcher");
+        std::fs::write(&marker, "").expect("old OpenCode");
+        let error = f
+            .request("group_start", json!({"by":"user"}))
+            .error
+            .expect("no member started");
+        assert_eq!(error.code, "actors_not_started");
+        assert_eq!(
+            error.details["failed_actors"],
+            json!([{"actor_id":"worker","reason":"command_outdated"}])
+        );
+        assert_eq!(receipt(), original);
+        assert!(!root.join("resumed").exists());
+        std::fs::remove_file(marker).expect("update OpenCode");
+        let started = f.request("group_start", json!({"by":"user"}));
+        assert!(started.ok, "{:?}", started.error);
+        assert!(started.result.get("failed_actors").is_none());
+        assert_eq!(
+            std::fs::read_to_string(root.join("resumed")).expect("resume"),
+            "ses_chet_fixture"
+        );
+        assert_eq!(receipt()["captured_from"], "opencode_managed_session_load");
+        assert_eq!(receipt()["status"], "usable");
+    }
+
     #[test]
     fn opencode_actor_delivery_uses_ordinary_input_on_its_bound_session() {
-        if std::env::var_os("OPENCODE_ACTOR_FIXTURE_CHILD").is_none() {
-            let temp = tempfile::tempdir().expect("isolated Actor launcher");
-            let launcher = temp.path().join("cccc");
-            std::fs::write(&launcher, "#!/bin/sh\nexit 1\n").expect("offline MCP launcher");
-            std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700))
-                .expect("launcher executable");
-            let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
-                .args(["--exact", "ops::local_headless::supervisor_managed_tests::structured_admission::opencode_actor_delivery_uses_ordinary_input_on_its_bound_session", "--nocapture"])
-                .env("OPENCODE_ACTOR_FIXTURE_CHILD", "1")
-                .env("CCCC_LAUNCHER_PATH", launcher)
-                .env("HOME", temp.path().join("home"))
-                .env("CCCC_HOME", temp.path().join("cccc-home"))
-                .env("CODEX_HOME", temp.path().join("codex"))
-                .output().expect("Actor fixture child");
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(
-                output.status.success()
-                    && stdout
-                        .lines()
-                        .any(|line| line.starts_with("test result: ok. 1 passed;")),
-                "Actor fixture failed or did not run:\n{stdout}\n{stderr}"
-            );
+        if isolated_opencode("opencode_actor_delivery_uses_ordinary_input_on_its_bound_session") {
             return;
         }
         let fixture = Fixture::with_runtime(ActorRuntime::Opencode);

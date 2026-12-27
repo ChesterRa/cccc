@@ -10,6 +10,33 @@ pub(crate) struct Resume {
     pub(crate) attempted: bool,
 }
 
+/// Keep the normal write-before-send rule. Only an unused Actor session
+/// whose proposed JSONL is absent both times can return to its empty state.
+pub(crate) struct FirstPrompt(Value);
+
+impl FirstPrompt {
+    pub(crate) fn mark(receipt: &super::native_acp::PromptReceipt) -> io::Result<Option<Self>> {
+        Ok(receipt.record_attempt()?.map(Self).filter(Self::empty))
+    }
+
+    fn empty(&self) -> bool {
+        let Some(path) = self.0["session_file"].as_str().map(Path::new) else {
+            return false;
+        };
+        path.parent().is_some_and(Path::is_dir)
+            && path
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    }
+
+    pub(crate) fn refused(self, receipt: &super::native_acp::PromptReceipt) -> io::Result<bool> {
+        if !self.empty() {
+            return Ok(false);
+        }
+        receipt.undo_pi_attempt(self.0)
+    }
+}
+
 /// The identity a receipt is matched by, and the parts of its fingerprint
 /// taken from the same reading of the provider environment.
 pub(crate) fn launch(
@@ -490,6 +517,43 @@ mod tests {
             cccc_core::fs::read_json::<Value>(&path).expect("unchanged"),
             stored
         );
+    }
+
+    #[test]
+    fn pi_refusal_never_clears_a_replaced_mark_or_an_existing_history() {
+        use crate::ops::runtime_session::native_acp::PromptReceipt;
+        let temp = tempfile::tempdir().expect("home");
+        let path = temp.path().join("receipt.json");
+        let file = temp.path().join("session.jsonl");
+        let id = uuid::Uuid::new_v4().to_string();
+        let save = || {
+            record(&path, &json!({}), None, &id, &file, false, "").expect("fresh receipt");
+            PromptReceipt::actor(path.clone(), id.clone(), false)
+        };
+        let receipt = save();
+        let first = FirstPrompt::mark(&receipt)
+            .expect("write attempt")
+            .expect("fresh");
+        let mut newer: Value = cccc_core::fs::read_json(&path).expect("attempt");
+        newer["status"] = json!("resume_failed");
+        cccc_core::fs::write_json(&path, &newer).expect("later change");
+        assert!(!first.refused(&receipt).expect("changed"));
+        assert_eq!(
+            cccc_core::fs::read_json::<Value>(&path).expect("untouched"),
+            newer
+        );
+        assert!(receipt.resumable());
+        let receipt = save();
+        std::fs::write(&file, b"history").expect("history");
+        assert!(
+            FirstPrompt::mark(&receipt)
+                .expect("existing file")
+                .is_none()
+        );
+        assert!(receipt.resumable());
+        std::fs::remove_file(&file).expect("simulate a lost history");
+        let stale = PromptReceipt::actor(path, id, false);
+        assert!(FirstPrompt::mark(&stale).expect("prior attempt").is_none());
     }
 
     #[test]

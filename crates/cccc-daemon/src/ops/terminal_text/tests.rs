@@ -21,3 +21,12 @@ fn carriage_return_overwrites_the_current_line() {
 fn wide_characters_keep_terminal_cursor_columns_aligned() {
     assert_eq!(render("你好\u{1b}[1;5HX", true), "你好X");
 }
+
+#[test]
+fn character_set_escapes_leave_no_letter_behind() {
+    let text = "\u{1b}(B\u{1b}[mdone\u{1b}(0\u{1b})B\u{1b}#8\u{1b}$(C!\u{1b}(B";
+    assert_eq!(render(text, false), "done!");
+    // A cut sequence takes nothing that follows it.
+    assert_eq!(render("a\u{1b}(\nb", false), "a\nb");
+    assert_eq!(render("a\u{1b}(", false), "a");
+}

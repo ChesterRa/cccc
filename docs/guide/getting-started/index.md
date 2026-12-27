@@ -10,7 +10,7 @@ English | [简体中文](./index-zh)
 
 From nothing to two agents checking each other's work, in about ten minutes.
 
-## 1. What you need
+## 1. What you need {#what-you-need}
 
 - **A computer:** Windows x86-64, a Mac with Apple silicon (macOS 11 or later), or Linux x86-64
   (glibc 2.28 or later).
@@ -19,6 +19,10 @@ From nothing to two agents checking each other's work, in about ten minutes.
   [Many others](../runtimes) work too.
 
 CCCC itself needs no database, Docker, Python or account.
+
+If CCCC is already open, choose **Check again** after you have installed and signed in. If it still
+does not find the tool, wait until your other Groups have finished their work, quit CCCC, and start it
+from a new terminal in which the tool's command works.
 
 ## 2. Install CCCC {#installation}
 
@@ -96,6 +100,21 @@ the installation, and the [FAQ](../faq) covers the common cases. If you are stil
 - [Do all of this from a terminal](./cli) ([简体中文](./cli-zh), [日本語](./cli-ja))
 - [What to use it for](../use-cases), and
   [when one agent is enough](../faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools)
+
+## A CLI is too old {#update-your-cli}
+
+If CCCC says that an agent's CLI is too old, update it on the computer that runs CCCC and start the
+agent again. The other agents can work meanwhile.
+
+| CLI | CCCC needs | How to update |
+| --- | --- | --- |
+| Claude Code | 2.1.259 or later | Run `claude update`. If you installed it with npm, Homebrew, WinGet or another package manager, [update it there](https://code.claude.com/docs/en/setup#update-claude-code). |
+| OpenCode | 2.1.4 or later | Version 2: run `opencode upgrade`. Version 1: [install version 2](https://opencode.ai/docs/) with the official script, which replaces it. If a package manager installed version 1, remove it there first. OpenCode explains [what changes](https://opencode.ai/docs/migrate-v1/). |
+| Pi | 1.1.0 or later | Its package has a new name: remove `@mariozechner/pi-coding-agent`, then install `@earendil-works/pi-coding-agent`. |
+
+If CCCC then says that the command was not found, try the command in a new terminal on the computer
+running CCCC. If it works there, wait until your other Groups have finished their work, quit CCCC, and
+start it from that terminal.
 
 ## Other ways to install
 

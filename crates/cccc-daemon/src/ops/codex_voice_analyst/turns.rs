@@ -99,6 +99,17 @@ impl AnalystSession {
         delegation_id: &str,
         text: &str,
     ) -> io::Result<TurnReceipt> {
+        self.start_turn_with_sources(expected_generation, delegation_id, text, &[])
+            .await
+    }
+
+    pub(crate) async fn start_turn_with_sources(
+        &self,
+        expected_generation: &str,
+        delegation_id: &str,
+        text: &str,
+        sources: &[cccc_contracts::Event],
+    ) -> io::Result<TurnReceipt> {
         self.require_generation(expected_generation)?;
         let delegation_id = required_value(delegation_id, "delegation_id")?;
         let text = required_value(text, "text")?;
@@ -157,12 +168,16 @@ impl AnalystSession {
                 protocol.start_prompt(delegation_id, text).await
             }
             ManagedProtocol::Pi(protocol) => protocol
-                .start_prompt(&self.thread_id, delegation_id, text)
+                .start_prompt(&self.thread_id, delegation_id, text, sources)
                 .await,
         };
         let turn_id = match turn_result {
             Ok(turn_id) => turn_id,
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+            // An explicit retry of a rejected chat has the same delegation ID.
+            Err(error)
+                if error.kind() == io::ErrorKind::WouldBlock
+                    || PiPromptRejected::confirmed(&error) =>
+            {
                 return Err(error);
             }
             Err(error) => {

@@ -37,8 +37,13 @@ impl PromptReceipt {
         self.attempted.load(Ordering::Acquire)
     }
     pub(crate) fn mark_attempted(&self) -> std::io::Result<()> {
+        self.record_attempt().map(drop)
+    }
+
+    /// Return the exact record written by a first attempt, never a resumed one.
+    pub(super) fn record_attempt(&self) -> std::io::Result<Option<Value>> {
         if self.resumable() {
-            return Ok(());
+            return Ok(None);
         }
         let mut value: Value = cccc_core::fs::read_json(&self.path)?;
         if value[self.id_field].as_str() != Some(self.id.as_str()) {
@@ -46,11 +51,27 @@ impl PromptReceipt {
                 "ACP prompt receipt belongs to a different session",
             ));
         }
+        let first = value[self.attempted_field] == false;
         value[self.attempted_field] = json!(true);
         value["updated_at"] = json!(utc_now());
         cccc_core::fs::write_json(&self.path, &value)?;
         self.attempted.store(true, Ordering::Release);
-        Ok(())
+        Ok(first.then_some(value))
+    }
+
+    /// Only Pi can prove a first prompt was rejected before starting.
+    pub(super) fn undo_pi_attempt(&self, mut marked: Value) -> std::io::Result<bool> {
+        if marked["transport"] != "pi_rpc"
+            || marked["provider_session_id"] != self.id
+            || cccc_core::fs::read_json::<Value>(&self.path)? != marked
+        {
+            return Ok(false);
+        }
+        marked["attempted"] = json!(false);
+        marked["updated_at"] = json!(utc_now());
+        cccc_core::fs::write_json_committed(&self.path, &marked)?;
+        self.attempted.store(false, Ordering::Release);
+        Ok(true)
     }
 }
 

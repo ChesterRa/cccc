@@ -1,8 +1,15 @@
 import i18n from "../i18n";
 import { useUIStore } from "../stores";
-import { errorReadingMs } from "../stores/useUIStore";
+import { errorReadingMs, type ErrorOrigin, type UINotice } from "../stores/useUIStore";
 import type { ActorRuntimeActionResult } from "../services/api/actors";
 import { SESSION_REPLACED_REASONS } from "../components/AgentTab.model";
+import { formatDaemonError } from "../utils/daemonErrorText";
+
+/** Written out whole, so that the check of our links into the docs finds them. */
+const UPDATE_GUIDE = "https://chesterra.github.io/cccc/guide/getting-started/#update-your-cli";
+const UPDATE_GUIDE_ZH =
+  "https://chesterra.github.io/cccc/guide/getting-started/index-zh#update-your-cli";
+const OUTDATED = "command_outdated";
 
 type Replaced = NonNullable<ActorRuntimeActionResult["runtime_session_replaced"]>;
 
@@ -33,6 +40,22 @@ export function noticeRuntimeSessionReplaced(name: string, result: unknown): voi
   if (message) useUIStore.getState().showNotice({ message });
 }
 
+/** The members a start left out: a Group start lists them in its result or its error, the start
+ * of one member in its error. */
+function failedActors(reported: unknown): { actorId: string; reason: string }[] {
+  const failed =
+    reported && typeof reported === "object"
+      ? (reported as { failed_actors?: unknown }).failed_actors
+      : undefined;
+  return (Array.isArray(failed) ? failed : []).flatMap((entry) => {
+    const { actor_id: actorId, reason } = (entry && typeof entry === "object" ? entry : {}) as {
+      actor_id?: unknown;
+      reason?: unknown;
+    };
+    return typeof actorId === "string" && actorId ? [{ actorId, reason: String(reason) }] : [];
+  });
+}
+
 /**
  * The members a Group start left out, one line each, with why. The start reports them
  * whether the others run or nobody does.
@@ -41,29 +64,79 @@ export function describeFailedActors(
   nameOf: (actorId: string) => string,
   reported: unknown,
 ): string {
-  const failed =
-    reported && typeof reported === "object"
-      ? (reported as { failed_actors?: unknown }).failed_actors
-      : undefined;
-  const lines = (Array.isArray(failed) ? failed : []).flatMap((entry) => {
-    const { actor_id: actorId, reason } = (entry && typeof entry === "object" ? entry : {}) as {
-      actor_id?: unknown;
-      reason?: unknown;
-    };
-    if (typeof actorId !== "string" || !actorId) return [];
+  const failed = failedActors(reported);
+  const lines = failed.map(({ actorId, reason }) => {
     const name = nameOf(actorId);
     // The daemon's list is open: a reason this build has no words for is left out.
-    const key = `layout:groupRun.notStartedReason.${String(reason)}`;
+    const key = `layout:groupRun.notStartedReason.${reason}`;
     return i18n.exists(key)
       ? i18n.t("layout:groupRun.notStarted", { name, reason: i18n.t(key) })
       : i18n.t("layout:groupRun.notStartedUnknown", { name });
   });
-  if (!lines.length) return "";
+  // An outdated CLI is the whole reason; for the others the member's own start says more.
+  const unexplained = failed.filter(({ reason }) => reason !== OUTDATED).length;
   // Two texts, not plural forms: Chinese and Japanese have one form for every count.
-  lines[lines.length - 1] += i18n.t(
-    lines.length === 1 ? "layout:groupRun.notStartedHint" : "layout:groupRun.notStartedHintEach",
-  );
+  if (unexplained)
+    lines[lines.length - 1] += i18n.t(
+      lines.length === 1 ? "layout:groupRun.notStartedHint" : "layout:groupRun.notStartedHintEach",
+    );
   return lines.join("\n");
+}
+
+let outdated: { groupId: string; actorIds: string[]; notice: UINotice } | null = null;
+
+/** Another start answers anew for its members, so what an earlier one said about them goes. */
+export function closeOutdatedNotice(groupId: string, actorId?: string): void {
+  if (outdated?.groupId !== groupId || (actorId && !outdated.actorIds.includes(actorId))) return;
+  useUIStore.getState().dismissNotice(outdated.notice);
+  outdated = null;
+}
+
+/**
+ * Shows a message about members whose CLI is too old with a key to the guide's way of updating
+ * it, until it is closed. False when that kept nobody from starting.
+ */
+export function noticeOutdatedCli(groupId: string, message: string, reported: unknown): boolean {
+  const failed = failedActors(reported);
+  if (!failed.some(({ reason }) => reason === OUTDATED)) return false;
+  const notice: UINotice = {
+    message,
+    actionLabel: i18n.t("layout:groupRun.howToUpdate"),
+    onAction: () =>
+      window.open(
+        i18n.language.startsWith("zh") ? UPDATE_GUIDE_ZH : UPDATE_GUIDE,
+        "_blank",
+        "noopener,noreferrer",
+      ),
+  };
+  // It names everyone who did not start, so the next try of any of them outdates it.
+  outdated = { groupId, actorIds: failed.map(({ actorId }) => actorId), notice };
+  useUIStore.getState().showNotice(notice);
+  return true;
+}
+
+/** The same for the start of one member, after what the action did before it, if anything. */
+export function noticeOutdatedMember(
+  groupId: string,
+  name: string,
+  error: Parameters<typeof formatDaemonError>[0],
+  done = "",
+): boolean {
+  const message = [done, describeFailedActors(() => name, error?.details)]
+    .filter(Boolean)
+    .join("\n");
+  return noticeOutdatedCli(groupId, message, error?.details);
+}
+
+/** Why one member did not start. */
+export function showStartError(
+  groupId: string,
+  name: string,
+  error: Parameters<typeof formatDaemonError>[0],
+  origin?: ErrorOrigin,
+): void {
+  if (!noticeOutdatedMember(groupId, name, error))
+    useUIStore.getState().showError(formatDaemonError(error), origin);
 }
 
 /**
@@ -71,6 +144,7 @@ export function describeFailedActors(
  * because their runtime is retired and each member whose start began a new conversation.
  */
 export function noticeGroupStart(
+  groupId: string,
   nameOf: (actorId: string) => string,
   result: unknown,
   /** The Group's name when another one is on screen. */
@@ -98,6 +172,7 @@ export function noticeGroupStart(
   const reported = [notStarted, rest].filter(Boolean).join("\n");
   if (!reported) return;
   const message = elsewhere ? `${elsewhere}: ${reported}` : reported;
+  if (noticeOutdatedCli(groupId, message, result)) return;
   // Someone is missing: leave as long to read it as an error of this length gets.
   const durationMs = notStarted ? errorReadingMs(message) : undefined;
   useUIStore.getState().showNotice({ message, durationMs });

@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import actorsEn from "../../i18n/locales/en/actors.json";
 import chatEn from "../../i18n/locales/en/chat.json";
 import commonEn from "../../i18n/locales/en/common.json";
 import { MessageBubble } from "../MessageBubble";
@@ -20,9 +21,37 @@ beforeAll(async () => {
       lng: "en",
       fallbackLng: "en",
       defaultNS: "chat",
-      resources: { en: { chat: chatEn, common: commonEn } },
+      resources: { en: { actors: actorsEn, chat: chatEn, common: commonEn } },
       interpolation: { escapeValue: false },
     });
+});
+
+it("shows the stopped member's sign-in step on an ordinary send", () => {
+  const render = (readOnly: boolean) =>
+    renderToStaticMarkup(
+      <I18nextProvider i18n={i18n}>
+        <MessageFooter
+          event={{ id: "first", group_id: "local", by: "user", kind: "chat.message", data: {} }}
+          obligationSummary={null}
+          visibleReadStatusEntries={[]}
+          readPreviewEntries={[]}
+          readPreviewOverflow={0}
+          readOnly={readOnly}
+          isDark={false}
+          onShowRecipients={vi.fn()}
+          replyAttention={{
+            confirmations: [
+              { id: "coder", runtime: "grok", paused: "runtimeGrokLoginPaused", open: vi.fn() },
+            ],
+          }}
+          displayNameMap={new Map([["coder", "Reviewer"]])}
+        />
+      </I18nextProvider>,
+    );
+  expect(render(false)).toContain(
+    "Reviewer · Sign in to Grok. This message is waiting. Open terminal",
+  );
+  expect(render(true)).toBe("");
 });
 
 it("waits eight seconds for this terminal, then opens it without a new event", async () => {
@@ -60,7 +89,7 @@ it("waits eight seconds for this terminal, then opens it without a new event", a
     });
     const button = host.querySelector("button");
     expect(button?.textContent).toContain(
-      "Reviewer is not ready yet and may need you to sign in. Open its terminal",
+      "Reviewer is not ready yet. It may be waiting for you to sign in or confirm something. Open its terminal",
     );
     button?.click();
     expect(open).toHaveBeenCalledOnce();

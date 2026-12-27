@@ -1,16 +1,18 @@
 use serde::{Deserialize, Serialize};
 
-/// Why a member's own process certainly never came up during a Group start.
+/// Why a member's own process certainly never came up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NotStarted {
     /// The launch looked for the member's command and found none.
     #[serde(rename = "command_not_found")]
     Command,
-    /// The operating system refused to create the process, or CCCC established
-    /// before creating it that an OMP member has a conflicting or unreadable
-    /// MCP configuration or that its conversation is open elsewhere.
+    /// The operating system refused the launch, or a prerequisite such as a
+    /// version check or OMP configuration check failed before launch.
     #[serde(rename = "process_not_started")]
     Process,
+    /// The member's program reported a version below the required minimum.
+    #[serde(rename = "command_outdated")]
+    Outdated,
     /// The member's CLI ran and refused the CCCC MCP entry.
     #[serde(rename = "cccc_setup_failed")]
     Setup,
@@ -25,7 +27,7 @@ impl NotStarted {
     const fn text(self) -> &'static str {
         match self {
             Self::Command => "its command was not found",
-            Self::Process => "its command could not be started",
+            Self::Process | Self::Outdated => "its command could not be started",
             Self::Setup => "its CLI refused the CCCC setup; it may not be signed in",
             Self::Profile => "its profile is missing",
             Self::Project => "its project folder is missing",
@@ -41,7 +43,7 @@ pub fn known<'de, D: serde::Deserializer<'de>>(
     serde_json::Value::deserialize(deserializer).map(|reason| serde_json::from_value(reason).ok())
 }
 
-/// A member a Group start left out. The failure's own message stays with a
+/// A member that did not start. The failure's own message stays with a
 /// start of that member alone: it can hold a whole command line, paths or
 /// another program's output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

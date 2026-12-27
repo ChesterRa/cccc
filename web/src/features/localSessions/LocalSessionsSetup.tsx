@@ -63,6 +63,7 @@ export function LocalSessionsSetup({ onRefreshSessions }: { onRefreshSessions?: 
           ) : (
             <p>{t("localSessions.setupFinish")}</p>
           )}
+          <p>{t("localSessions.setupFirstApproval")}</p>
         </li>
       </ol>
       <div className="space-y-1 border-t border-[var(--glass-border-subtle)] pt-2">

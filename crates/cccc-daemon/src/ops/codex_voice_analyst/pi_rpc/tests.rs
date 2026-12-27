@@ -214,7 +214,7 @@ async fn only_chet_accepts_pi_slash_expansion_without_extra_commands() {
         let mut events = f.client.subscribe();
         let result = f
             .client
-            .start_prompt("fixture-session", "d", "/tpl hello")
+            .start_prompt("fixture-session", "d", "/tpl hello", &[])
             .await;
         if purpose == SessionPurpose::VoiceAnalyst {
             let completed = event(&mut events, "turn/completed").await;
@@ -235,19 +235,86 @@ async fn only_chet_accepts_pi_slash_expansion_without_extra_commands() {
     }
 }
 
+fn source(mode: &str) -> cccc_contracts::Event {
+    let mut event = cccc_contracts::Event::new("chat.message", "pi-group");
+    event.data.insert("message_mode".into(), json!(mode));
+    event
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pi_separates_a_chat_refusal_from_the_empty_session_exception() {
+    use crate::ops::runtime_session::native_acp::PromptReceipt;
+    for (prompt, mode, fresh, rejected) in [
+        ("refuse-preflight", "send", true, true),
+        ("refuse-preflight", "request_reply", true, true),
+        ("refuse-preflight", "mail", true, false),
+        ("refuse-preflight", "send", false, true),
+        ("refuse-preflight", "send+request_reply", true, true),
+        ("refuse-preflight", "send+mail", true, false),
+        ("refuse-preflight", "", true, false),
+        ("refuse-missing", "send", true, false),
+        ("refuse-string", "send", true, false),
+        ("refuse-null", "send", true, false),
+        ("refuse-started", "send", true, false),
+        ("refuse-late", "send", true, false),
+        ("refuse-other-id", "send", true, false),
+        ("refuse-wrong-command", "send", true, false),
+        ("refuse-history", "send", true, true),
+        ("handled", "send", true, false),
+        ("queued", "send", true, false),
+    ] {
+        let mut f = Fixture::for_purpose(SessionPurpose::Actor);
+        let dir = f.temp.path().join("sessions");
+        std::fs::create_dir_all(&dir).expect("session directory");
+        let path = f.temp.path().join("receipt.json");
+        let id = "fixture-session";
+        cccc_core::fs::write_json(
+            &path,
+            &json!({
+                "provider_session_id":id, "transport":"pi_rpc", "attempted":false,
+                "session_file":dir.join("fixture_fixture-session.jsonl"),
+            }),
+        )
+        .expect("receipt");
+        f.client
+            .set_prompt_receipt(PromptReceipt::actor(path.clone(), id.into(), false), fresh);
+        let sources: Vec<_> = mode
+            .split('+')
+            .filter(|s| !s.is_empty())
+            .map(source)
+            .collect();
+        let error = f
+            .client
+            .start_prompt(id, "event", prompt, &sources)
+            .await
+            .expect_err(prompt);
+        assert_eq!(
+            PiPromptRejected::confirmed(&error),
+            rejected,
+            "{prompt} {mode}"
+        );
+        assert!(!error.to_string().contains("private fixture"));
+        let keep = !fresh || prompt != "refuse-preflight";
+        assert_eq!(f.client.resumable(), keep, "{prompt}");
+        let disk: Value = cccc_core::fs::read_json(&path).expect("receipt");
+        assert_eq!(disk["attempted"], keep, "{prompt}");
+        f.stop().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn pi_accepted_handled_queued_and_provider_failure_do_not_fake_success() {
     let f = Fixture::new();
     let mut events = f.client.subscribe();
     assert!(
         f.client
-            .start_prompt("fixture-session", "handled", "handled")
+            .start_prompt("fixture-session", "handled", "handled", &[])
             .await
             .is_err()
     );
     let failed = f
         .client
-        .start_prompt("fixture-session", "failed", "failed")
+        .start_prompt("fixture-session", "failed", "failed", &[])
         .await
         .expect("admit failing provider fixture turn");
     let final_event = event(&mut events, "turn/completed").await;
@@ -260,7 +327,7 @@ async fn pi_accepted_handled_queued_and_provider_failure_do_not_fake_success() {
     );
     assert!(
         f.client
-            .start_prompt("fixture-session", "queued", "queued")
+            .start_prompt("fixture-session", "queued", "queued", &[])
             .await
             .is_err()
     );
@@ -275,7 +342,7 @@ async fn pi_pending_acceptance_and_exact_turn_cancellation_clear_queue_before_ab
     let f = Fixture::new();
     let pending = f
         .client
-        .start_prompt("fixture-session", "pending", "accepted-only");
+        .start_prompt("fixture-session", "pending", "accepted-only", &[]);
     tokio::pin!(pending);
     assert!(
         tokio::time::timeout(Duration::from_millis(80), &mut pending)
@@ -299,7 +366,7 @@ async fn pi_pending_acceptance_and_exact_turn_cancellation_clear_queue_before_ab
     let mut events = f.client.subscribe();
     let id = f
         .client
-        .start_prompt("fixture-session", "hold", "hold")
+        .start_prompt("fixture-session", "hold", "hold", &[])
         .await
         .expect("admit held fixture turn");
     assert_eq!(
@@ -348,7 +415,7 @@ async fn pi_read_retires_expired_dialogs() {
     let f = Fixture::new();
     let mut events = f.client.subscribe();
     f.client
-        .start_prompt("fixture-session", "expired", "dialog-expired")
+        .start_prompt("fixture-session", "expired", "dialog-expired", &[])
         .await
         .expect("admit turn with an already expired dialog");
     let approval = event(&mut events, "cccc/approvalRequired").await;
@@ -383,7 +450,7 @@ async fn pi_only_live_dialogs_count_against_identity_and_capacity() {
     for (prompt, expired_count) in [("dialog-expired-reuse", 1), ("dialog-expired-burst", 65)] {
         let turn = f
             .client
-            .start_prompt("fixture-session", prompt, prompt)
+            .start_prompt("fixture-session", prompt, prompt, &[])
             .await
             .expect("admit turn with expired dialog history");
         for _ in 0..expired_count {
@@ -415,7 +482,7 @@ async fn pi_interaction_tokens_reject_cancelled_provider_id_reuse() {
     let mut events = f.client.subscribe();
     let old = f
         .client
-        .start_prompt("fixture-session", "old", "dialog-old")
+        .start_prompt("fixture-session", "old", "dialog-old", &[])
         .await
         .expect("admit first dialog fixture turn");
     let old_approval = event(&mut events, "cccc/approvalRequired").await;
@@ -431,7 +498,7 @@ async fn pi_interaction_tokens_reject_cancelled_provider_id_reuse() {
         .expect("cancel old dialog fixture turn");
     let new = f
         .client
-        .start_prompt("fixture-session", "new", "dialog-new")
+        .start_prompt("fixture-session", "new", "dialog-new", &[])
         .await
         .expect("admit replacement dialog fixture turn");
     let new_approval = event(&mut events, "cccc/approvalRequired").await;
@@ -477,7 +544,7 @@ async fn pi_foreign_live_user_record_invalidates_instead_of_claiming_owner() {
     let mut events = f.client.subscribe();
     assert!(
         f.client
-            .start_prompt("fixture-session", "owned", "foreign")
+            .start_prompt("fixture-session", "owned", "foreign", &[])
             .await
             .is_err()
     );
@@ -532,11 +599,37 @@ async fn pi_actor_and_secretary_share_control_but_not_receipt_authority() {
     let old_generation = actor.generation().to_owned();
     let id = actor.thread_id().to_owned();
     let mut events = actor.subscribe();
+    // The user can retry the same message in the same process. Both attempts
+    // reach Pi, and neither creates a phantom conversation.
+    for _ in 0..2 {
+        let refusal = actor
+            .start_turn_with_sources(
+                actor.generation(),
+                "delivery",
+                "refuse-preflight",
+                &[source("send")],
+            )
+            .await
+            .expect_err("first prompt refused");
+        assert!(PiPromptRejected::confirmed(&refusal));
+        assert!(!actor.resumable());
+    }
     actor
         .start_turn(actor.generation(), "delivery", "normal")
         .await
         .expect("start Actor fixture delivery");
     event(&mut events, "turn/completed").await;
+    assert!(actor.resumable());
+    let refusal = actor
+        .start_turn_with_sources(
+            actor.generation(),
+            "next",
+            "refuse-preflight",
+            &[source("send")],
+        )
+        .await
+        .expect_err("existing history");
+    assert!(PiPromptRejected::confirmed(&refusal));
     assert!(actor.resumable());
     actor
         .stop(actor.generation())
@@ -669,7 +762,7 @@ async fn pi_late_preflight_dialogs_are_declined_during_queue_clear_and_abort() {
     let mut events = f.client.subscribe();
     let turn = f
         .client
-        .start_prompt("fixture-session", "hold-late", "hold-late")
+        .start_prompt("fixture-session", "hold-late", "hold-late", &[])
         .await
         .expect("admit late-dialog fixture turn");
     f.client
@@ -703,7 +796,7 @@ async fn pi_idle_abort_ack_does_not_release_an_unsettled_prompt_preflight() {
     let mut events = f.client.subscribe();
     let turn = f
         .client
-        .start_prompt("fixture-session", "preflight", "preflight-dialog")
+        .start_prompt("fixture-session", "preflight", "preflight-dialog", &[])
         .await
         .expect("admit unsettled preflight dialog");
     assert_eq!(
@@ -719,7 +812,7 @@ async fn pi_idle_abort_ack_does_not_release_an_unsettled_prompt_preflight() {
     assert!(f.client.permissions().is_empty());
     assert!(
         f.client
-            .start_prompt("fixture-session", "replacement", "normal")
+            .start_prompt("fixture-session", "replacement", "normal", &[])
             .await
             .is_err()
     );

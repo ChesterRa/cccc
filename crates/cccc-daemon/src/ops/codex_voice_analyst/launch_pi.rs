@@ -1,5 +1,7 @@
 use super::super::runtime_session::{adapter, decision::Change, pi, resume_failure};
 use super::*;
+use crate::ops::not_started;
+use cccc_contracts::NotStarted;
 use serde_json::json;
 use std::path::Path;
 use std::time::Duration;
@@ -133,18 +135,18 @@ impl AnalystSession {
             4096,
         )
         .await
-        .map_err(|error| {
-            // The member runs this same program next.
-            let found = Path::new(&command[0]).is_file();
-            crate::ops::not_started::first_process(error, found, |error| error)
+        .map_err(|failure| {
+            // A running --version command is still only a probe. Keep a
+            // refused supervisor or a missing executable distinct.
+            match failure {
+                cccc_runtime::CommandError::Started(error) => not_started::version_probe(error),
+                other => not_started::first_process(other, Path::new(&command[0]).is_file(), |e| e),
+            }
         })?;
-        if !output.status.success() || output.stdout_truncated || !supported_version(&output.stdout)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "Pi requires official @earendil-works/pi-coding-agent 1.1.0 or newer; the legacy @mariozechner package is unsupported",
-            ));
-        }
+        require_supported_version(
+            (output.status.success() && !output.stdout_truncated).then_some(&output.stdout),
+            (!output.stderr_truncated).then_some(&output.stderr),
+        )?;
         let sessions = if let Some((g, a)) = actor {
             let receipt = super::super::runtime_session::pi::receipt_path(home, g, a)?;
             super::super::runtime_session::pi::session_directory(&receipt, a)
@@ -257,7 +259,7 @@ impl AnalystSession {
         };
         let owner = Arc::new(owner);
         let protocol = PiRpcClient::new(stdin, stdout, generation.clone(), id.clone(), purpose);
-        let protocol = match protocol {
+        let mut protocol = match protocol {
             Ok(protocol) => protocol,
             Err(error) => {
                 return resume_failure::finish_launch(
@@ -338,7 +340,7 @@ impl AnalystSession {
                         resumed,
                     )
                 };
-                protocol.set_prompt_receipt(receipt);
+                protocol.set_prompt_receipt(receipt, actor.is_some() && restored.is_none());
             }
             Ok::<(), io::Error>(())
         }
@@ -441,23 +443,28 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-fn supported_version(bytes: &[u8]) -> bool {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return false;
+fn require_supported_version(stdout: Option<&[u8]>, stderr: Option<&[u8]>) -> io::Result<()> {
+    const MINIMUM: (u64, u64, u64) = (1, 1, 0);
+    let version = stdout.and_then(|bytes| {
+        let text = std::str::from_utf8(bytes).ok()?.trim();
+        if text.is_empty() {
+            // Legacy Pi 0.73.1 prints just its version to stderr. That can
+            // explain a refusal, but must never admit a launcher.
+            let line = std::str::from_utf8(stderr?).ok()?.trim();
+            return launch_command::version_number(line).filter(|v| *v < MINIMUM);
+        }
+        launch_command::version_number(text.strip_prefix("pi ").unwrap_or(text))
+    });
+    let reason = match version {
+        Some(version) if version >= MINIMUM => return Ok(()),
+        Some(_) => NotStarted::Outdated,
+        None => NotStarted::Process,
     };
-    let text = text
-        .trim()
-        .strip_prefix("pi ")
-        .unwrap_or(text.trim())
-        .trim_start_matches('v');
-    if text.contains('-') {
-        return false;
-    }
-    let parts = text
-        .split('.')
-        .map(str::parse::<u64>)
-        .collect::<Result<Vec<_>, _>>();
-    parts.is_ok_and(|parts| parts.len() == 3 && (parts[0], parts[1], parts[2]) >= (1, 1, 0))
+    Err(not_started::error(
+        reason,
+        io::ErrorKind::Unsupported,
+        "Pi requires official @earendil-works/pi-coding-agent 1.1.0 or newer; the legacy @mariozechner package is unsupported".into(),
+    ))
 }
 
 fn prepare_command(configured: &[String]) -> io::Result<Vec<String>> {
@@ -674,11 +681,33 @@ mod tests {
 
     #[test]
     fn pi_native_version_and_command_admission_are_explicit() {
-        assert!(supported_version(b"1.1.0\n"));
-        assert!(supported_version(b"pi v1.2.3\n"));
-        assert!(!supported_version(b"0.73.1"));
-        assert!(!supported_version(b"1.0.99"));
-        assert!(!supported_version(b"garbage 1.1.0"));
+        require_supported_version(Some(b"1.1.0\n"), None).expect("minimum");
+        require_supported_version(Some(b"pi v1.2.3\n"), Some(b"0.73.1")).expect("supported");
+        for (output, reason) in [
+            (Some(b"0.73.1".as_slice()), NotStarted::Outdated),
+            (Some(b"1.0.99"), NotStarted::Outdated),
+            (Some(b"garbage 1.1.0"), NotStarted::Process),
+            (Some(b"1.0.0-beta"), NotStarted::Process),
+            (Some(b"vv1.0.0"), NotStarted::Process),
+            (None, NotStarted::Process),
+        ] {
+            let error = require_supported_version(output, None).expect_err("not supported");
+            assert_eq!(not_started::from_io(&error), Some(reason));
+        }
+        for (out, err, reason) in [
+            (
+                Some(b" \n".as_slice()),
+                b"0.73.1\n".as_slice(),
+                NotStarted::Outdated,
+            ),
+            (None, b"0.73.1", NotStarted::Process),
+            (Some(b"unknown"), b"0.73.1", NotStarted::Process),
+            (Some(b""), b"warning\n0.73.1", NotStarted::Process),
+            (Some(b""), b"1.1.0", NotStarted::Process),
+        ] {
+            let error = require_supported_version(out, Some(err)).expect_err("stderr never admits");
+            assert_eq!(not_started::from_io(&error), Some(reason));
+        }
         assert!(
             prepare_command(&[
                 "pi".into(),

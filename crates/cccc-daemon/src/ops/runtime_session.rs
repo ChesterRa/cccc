@@ -49,6 +49,27 @@ const NO_RESUME_VALUES: [&str; 4] = ["0", "false", "no", "off"];
 const MANAGED_RECORD_VERSION: u64 = 2;
 const CODEX_MANAGED_TRANSPORT: &str = "codex_app_server";
 
+/// Validate a saved conversation before running the CLI, but do not record
+/// an attempt until its version check has passed.
+pub(crate) struct ResumePlan<T> {
+    runtime: cccc_contracts::ActorRuntime,
+    original: Map<String, Value>,
+    updated: Map<String, Value>,
+    attempt: T,
+}
+
+impl<T> ResumePlan<T> {
+    pub(crate) fn begin(self, home: &HomeLayout, group: &str, actor: &str) -> std::io::Result<T> {
+        let slot = paths::slot(home, group, actor, self.runtime, None)?;
+        // A delayed probe must never put a superseded receipt back.
+        if slot.document.as_ref() != Some(&self.original) {
+            return Err(decision::Conflict::Settings.into_io());
+        }
+        slot.save(home, group, actor, self.updated, false)?;
+        Ok(self.attempt)
+    }
+}
+
 pub fn remove(home: &HomeLayout, group_id: &str, actor_id: &str) -> std::io::Result<()> {
     paths::selected(home, group_id, actor_id, None)?.remove(home, group_id, actor_id)
 }

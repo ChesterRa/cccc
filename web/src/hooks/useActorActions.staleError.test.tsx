@@ -131,3 +131,38 @@ it("keeps the error when another member starts, or when a newer error arrived me
   expect(useUIStore.getState().errorMsg).toBe(shown);
   expect(useUIStore.getState().errorOrigin).toEqual({ groupId: "g1", actorId: "a" });
 });
+
+it.each([
+  { entry: "Start", run: () => actions.toggleActorEnabled(a, false) },
+  { entry: "Restart", run: () => actions.relaunchActor(a) },
+  { entry: "New session", run: () => actions.startNewActorSession(a) },
+])("$entry says that a CLI is too old until that member's next try", async ({ run }) => {
+  let installed = "1.19.6";
+  const answer = async (_groupId: string, actorId: string) =>
+    actorId === "a" && installed === "1.19.6"
+      ? ({
+          ok: false,
+          error: {
+            code: "io_error",
+            message: "runtime_error: OpenCode 1.19.6 is unsupported",
+            details: { failed_actors: [{ actor_id: "a", reason: "command_outdated" }] },
+          },
+        } as StartReply)
+      : STARTED;
+  vi.spyOn(api, "startActor").mockImplementation(answer);
+  vi.spyOn(api, "restartActor").mockImplementation(answer);
+  vi.spyOn(api, "newActorSession").mockImplementation(answer);
+
+  await act(async () => run());
+  const said = useUIStore.getState().notice;
+  expect(said?.message).toContain("too old");
+  expect(useUIStore.getState().errorMsg).toBe("");
+
+  // Another member's start answers nothing about this one.
+  await act(async () => actions.toggleActorEnabled(b, false));
+  expect(useUIStore.getState().notice).toBe(said);
+
+  installed = "2.6.7";
+  await act(async () => run());
+  expect(useUIStore.getState().notice).toBeNull();
+});

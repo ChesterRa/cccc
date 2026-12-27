@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   recovery: vi.fn(),
   update: vi.fn(),
   release: vi.fn(),
+  tail: vi.fn(),
   refresh: vi.fn(),
   error: vi.fn(),
   access: true,
@@ -88,6 +89,9 @@ vi.mock("../services/api", () => ({
   updateDotsActorConnection: (...args: unknown[]) => mocks.update(...args),
   releaseActorStartupInput: (...args: unknown[]) => mocks.release(...args),
 }));
+vi.mock("../services/api/diagnostics", () => ({
+  fetchTerminalTail: (...args: unknown[]) => mocks.tail(...args),
+}));
 import { AgentTab } from "./AgentTab";
 import { STARTUP_INPUT_WAIT_SHOWN_AFTER_MS } from "../hooks/useStartupInputWaiting";
 
@@ -125,6 +129,7 @@ beforeEach(() => {
   mocks.groupDoc = { group_id: "g_dot", state: "active" };
   vi.useFakeTimers();
   mocks.load.mockResolvedValue(dotsState());
+  mocks.tail.mockResolvedValue({ ok: false });
   mocks.recovery.mockImplementation(async (groupId: string, actorId: string) => ({
     ok: true,
     result: {
@@ -217,6 +222,24 @@ it.each(["pty", "headless"] as const)(
     expect(mocks.launch).toHaveBeenCalledTimes(1);
   },
 );
+
+it("opens what a stopped terminal printed at its end, where the reason stands", async () => {
+  mocks.tail.mockResolvedValue({ ok: true, result: { text: "Welcome\n\nUnable to connect" } });
+  await render(false, {
+    id: "claude",
+    runtime: "claude",
+    runner_effective: "pty",
+    enabled: true,
+    running: false,
+  });
+  // The visit activates the tab, and only then is the output asked for.
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  const printed = host.querySelector("pre")!;
+  expect(printed.textContent).toContain("Unable to connect");
+  // The test has no layout: a browser shows such a box at its end, also when the text grows.
+  expect(printed.parentElement!.className).toMatch(/\bflex-col-reverse\b.*\boverflow-auto\b/);
+});
 
 it("keeps confirmation visible after Actor refresh without adding read-only controls", async () => {
   const waiting: Actor = {

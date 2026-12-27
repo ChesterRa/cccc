@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", async (original) => ({
   ...(await original<typeof import("react-i18next")>()),
-  useTranslation: () => ({ t: mocks.t }),
+  useTranslation: () => ({ t: mocks.t, i18n: { language: "zh" } }),
 }));
 vi.mock("../../services/api", () => ({ addActor: mocks.addActor, startActor: mocks.startActor }));
 vi.mock("../../hooks/useGroupActions", () => ({
@@ -95,18 +95,61 @@ it("offers each agent CLI found here, in the usual order, and never a Web Model"
 });
 
 it.each([
-  ["nothing is found", { runtimes: runtimes() }],
-  ["looking failed", { runtimeDetectionStatus: "error" as const }],
+  ["somebody works here without a CLI", { runtimes: runtimes(), actors: [actor("native")] }],
+  ["looking failed", { runtimes: runtimes(), runtimeDetectionStatus: "error" as const }],
 ])("leaves the usual button in place when %s", async (_, state) => {
   useGroupStore.setState(state);
   await render();
   expect(host.innerHTML).toBe("<i>the form's button</i>");
 });
 
+it("says in an empty Group that no CLI was found, where to get one, and looks again", async () => {
+  let found = () => {};
+  const refreshRuntimes = vi.fn(async () => {});
+  useGroupStore.setState({ runtimes: runtimes(), refreshRuntimes });
+  await render();
+  expect(host.textContent).toContain("quickAddNone");
+  expect(host.textContent).not.toContain("hint");
+  expect(host.querySelector("a")!.getAttribute("href")).toMatch(/index-zh#what-you-need$/);
+  await press("quickAddMore");
+  expect(more).toHaveBeenCalledOnce();
+
+  // Nothing found again: the same sentence would not help.
+  await press("actors:runtimeDetection.recheck");
+  expect(host.textContent).toContain("quickAddStillNone");
+  expect(host.textContent).not.toContain("quickAddNone");
+
+  // It stays in place while it looks, then offers what was installed meanwhile.
+  refreshRuntimes.mockImplementation(() => {
+    useGroupStore.setState({ runtimeDetectionStatus: "loading" });
+    return new Promise<void>((done) => {
+      found = () => {
+        useGroupStore.setState({ runtimes: runtimes("claude"), runtimeDetectionStatus: "ready" });
+        done();
+      };
+    });
+  });
+  await press("actors:runtimeDetection.recheck");
+  expect(host.textContent).toContain("quickAddStillNone");
+  await act(async () => found());
+  expect(keys()).toEqual(["Claude Code", "quickAddMore"]);
+});
+
 it("shows neither keys nor the button while it is still looking", async () => {
   useGroupStore.setState({ runtimeDetectionStatus: "loading" });
   await render();
   expect(host.innerHTML).toBe("");
+});
+
+it("offers DeepSeek once it is installed, not wherever Node could install it", async () => {
+  const deepseek = { name: "deepseek", display_name: "deepseek", available: true } as RuntimeInfo;
+  useGroupStore.setState({ runtimes: [...runtimes("claude"), deepseek] });
+  await render();
+  expect(keys()).toEqual(["Claude Code", "quickAddMore"]);
+  await act(async () =>
+    useGroupStore.setState({ runtimes: [...runtimes("claude"), { ...deepseek, path: "/dsh" }] }),
+  );
+  expect(keys()).toEqual(["Claude Code", "DeepSeek Harness", "quickAddMore"]);
 });
 
 it("lists six and opens the rest in place", async () => {
@@ -142,6 +185,25 @@ it("starts only the new one when somebody is already in, the same CLI included",
   expect(mocks.addActor.mock.calls[0].slice(1, 4)).toEqual(["claude-2", "peer", "claude"]);
   expect(mocks.startActor).toHaveBeenCalledWith("g", "claude-2");
   expect(startGroup).not.toHaveBeenCalled();
+});
+
+it("says how to go on when the second one's CLI is too old", async () => {
+  useGroupStore.setState({ actors: [actor("claude-1")] });
+  mocks.startActor.mockResolvedValue({
+    ok: false,
+    error: {
+      code: "io_error",
+      message: "runtime_error: too old",
+      details: { failed_actors: [{ actor_id: "codex-1", reason: "command_outdated" }] },
+    },
+  });
+  await render();
+  joining = [actor("codex-1")];
+  await press("Codex CLI");
+  expect(useUIStore.getState().errorMsg).toBe("");
+  expect(useUIStore.getState().notice?.message).toContain("codex-1");
+  expect(useUIStore.getState().notice?.onAction).toBeTypeOf("function");
+  useUIStore.getState().dismissNotice();
 });
 
 it("adds Qoder in the mode the form starts with", async () => {

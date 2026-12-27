@@ -24,6 +24,18 @@ pub(in crate::ops::codex_voice_analyst) struct PreparedClaude {
     pub(super) private_values: Vec<String>,
 }
 
+impl PreparedClaude {
+    pub(in crate::ops::codex_voice_analyst) async fn check_version(
+        &self,
+        cwd: &Path,
+    ) -> io::Result<()> {
+        require_supported_version(&self.executable, cwd, &self.launch_environment)
+            .await
+            .map(|_| ())
+            .map_err(crate::ops::not_started::version_probe)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::ops::codex_voice_analyst) fn prepare(
     home: &HomeLayout,
@@ -292,9 +304,7 @@ fn launcher_version(output: &[u8]) -> Option<Version> {
             .strip_suffix(" (Claude Code)")
             .or_else(|| line.strip_prefix("Claude Code "))
             .unwrap_or(line);
-        let number = raw.strip_prefix('v').unwrap_or(raw);
-        let (a, b, c) = parse_version(number)?;
-        (number == format!("{a}.{b}.{c}")).then_some((a, b, c))
+        launch_command::version_number(raw)
     })
 }
 

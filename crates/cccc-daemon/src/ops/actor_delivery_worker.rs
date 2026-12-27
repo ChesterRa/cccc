@@ -1146,6 +1146,10 @@ fn process_managed_batch(
     let outcome = crate::ops::local_headless::submit_batch_marked(
         home, group, actor, &events, cancelled, &started, target,
     );
+    // A refusal by this owner cannot settle an earlier, uncertain handoff.
+    if outcome == super::local_headless::BatchSubmission::PiRejected && !attempted.is_empty() {
+        return settle_managed_batch(jobs, super::local_headless::BatchSubmission::Unconfirmed);
+    }
     if started.load(Ordering::Acquire) {
         attempted.extend(jobs.iter().map(|job| job.event.id.clone()));
     }
@@ -1187,10 +1191,15 @@ fn settle_managed_batch(
         crate::ops::local_headless::BatchSubmission::Accepted(evidence) => {
             finish_jobs(jobs, evidence);
         }
-        crate::ops::local_headless::BatchSubmission::LegacyFailed => {
-            let reason = "DeepSeek ACP turn failed";
+        crate::ops::local_headless::BatchSubmission::LegacyFailed
+        | crate::ops::local_headless::BatchSubmission::PiRejected => {
+            let reason = if outcome == crate::ops::local_headless::BatchSubmission::PiRejected {
+                DeliveryReason::pi_prompt_rejected()
+            } else {
+                DeliveryReason::from("DeepSeek ACP turn failed")
+            };
             for job in jobs {
-                super::actor_delivery::close_rejected(job, &reason.into());
+                super::actor_delivery::close_rejected(job, &reason);
                 tell_sender(job, false);
             }
         }

@@ -10,11 +10,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 args = sys.argv[1:]
+root = Path(os.environ["OPENCODE_FIXTURE_DIR"])
 if "--version" in args:
-    print("2.2.5")
+    print("1.19.6" if (root / "old-launcher").exists() else "2.2.5")
     sys.exit(0)
 
-root = Path(os.environ["OPENCODE_FIXTURE_DIR"])
 root.mkdir(parents=True, exist_ok=True)
 session = "ses_chet_fixture"
 
@@ -110,6 +110,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/info":
             self.reply({"pid": os.getpid(), "version": "2.2.5"})
+        elif self.path == f"/api/session/{session}":
+            (root / "resumed").write_text(session)
+            self.reply({"data": {"id": session, "location": {"directory": str(Path.cwd())}}})
         elif self.path.startswith("/api/mcp?"):
             self.reply({"data": [{"name": "cccc", "status": {"status": "connected"}}]})
         else:

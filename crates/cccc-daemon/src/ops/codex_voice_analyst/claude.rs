@@ -193,8 +193,6 @@ async fn launch_inner(
     resume_selected: &mut bool,
     job_absence_confirmed: &mut bool,
 ) -> io::Result<LaunchedClaude> {
-    command::require_supported_version(&prepared.executable, cwd, &prepared.launch_environment)
-        .await?;
     let live_job = if let Some(session_id) = requested_session_id {
         validate_session_id(session_id)?;
         find_live_job(&prepared.config_dir, session_id).await?

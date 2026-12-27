@@ -4968,9 +4968,12 @@ state and waiting messages. It is absent when empty. `reason` is one of:
 
 - `command_not_found`: the member's program, or one it needs before it can
   start, is not installed or not where the launch looks.
+- `command_outdated`: a managed Claude Code, OpenCode or Pi launcher reported
+  a version below the required minimum before the member started.
 - `process_not_started`: the program is there, but no process was created for it.
-  The operating system refused the launch, or CCCC refused to start an OMP
-  terminal. CCCC refuses if it finds a conflicting `cccc` MCP entry, cannot
+  The operating system refused the launch, CCCC could not verify the required
+  version before launch, or CCCC refused to start an OMP terminal. CCCC
+  refuses the OMP launch if it finds a conflicting `cccc` MCP entry, cannot
   read the MCP configuration as JSON, or finds the conversation open in
   another terminal.
 - `cccc_setup_failed`: its CLI ran and refused the CCCC MCP entry, for example
@@ -5475,6 +5478,18 @@ and historical session data remain readable with their old Runtime and mode.
 linked Profile) or an observed retained session uses a retired Runtime.
 `running` remains the observed process state when available.
 
+When a launch refusal proves the member did not start and it remains stopped
+after rollback, `actor_start`, `actor_restart` and `actor_new_session` include
+that member in `error.details.failed_actors` using the same `{ actor_id, reason }`
+entry as `group_start`. This preserves the individual operation's error code,
+message and other details. A failed rollback takes precedence.
+
+An unsupported or unverifiable launcher version is not a failed attempt to
+resume a conversation. For managed Claude Code, OpenCode and Pi, a refusal
+at this check leaves a usable saved conversation eligible for the next start
+without incrementing its resume failure count. Existing resume pauses and
+conflicts with saved settings still apply.
+
 Start, Restart and New Session return `runtime_retired` before changing
 state when the selected launch configuration is retired. Start also refuses a
 still-retained retired owner. Existing Stop and the switch to an active Runtime
@@ -5613,6 +5628,13 @@ Notes:
 - A managed Actor's native terminal is an attachment, not its provider lifetime. Its exit MUST NOT mark a healthy provider stopped, even before terminal-exit reconciliation. If the provider later exits, CCCC MUST record only the provider exit and MUST NOT also report the detached viewer's exit as an Actor stop. Reconciliation MUST follow the registered owner rather than saved next-launch Runtime settings and MUST NOT detach a replacement terminal. Explicit `actor_start`, writable `term_attach` and message delivery MAY reopen the terminal against the same healthy managed session; status reads and passive viewer attachments MUST NOT start it. A stopped or disconnected provider MUST NOT be restarted by terminal attachment. Confirmed provider process absence alone MUST NOT invalidate a durable Claude conversation receipt; existing identity and transcript validation still govern resume.
 - A daemon-launched actor whose executable is directly identified as `codex` MUST use one daemon-owned Codex app-server thread and MUST attach Codex's writable native TUI to that exact thread. Unsupported subcommands, wrappers, or prompt tails fail explicitly instead of silently selecting another transport. The app-server and TUI MUST receive the same executable, supported user-supplied Codex global arguments, profile/model/provider configuration, and private environment. When the command does not specify web search, CCCC MUST apply its live search default to the app-server alone. The attached TUI uses the thread's search setting. CCCC-owned listener, MCP identity, approval, and sandbox settings remain host-controlled. For both Actors and Voice Analyst, execution-policy overrides MUST be applied to the app-server; the remote TUI MUST attach without approval, sandbox, or shell-environment policy overrides. Stop/start MUST validate the version-2 managed receipt for this runtime, workspace and effective Codex store. A supported model or reasoning change MUST resume the same thread and confirm the selection returned by `thread/resume` before delivery. Legacy Codex receipts MUST NOT be resumed. Before opening or reopening a managed Codex Actor's terminal, CCCC checks the associated app-server account without requesting a token refresh. Unless the provider explicitly requires no OpenAI authentication or reports a recognized account, the terminal starts with automatic input held. The check is bounded. Failure or an unknown result keeps the hold. The current terminal's idle root OSC 7501 report identifying Codex, or an explicit release by the user for that terminal generation, allows queued input. A subsequent account or login notification alone cannot release it. While an otherwise idle Actor awaits startup input its effective working state is `waiting`. A usable thread receipt does not establish terminal readiness. Without a separate session owner, a managed Codex terminal hold proven to have written no input for the current attempt is recorded as retryable non-submission for each affected source. An unknown result MUST NOT be treated as proof of non-submission.
 - A daemon-launched `pi` Actor MUST use the official Pi JSONL RPC surface, with derived `runner=headless`, `runtime_state_source=managed_session` and default Runtime mode; no new RPC mode or native terminal attachment is implied. The resolved executable MUST report Pi 1.1.0 or newer. CCCC owns working directory, session identity, instructions and session-local CCCC MCP registration. Host lookup/initialization/status MUST NOT send a synthetic model prompt. A `prompt` response is command disposition, not task completion: `started` may admit its exact owner; `queued` or `handled` MUST NOT be mistaken for that owner's model result. Completion MUST follow `agent_settled` and its aborted/error outcome rather than `agent_end`; full final messages and streamed deltas MUST belong to the same generation and turn. Unknown admission or lost output MUST NOT be replayed automatically. Cancellation MUST fence the owned turn, clear pending provider input before `abort`, and await settlement before assigning a replacement turn. Pi may acknowledge abort while a preflight is still pending. Unless official `started` disposition or the exact live user record proved provider execution before abort, the session MUST invalidate and its owner MUST stop the process; dialog admission alone MUST NOT justify warm reuse. The attempted receipt remains and no replacement turn may enter that unresolved process. Pi's uncorrelated `steer` MUST NOT be advertised as safe exact-turn steering. On stop/start a Pi Actor MUST verify the same idle session, file and provider home, including effective `PI_CODING_AGENT_DIR`, `HOME` and `USERPROFILE` selectors. Explicit member values take precedence over inherited values. The automatic resume rules below apply to Actors. Failed resume requires an explicit retry or New session. Session-local MCP registration MUST reject a conflicting global/project `cccc` entry or another server name aliasing CCCC's tool prefix without overwriting user configuration. Native permissions and other configured MCP connections remain provider-owned; task-tool restriction is not a filesystem or complete MCP sandbox.
+- For a managed Pi Actor's Send or Request reply, a matching `prompt` response
+  with boolean `success:false`, an error string and no data, received as the
+  first frame before admission or cancellation, confirms preflight refusal.
+  With no earlier uncertain attempt, delivery records `failed`, `retryable:false`
+  and `reason_code:"pi_prompt_rejected"`. Only explicit delivery may retry it.
+  The diagnostic excludes the provider's error text. Mail, notices, `queued`,
+  `handled`, an interrupted response and a lost response do not qualify.
 - For Chet on Pi only, CCCC MUST send the original prompt unchanged. If
   it starts with `/` and Pi has already replied `started` to that prompt,
   the first user `message_start` MAY carry expanded text. To admit a
@@ -6444,7 +6466,14 @@ back selects the conversation the Actor left there. A subsequent successful
   unmanaged TUI sessions, Chet, or the Voice Secretary. The exception for
   empty, never-attempted sessions still applies. A native ACP receipt for
   which no prompt was attempted does not block new settings. For Pi this
-  also requires that the provider has not created the session file.
+  also requires that the provider has not created the session file. The
+  first attempt is recorded before writing to Pi. Only an explicit prompt
+  preflight refusal in the first frame may undo that mark, and only in a
+  newly created Actor session with the same unchanged receipt and no
+  session file before or after the submission. A prior attempt, an existing
+  conversation or an uncertain outcome MUST retain the mark. This session
+  rule also applies to a refused first Mail or notice without changing its
+  delivery or retry rules.
   `CCCC_RUNTIME_RESUME=0` disables automatic resume.
 
 **Launch decision.** Before stopping a running member, retiring a confirmation
@@ -8618,12 +8647,13 @@ using the CCCS contract. `claimed` precedes external I/O; `accepted`, `failed`,
 `ambiguous` or `withdrawn` records the outcome. A transport queue accepting a payload is
 an accepted handoff; it is not a claim that the model understood it. Automatic
 retry is forbidden after `accepted`, `ambiguous` or `withdrawn`. A `failed`
-record with `retryable=false` has used up its automatic retries: automatic
-delivery MUST NOT start it again, and `message_deliver` MAY retry it. An obsolete
+record with `retryable=false` permits no further automatic retries.
+Only an explicit `message_deliver` MAY retry it. An obsolete
 notice is withdrawn only when its owner can establish that no external submission
 occurred; a stranded claim without that evidence remains ambiguous. Concurrent
-claimants treat `claimed` as in-progress. Daemon startup settles claims stranded by the prior
-daemon process to `ambiguous` before attempting runtime recovery.
+claimants treat `claimed` as in-progress. At startup the daemon uses a verified
+retained result, including a confirmed Pi refusal, or waits for a pending owner
+operation. Other stranded claims become `ambiguous` before runtime recovery.
 Automatic catch-up for a Foreman-only Send or an undirected Foreman-only
 notification follows the closure rule in CCCS §6.5, including rechecking the
 receipt when claiming a source. For a Send closed by another member,

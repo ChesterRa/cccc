@@ -3,8 +3,12 @@ import { shouldShowInConversation } from "../hooks/chat/chatTabBasics";
 import { startupInputGeneration } from "../hooks/useStartupInputWaiting";
 import { isConnectMessage, isCrossInstanceInboundMessage } from "./crossInstanceMessages";
 import { isFormalChatMessageEvent } from "./chatSend";
-import { hasRenderableChatMessageContent } from "./ledgerEventHandlers";
-import { localRuntime, reportsError } from "./memberError";
+import {
+  getRecipientActorIdsForEvent,
+  hasRenderableChatMessageContent,
+} from "./ledgerEventHandlers";
+import { localMember, localRuntime, reportsError } from "./memberError";
+import { runtimeConfirmationKeys } from "./runtimeConfirmationKeys";
 
 function localMessage(groupId: string, ev: LedgerEvent): boolean {
   const data = ev.data as ChatMessageData | undefined;
@@ -55,9 +59,26 @@ export function currentRecipientErrors(groupId: string, ev: LedgerEvent, actors:
 
 export type ReplyAttention = {
   errors?: string[];
-  confirmations?: { id: string; runtime?: string; open: () => void }[];
+  confirmations?: { id: string; runtime?: string; paused?: string; open: () => void }[];
   startup?: { id: string; generation: string; open: () => void }[];
 };
+
+/** Use the same explanation as the member's terminal, including a reported sign-in requirement. */
+export function pausedStartup(actor: Actor): string | undefined {
+  if (
+    !actor.runtime_confirmation_paused ||
+    actor.running !== false ||
+    actor.enabled === false ||
+    actor.runtime_retired ||
+    actor.runtime_confirmation_required ||
+    !localMember(actor)
+  )
+    return undefined;
+  return runtimeConfirmationKeys(
+    actor.effective_runtime || actor.runtime,
+    actor.runtime_confirmation_pause_reason,
+  ).paused;
+}
 
 function waitingTerminal(actor: Actor): string {
   if (
@@ -75,6 +96,8 @@ function waitingTerminal(actor: Actor): string {
 // A member can restart with the same registration and a different terminal.
 export function sameTerminalNotice(actor: Actor, current: Actor): boolean {
   if (actor.runtime_confirmation_required) return current.runtime_confirmation_required === true;
+  const pause = pausedStartup(actor);
+  if (pause) return pause === pausedStartup(current);
   const generation = waitingTerminal(actor);
   return !!generation && generation === waitingTerminal(current);
 }
@@ -91,7 +114,11 @@ export function currentReplyAttention(
   if (!events?.length) return result;
   const remaining = new Set(actors.filter(reportsError));
   for (const actor of terminals?.visible ?? []) {
-    if ((actor.runtime_confirmation_required && localRuntime(actor)) || waitingTerminal(actor))
+    if (
+      pausedStartup(actor) ||
+      (actor.runtime_confirmation_required && localRuntime(actor)) ||
+      waitingTerminal(actor)
+    )
       remaining.add(actor);
   }
   const held = new Map<Actor, string>();
@@ -107,13 +134,25 @@ export function currentReplyAttention(
     for (const actor of remaining) {
       const status = ev._obligation_status[actor.id];
       if (!status || ev.by === actor.id) continue;
+      const paused = pausedStartup(actor);
+      const starting = waitingTerminal(actor);
+      if (paused || starting) {
+        // An old receipt can still name the previous holder of a role.
+        const mode = (ev.data as ChatMessageData | undefined)?.message_mode;
+        if (mode !== "send" && mode !== "request_reply") continue;
+        if (!getRecipientActorIdsForEvent(ev, [actor]).length) continue;
+      }
       const pending = stillWaiting(ev, actor) && (status.reply_requested || !spoke.has(actor.id));
-      if (actor.runtime_confirmation_required || waitingTerminal(actor)) {
-        // A startup gate alone says nothing about a particular delivery. Only a
-        // retryable failure proves that the attempt ended before submission.
-        const heldHere = actor.runtime_confirmation_required
-          ? status.delivery_state === "claimed"
-          : status.delivery_state === "failed" && status.waiting_reason === "not_submitted";
+      if (actor.runtime_confirmation_required || paused || starting) {
+        // ChatTab checks the current Group and member. A saved waiting_reason can
+        // predate a resume, but on a failed attempt it still proves retryability.
+        const retryable =
+          status.delivery_state === "failed" &&
+          (paused ? !!status.waiting_reason : status.waiting_reason === "not_submitted");
+        // Nothing is written to a terminal before it is ready, so what is claimed for it waits.
+        const heldHere =
+          status.delivery_state === "claimed" ||
+          (paused ? status.delivery_state === "" || retryable : !!starting && retryable);
         if (pending && heldHere) {
           if (ev.by === "user" || !held.has(actor)) held.set(actor, ev.id);
           if (ev.by !== "user") continue;
@@ -132,10 +171,12 @@ export function currentReplyAttention(
     for (const [actor, id] of held) {
       const attention = result.get(id) ?? {};
       const open = () => terminals.open(actor);
-      if (actor.runtime_confirmation_required) {
+      const paused = pausedStartup(actor);
+      if (actor.runtime_confirmation_required || paused) {
         (attention.confirmations ??= []).push({
           id: actor.id,
           runtime: actor.effective_runtime || actor.runtime,
+          paused,
           open,
         });
       } else {

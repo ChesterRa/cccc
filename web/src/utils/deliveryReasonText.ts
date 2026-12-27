@@ -18,6 +18,7 @@ const DELIVERY_REASON_CODES = new Set([
   "credential_unavailable",
   "context_window_exceeded",
   "claude_model_flag",
+  "pi_prompt_rejected",
   "agent_not_running",
   "native_receiver_unavailable",
   "daemon_restarted_unconfirmed",

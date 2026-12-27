@@ -10,6 +10,7 @@ export interface SetupChecklistProps {
   needsScope: boolean;
   needsActors: boolean;
   needsStart: boolean;
+  pausedMembers?: readonly { id: string; label: string; reason: string; open: () => void }[];
   /** Every enabled member is a session in the user's own terminal here, and none is running. */
   needsNativeResume?: boolean;
   onAddAgent: () => void;
@@ -29,6 +30,7 @@ export function SetupChecklist({
   needsScope,
   needsActors,
   needsStart,
+  pausedMembers,
   needsNativeResume = false,
   onAddAgent,
   quickAdd,
@@ -307,15 +309,30 @@ export function SetupChecklist({
               {isCompact ? t("startGroup") : ""}
             </div>
             {!isCompact && <div className="text-xs font-semibold">{t("startGroup")}</div>}
-            <div
-              className={classNames(
-                isCompact ? "text-[11px] truncate" : "mt-1 text-[11px]",
-                isDark ? "text-slate-500" : "text-gray-500",
-              )}
-              data-status-tone="muted"
-            >
-              {t("launchAgents")}
-            </div>
+            {!isCompact && pausedMembers?.length ? (
+              pausedMembers.map(({ id, label, reason, open }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="mt-1 flex min-h-[44px] w-full items-center rounded-xl border px-3 text-left text-xs break-words pointer-fine:min-h-9"
+                  data-status-tone="warning"
+                  data-member-terminal={id}
+                  onClick={open}
+                >
+                  {t("memberStartupPaused", { label, reason: t(`actors:${reason}`) })}
+                </button>
+              ))
+            ) : (
+              <div
+                className={classNames(
+                  isCompact ? "text-[11px] truncate" : "mt-1 text-[11px]",
+                  isDark ? "text-slate-500" : "text-gray-500",
+                )}
+                data-status-tone="muted"
+              >
+                {t("launchAgents")}
+              </div>
+            )}
           </div>
           <button
             type="button"

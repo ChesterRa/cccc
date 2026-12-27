@@ -370,7 +370,7 @@ export function MessageFooter({
             {...entry}
           />
         ))}
-        {attention?.confirmations?.map(({ id, runtime, open }) => {
+        {attention?.confirmations?.map(({ id, runtime, paused, open }) => {
           const keys = runtimeConfirmationKeys(runtime);
           const label = displayNameMap.get(id) || id;
           return (
@@ -380,9 +380,17 @@ export function MessageFooter({
               className={classNames("touch-target-sm", STATUS_LABEL_CLASS)}
               data-status-tone="warning"
               onClick={open}
-              title={t(`actors:${keys.openTerminal}`)}
+              title={
+                paused
+                  ? t("runtimeDockOpenTerminal", { name: label })
+                  : t(`actors:${keys.openTerminal}`)
+              }
             >
-              <span className={NAMED_TEXT_CLASS}>{t(`actors:${keys.required}`, { label })}</span>
+              <span className={classNames(NAMED_TEXT_CLASS, paused && "text-balance")}>
+                {paused
+                  ? t("messageWaitingForStartup", { label, reason: t(`actors:${paused}`) })
+                  : t(`actors:${keys.required}`, { label })}
+              </span>
             </button>
           );
         })}

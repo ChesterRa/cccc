@@ -6,7 +6,12 @@ import type { GroupControl } from "../utils/groupControls";
 import i18n from "../i18n";
 import { getCachedGroupActors } from "../stores/groupStoreCore";
 import { formatDaemonError } from "../utils/daemonErrorText";
-import { describeFailedActors, noticeGroupStart } from "./runtimeSessionReplacedNotice";
+import {
+  closeOutdatedNotice,
+  describeFailedActors,
+  noticeGroupStart,
+  noticeOutdatedCli,
+} from "./runtimeSessionReplacedNotice";
 
 type Action = GroupControl | "delete";
 
@@ -38,6 +43,7 @@ export function useGroupActions() {
           useGroupStore.getState().setSelectedGroupId("");
         }
       } else {
+        if (control === "launch" || control === "activate") closeOutdatedNotice(gid);
         let response =
           control === "launch"
             ? await api.startGroup(gid)
@@ -58,13 +64,21 @@ export function useGroupActions() {
         const actors = current.selectedGroupId === gid ? current.actors : getCachedGroupActors(gid);
         const nameOf = (actorId: string) =>
           actors.find((actor) => actor.id === actorId)?.title || actorId;
+        const elsewhere = current.selectedGroupId === gid ? "" : title;
         if (!response.ok) {
           const nobody =
             response.error.code === "actors_not_started" &&
             describeFailedActors(nameOf, response.error.details);
-          showError(`${title}: ${nobody || formatDaemonError(response.error)}`);
+          const outdated =
+            nobody &&
+            noticeOutdatedCli(
+              gid,
+              elsewhere ? `${elsewhere}: ${nobody}` : nobody,
+              response.error.details,
+            );
+          if (!outdated) showError(`${title}: ${nobody || formatDaemonError(response.error)}`);
         } else if (control === "launch" || control === "activate") {
-          noticeGroupStart(nameOf, response.result, current.selectedGroupId === gid ? "" : title);
+          noticeGroupStart(gid, nameOf, response.result, elsewhere);
         }
       }
     } catch {

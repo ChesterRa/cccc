@@ -107,18 +107,22 @@ elif "--version" in sys.argv:
     configured = os.environ.get("CLAUDE_CONFIG_DIR")
     if configured:
         root = pathlib.Path(configured).resolve()
-        # Publish a job after receipt preparation, at the real launch's
-        # version check. The fixture must never read a user's configuration.
+        # Publish a job after the real launch has prepared its settings, before
+        # it looks for a live job. Discovery can ask for a version earlier.
         root.relative_to(pathlib.Path(sys.argv[0]).resolve().parent)
+        if (root / "old_launcher").exists():
+            print("2.1.232 (Claude Code)")
+            sys.exit(0)
         pending = root / "publish_saved_live.json"
         if pending.exists():
             publish = json.loads(pending.read_text())
             receipt_path = pathlib.Path(publish["receipt_path"]).resolve()
             receipt_path.relative_to(pathlib.Path(sys.argv[0]).resolve().parent)
             receipt = json.loads(receipt_path.read_text())
-            # Earlier CLI checks must not publish it before prepare has
-            # recorded a new attempt. This is the prepare/launch race case.
-            if receipt.get("last_resume_attempt_id"):
+            settings = pathlib.Path(publish["settings_path"]).resolve()
+            settings.relative_to(pathlib.Path(sys.argv[0]).resolve().parent)
+            if settings.exists():
+                assert not receipt.get("last_resume_attempt_id")
                 write_json(root / "jobs" / LIVE_SHORT / "state.json", publish["state"])
                 (root / "saved_live").touch()
                 pending.unlink()
