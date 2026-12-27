@@ -6,6 +6,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.94]
+
+### Changed
+
+- In unattended mode, Chet first reads the Groups with an open request for your reply, the longest
+  wait before the others. Messages from one Group stay in order, and after three turns for these
+  Groups a Group with only ordinary messages gets one, if any is waiting. A request that you answer
+  or a member cancels while it waits loses its priority. Before, Chet read messages about as they
+  came, so with many Groups a question could be read last.
+- What Chet receives in unattended mode now includes the Group's goal, its current focus and up to
+  five of the sender's open tasks, when they are set. What Chet may decide is unchanged.
+- Direct access and your device's address suggest ordinary network adapters before common proxy, VPN,
+  virtual machine and container ones. An address you saved stays as it is (#268).
+- Four errors that agents read now say what happened and what to use instead: CCCC could not be
+  reached, an agent's program is too old, the Claude Code launcher is too old, and a question given
+  to the tool that sends files.
+- Getting started says where to look when a new terminal cannot find a `cccc` installed with pip.
+
+### Fixed
+
+- When the settings of the systemd service that runs CCCC show that stopping it would also end the
+  agents, `cccc daemon stop --keep-agents` stops nothing and says why. Before, it reported them as
+  kept and they were gone. If it cannot identify the service or read its settings, it goes on, and
+  systemd may still stop them (#307).
+- Chet on Claude Code keeps taking Group messages after you write to it while it is using a tool,
+  after you send it a long text while it is busy, and when a message reaches it while it is still
+  starting. Before, that message could stay queued and hold back every Group message behind it. A
+  message that Claude Code takes into the running turn now shows that turn's answer.
+- Chet on Claude Code starts again for later messages after Claude Code has put its idle session
+  away. Before, if no other session was running in the background, CCCC could not confirm that the
+  session had ended, and Chet stayed away. When a Group message starts Chet again, its page no longer
+  says **Some records may not have been saved** by mistake.
+- Feishu messages still arrive when CCCC skips an attachment whose ID contains a slash (#308).
+
 ## [0.4.93]
 
 ### Added
