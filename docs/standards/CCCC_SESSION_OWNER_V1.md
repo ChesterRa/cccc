@@ -443,9 +443,13 @@ manager can end Claude's background service together with CCCC. While its
 control endpoint is unreachable, Stop of a managed job may instead rely on two
 facts together: the process that hosted the job has exited; and `claude agents
 --json --all` reports the exact job once, as a background session in state
-`failed` or `stopped` without a process. The host is identified while the
-endpoint answers, from a service in the owner's own PID namespace.
-Either fact alone, or an empty or failed listing, leaves the stop unconfirmed.
+`failed`, `stopped` or `done` without a PID or live status. The host is identified
+while the endpoint answers, from a service in the owner's own PID namespace.
+A job retired for inactivity can disappear from the live list before the
+service exits. Its last verified host still counts unless a later observation
+conflicts with that identity or cannot verify the listed host. If the service
+returns while the command runs, Stop must check the live list again.
+Either fact alone, or an empty or failed command listing, leaves the stop unconfirmed.
 A running job can also be `failed`, after a model error. Unknown
 launch failures retain the record and prevent reporting false stopped state;
 the unknown startup intent becomes reviewable while its owner remains alive. A failed new Actor launch

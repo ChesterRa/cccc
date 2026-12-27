@@ -118,6 +118,23 @@ impl Endpoint {
         self.auth().map(drop)
     }
 
+    /// Check once after the offline job report. A busy pipe, a timeout or
+    /// denied access cannot prove that the service stayed away.
+    pub(super) async fn still_absent(&self) -> bool {
+        #[cfg(unix)]
+        let connection = connect(self).await;
+        // The normal Windows connection retries a missing pipe for five
+        // seconds. This final observation must fit the existing stop deadline.
+        #[cfg(windows)]
+        let connection = tokio::net::windows::named_pipe::ClientOptions::new().open(&self.address);
+        connection.is_err_and(|error| {
+            matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            )
+        })
+    }
+
     /// Whether process IDs in the service's answers mean the same here. A
     /// container can share its control directory and still number processes
     /// on its own.

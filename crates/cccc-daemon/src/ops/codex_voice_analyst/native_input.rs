@@ -8,6 +8,8 @@ pub(super) struct PendingNativeInput {
     pub(super) delegation_id: String,
     pub(super) expected_text: String,
     observed_text: String,
+    /// Whatever the Runtime queued before this is somebody else's.
+    pub(super) registered_at: chrono::DateTime<chrono::Utc>,
 }
 
 pub(super) fn register(
@@ -38,6 +40,7 @@ pub(super) fn register(
         delegation_id,
         expected_text: text,
         observed_text: String::new(),
+        registered_at: chrono::Utc::now(),
     });
     Ok(())
 }

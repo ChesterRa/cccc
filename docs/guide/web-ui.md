@@ -1010,6 +1010,21 @@ what only you can do, such as signing in or paying, and to say so. Only messages
 switch was turned on are copied; turning it off and on again starts a new period, and earlier
 cards are not answered.
 
+When copies are waiting, CCCC gives priority to the Group with the oldest open request
+for your reply or message to `@chet` in the queue. It takes that Group's first
+message. If the Group has a backlog, even a question waits for earlier messages in that
+Group. After three turns for priority Groups, a Group with only ordinary copies gets the
+next turn if one is waiting.
+
+Answering or cancelling a request while it waits removes its priority. The copy stays in
+the queue. A question cannot interrupt a turn in progress. If the queue fills up, CCCC
+checks again later for messages that did not fit.
+
+A copy can also tell Chet the Group's goal, current focus and up to five of the sender's
+open tasks. The date on the brief shows when someone last changed any part of it. These
+details help Chet spot work that has drifted from the goal. They do not give it permission
+to do more.
+
 A card Chet answered reads **Chet chose A for you** (or **Chet answered for you**), and Chet's
 message is labelled as an answer on your behalf. A card counts as answered once Chet answers it,
 everywhere you see your pending replies. To correct Chet, reply to its answer: by default the reply
@@ -1028,11 +1043,11 @@ that has already passed that check, because it is being handed over or Chet's Ru
 can still reach Chet, which may then send an ordinary reply to the member, although it can no
 longer answer the card. Replies and answers already written stay in their threads.
 
-Copies use Chet's usual session, Runtime and account, so they use its quota, queue behind one
-another, and can see your own conversation with Chet; Chet is instructed not to carry that into a
-Group, which is an instruction to the model, not isolation. The CCCC Web service must be running
-to hand copies to Chet. You can close the browser. Chet can misjudge, and members may act on
-its answers before you correct them.
+Copies use Chet's usual session, Runtime, account and quota. Chet can see your own
+conversation with it. Chet is instructed to keep that conversation out of Groups, but
+the session is shared. The CCCC Web service must be running to hand copies to Chet.
+You can close the browser. Chet can misjudge, and members may act on its answers before
+you correct them.
 
 In a realtime call, a request for Chet reaches it as the transcript of your sentence, after a short
 note that it is your speech relayed by the realtime voice; the voice does not rewrite it. In a call

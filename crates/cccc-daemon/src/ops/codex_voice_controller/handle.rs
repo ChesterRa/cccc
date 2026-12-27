@@ -314,6 +314,11 @@ impl CodexVoiceAnalyst {
         match &self.0 {
             Binding::Local(l) => l.observe_group_wait(deadline).await,
             Binding::Managed(r) => {
+                // Only OpenCode observes this deadline. A disconnected owner can
+                // reject even a no-op request before Web replaces it.
+                if r.info.launch.runtime != cccc_contracts::ActorRuntime::Opencode {
+                    return Ok(());
+                }
                 if r.control::<bool>(Action::ObserveWait {
                     id: format!("chet-group:{id}"),
                     wait: deadline.into(),

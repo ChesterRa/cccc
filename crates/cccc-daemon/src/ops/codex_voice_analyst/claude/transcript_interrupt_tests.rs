@@ -56,10 +56,7 @@ fn interruption_of_an_admitted_followup_cancels_the_same_turn() {
             .ingest_with_native(
                 &user("followup", "new constraint"),
                 None,
-                native.then_some(PendingNativeInput {
-                    delegation_id: "followup-delivery",
-                    text: "new constraint",
-                }),
+                native.then_some("followup-delivery"),
             )
             .expect("complete ingest with native in fixture");
         if native {

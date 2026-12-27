@@ -71,6 +71,30 @@ jobs:
           target/release/cccc --version
           bash scripts/tests/smoke_rust_replacement.sh target/release/cccc
 
+      # Other checks pin Claude Code. It can change how it records a message from
+      # one release to the next, so the daily run also tries the newest one.
+      - name: Set up Node for the newest Claude Code
+        if: ${{ github.event_name == 'schedule' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.19.0"
+
+      - name: Check Chet on the newest Claude Code (loopback model, no network)
+        if: ${{ github.event_name == 'schedule' }}
+        timeout-minutes: 8
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" @anthropic-ai/claude-code@latest
+          export PATH="$RUNNER_TEMP/cli/node_modules/.bin:$PATH"
+          claude --version
+          # Only network setup needs root. Drop privileges before running
+          # repository code and preserve the runner's Node and CLI paths.
+          sudo /usr/bin/unshare --net -- /bin/sh -eu -c '
+            /usr/sbin/ip link set lo up
+            exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- \
+              /usr/bin/env -i PATH="$3" /usr/bin/python3 -IBu scripts/tests/chet_claude.py \
+              --binary target/release/cccc
+          ' newest-claude "$(id -u)" "$(id -g)" "$PATH"
+
   browser-surface:
     needs: web-bundle
     runs-on: ubuntu-latest

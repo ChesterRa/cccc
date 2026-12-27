@@ -1,5 +1,6 @@
 use super::super::acp::sanitize_multiline;
 use super::super::{AnalystEvent, MANAGED_AGENT_DELEGATION_ATTACHED_METHOD};
+use chrono::{DateTime, FixedOffset};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -14,30 +15,53 @@ pub(super) struct PendingPrompt<'a> {
     pub(super) turn_id: &'a str,
 }
 
-pub(super) struct PendingNativeInput<'a> {
-    pub(super) delegation_id: &'a str,
-    pub(super) text: &'a str,
-}
-
+/// The registered terminal input that this record shows, by its delegation ID.
 pub(super) fn matching_native_input<'a>(
     record: &Value,
     pending: &'a std::collections::VecDeque<super::super::native_input::PendingNativeInput>,
-) -> Option<PendingNativeInput<'a>> {
-    if record["type"] != "user" {
-        return None;
-    }
-    let content = record.pointer("/message/content")?;
-    if contains_tool_result(content) {
-        return None;
-    }
-    let text = text_content(content);
-    pending
-        .iter()
-        .find(|input| input.expected_text == text)
-        .map(|input| PendingNativeInput {
-            delegation_id: &input.delegation_id,
-            text: &input.expected_text,
+) -> Option<&'a str> {
+    let (text, queued_at) = if let Some((text, queued_at)) = absorbed_input(record) {
+        (text.to_owned(), Some(queued_at))
+    } else {
+        let content = record.pointer("/message/content")?;
+        if record["type"] != "user" || contains_tool_result(content) {
+            return None;
+        }
+        (text_content(content), None)
+    };
+    let find = |text: &str| {
+        pending.iter().find(|input| {
+            input.expected_text == text && queued_at.is_none_or(|at| at >= input.registered_at)
         })
+    };
+    find(&text)
+        .or_else(|| find(pasted_text(&text)?))
+        .map(|input| input.delegation_id.as_str())
+}
+
+/// The text Claude Code took from its queue into the running turn, and when it was queued.
+/// Claude writes no user message for it.
+fn absorbed_input(record: &Value) -> Option<(&str, DateTime<FixedOffset>)> {
+    let input = record.get("attachment")?;
+    if input["type"] != "queued_command" {
+        return None;
+    }
+    let queued_at = DateTime::parse_from_rfc3339(input["timestamp"].as_str()?).ok()?;
+    Some((input["prompt"].as_str()?, queued_at))
+}
+
+/// The text of a message that is one paste and nothing else. Claude Code (seen in
+/// 2.1.358) records a text pasted into its terminal between two tags with one ID.
+fn pasted_text(text: &str) -> Option<&str> {
+    let (id, rest) = text
+        .trim_start_matches('\n')
+        .strip_prefix("<pasted_content id=\"")?
+        .split_once("\">\n")?;
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return None;
+    }
+    rest.trim_end_matches('\n')
+        .strip_suffix(&format!("\n</pasted_content id=\"{id}\">"))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -134,7 +158,7 @@ impl TranscriptState {
         &mut self,
         record: &Value,
         controlled: Option<PendingPrompt<'_>>,
-        native: Option<PendingNativeInput<'_>>,
+        native: Option<&str>,
     ) -> io::Result<IngestOutcome> {
         if record.get("isSidechain").and_then(Value::as_bool) == Some(true) {
             return Ok(IngestOutcome::None);
@@ -159,6 +183,7 @@ impl TranscriptState {
         match record.get("type").and_then(Value::as_str) {
             Some("user") if self.is_local_command(record) => Ok(IngestOutcome::None),
             Some("user") => self.ingest_user(record, controlled, native),
+            Some("attachment") => Ok(self.attach_to_running_turn(native)),
             Some("assistant") => {
                 if controlled.is_some() && self.active.is_none() && !self.meta_prompt_ids.is_empty()
                 {
@@ -179,11 +204,26 @@ impl TranscriptState {
         }
     }
 
+    /// The running turn also answers this registered input.
+    fn attach_to_running_turn(&mut self, native: Option<&str>) -> IngestOutcome {
+        let (Some(turn_id), Some(delegation_id)) = (self.active_turn_id(), native) else {
+            return IngestOutcome::None;
+        };
+        self.publish(
+            json!({
+                "method":MANAGED_AGENT_DELEGATION_ATTACHED_METHOD,
+                "params":{"threadId":self.session_id,"turnId":turn_id}
+            }),
+            Some(delegation_id.to_owned()),
+        );
+        IngestOutcome::Native(delegation_id.to_owned())
+    }
+
     fn ingest_user(
         &mut self,
         record: &Value,
         controlled: Option<PendingPrompt<'_>>,
-        native: Option<PendingNativeInput<'_>>,
+        native: Option<&str>,
     ) -> io::Result<IngestOutcome> {
         let content = record.pointer("/message/content").unwrap_or(&Value::Null);
         if contains_tool_result(content) {
@@ -207,33 +247,19 @@ impl TranscriptState {
         if text.trim().is_empty() {
             return Ok(IngestOutcome::None);
         }
-        if let Some(active_turn_id) = self.active_turn_id().map(str::to_owned) {
+        if let Some(turn) = self.active.as_mut() {
             if let Some(prompt_id) = record
                 .get("promptId")
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|id| !id.is_empty())
             {
-                self.active
-                    .as_mut()
-                    .expect("active turn")
-                    .prompt_ids
-                    .insert(prompt_id.to_owned());
-            }
-            if let Some(native) = native.filter(|native| native.text == text) {
-                self.publish(
-                    json!({
-                        "method":MANAGED_AGENT_DELEGATION_ATTACHED_METHOD,
-                        "params":{"threadId":self.session_id,"turnId":active_turn_id}
-                    }),
-                    Some(native.delegation_id.to_owned()),
-                );
-                return Ok(IngestOutcome::Native(native.delegation_id.to_owned()));
+                turn.prompt_ids.insert(prompt_id.to_owned());
             }
             // Claude's native terminal accepts follow-up input while a turn is active and owns
             // whether that input steers or queues. An unregistered human correction remains part
             // of the same visible turn and must not invalidate the managed session.
-            return Ok(IngestOutcome::None);
+            return Ok(self.attach_to_running_turn(native));
         }
         let prompt_id = required_prompt_id(record)?.to_owned();
         let (turn_id, requested_delegation_id, outcome) = match controlled {
@@ -247,11 +273,11 @@ impl TranscriptState {
                     "terminal input raced a pending CCCC Claude prompt; turn ownership is ambiguous",
                 );
             }
-            None => match native.filter(|native| native.text == text) {
-                Some(native) => (
+            None => match native {
+                Some(delegation_id) => (
                     format!("claude-{prompt_id}"),
-                    Some(native.delegation_id.to_owned()),
-                    IngestOutcome::Native(native.delegation_id.to_owned()),
+                    Some(delegation_id.to_owned()),
+                    IngestOutcome::Native(delegation_id.to_owned()),
                 ),
                 None => (format!("claude-{prompt_id}"), None, IngestOutcome::None),
             },
@@ -661,6 +687,136 @@ mod tests {
         );
     }
 
+    /// The record Claude Code 2.1.358 writes for a text pasted into its terminal.
+    fn pasted(text: &str) -> Value {
+        json!({
+            "type":"user","sessionId":"session-1","promptId":"pasted-prompt","promptSource":"typed",
+            "message":{"role":"user","content":
+                format!("\n\n<pasted_content id=\"0fe9\">\n{text}\n</pasted_content id=\"0fe9\">\n")}
+        })
+    }
+
+    #[test]
+    fn an_input_pasted_into_the_terminal_is_recognized_inside_claudes_paste_tag() {
+        let text = "Ship it?\n\n{\"event_id\":\"1\"}\n";
+        for while_busy in [false, true] {
+            let (mut state, mut events) = harness();
+            if while_busy {
+                let turn = json!({"type":"user","sessionId":"session-1","promptId":"earlier",
+                    "message":{"content":"typed by the user"}});
+                state.ingest(&turn, None).expect("earlier turn");
+                events.try_recv().expect("earlier turn started");
+            }
+            let mut pending = std::collections::VecDeque::new();
+            for (id, text) in [("other", "Ship it?"), ("pasted", text)] {
+                super::super::super::native_input::register(&mut pending, id.into(), text.into())
+                    .expect("registered input");
+            }
+            let record = pasted(text);
+            let matched = matching_native_input(&record, &pending);
+            assert_eq!(
+                state
+                    .ingest_with_native(&record, None, matched)
+                    .expect("pasted record"),
+                IngestOutcome::Native("pasted".into()),
+                "while busy: {while_busy}"
+            );
+            let event = events.try_recv().expect("the input is attributed");
+            assert_eq!(event.requested_delegation_id.as_deref(), Some("pasted"));
+        }
+    }
+
+    #[test]
+    fn an_input_claude_took_into_the_running_turn_belongs_to_that_turn() {
+        let long = "Include the latest count.\nOne more detail.";
+        let wrapped =
+            format!("<pasted_content id=\"cc7a\">\n{long}\n</pasted_content id=\"cc7a\">");
+        for (text, recorded) in [
+            ("Include the count.", "Include the count."),
+            (long, &wrapped),
+        ] {
+            let (mut state, mut events) = harness();
+            let before = chrono::Utc::now();
+            let mut pending = std::collections::VecDeque::new();
+            super::super::super::native_input::register(&mut pending, "later".into(), text.into())
+                .expect("registered input");
+            // Claude Code 2.1.358 writes this instead of a user message.
+            let record = json!({"type":"attachment","isSidechain":false,"sessionId":"session-1",
+                "attachment":{"type":"queued_command","prompt":recorded,"commandMode":"prompt",
+                    "origin":{"kind":"human"},"humanTurn":true,"timestamp":chrono::Utc::now()}});
+
+            // With no turn running there is nothing it could belong to.
+            let matched = matching_native_input(&record, &pending);
+            assert_eq!(matched, Some("later"));
+            let outcome = state.ingest_with_native(&record, None, matched);
+            assert_eq!(outcome.expect("queue record"), IngestOutcome::None);
+            assert!(events.try_recv().is_err());
+
+            let first = json!({"type":"user","sessionId":"session-1","promptId":"first",
+                "message":{"content":"Read the file."}});
+            state.ingest(&first, None).expect("the running turn");
+            events.try_recv().expect("the running turn started");
+            for (field, value) in [
+                ("type", json!("file")),
+                ("prompt", json!("Include the count, please.")),
+                // The same words, typed in Claude before CCCC had them.
+                (
+                    "timestamp",
+                    json!(before - chrono::TimeDelta::milliseconds(1)),
+                ),
+            ] {
+                let mut other = record.clone();
+                other["attachment"][field] = value;
+                assert_eq!(matching_native_input(&other, &pending), None, "{field}");
+            }
+            let outcome = state.ingest_with_native(&record, None, matched);
+            assert_eq!(
+                outcome.expect("queue record"),
+                IngestOutcome::Native("later".into())
+            );
+            let event = events.try_recv().expect("the input joins the turn");
+            assert_eq!(
+                event.message["method"],
+                MANAGED_AGENT_DELEGATION_ATTACHED_METHOD
+            );
+            assert_eq!(event.message["params"]["turnId"], "claude-first");
+            assert_eq!(event.requested_delegation_id.as_deref(), Some("later"));
+            assert_eq!(state.active_turn_id(), Some("claude-first"));
+        }
+    }
+
+    #[test]
+    fn only_the_exact_text_inside_the_paste_tag_is_taken_for_an_input() {
+        let mut pending = std::collections::VecDeque::new();
+        super::super::super::native_input::register(&mut pending, "ours".into(), "Ship it?".into())
+            .expect("registered input");
+        for other in ["Ship it? Yes.", "Ship it?\n", " Ship it?"] {
+            assert!(matching_native_input(&pasted(other), &pending).is_none());
+        }
+        let tagged = |text: &str| json!({"type":"user","sessionId":"session-1","promptId":"p","message":{"content":text}});
+        for typed in [
+            // The user typed around a paste of their own.
+            "Look:\n\n<pasted_content id=\"1\">\nShip it?\n</pasted_content id=\"1\">\n",
+            "\n\n<pasted_content id=\"1\">\nShip it?\n</pasted_content id=\"1\">\nYes.",
+            "\n\n<pasted_content id=\"1\">\nShip it?\n</pasted_content id=\"2\">\n",
+            "\n\n<pasted_content id=\"\">\nShip it?\n</pasted_content id=\"\">\n",
+            "\n\n<pasted_content id=\"a\nb\">\nShip it?\n</pasted_content id=\"a\nb\">\n",
+        ] {
+            assert!(matching_native_input(&tagged(typed), &pending).is_none());
+        }
+        // Pasted while Claude was answering, it waits in the queue and is recorded as "queued".
+        let mut waited = pasted("Ship it?");
+        waited["promptSource"] = json!("queued");
+        assert_eq!(matching_native_input(&waited, &pending), Some("ours"));
+        // An input that itself holds such a tag still matches as it was sent.
+        let quoted = "<pasted_content id=\"1\">\nShip it?\n</pasted_content id=\"1\">";
+        super::super::super::native_input::register(&mut pending, "quoted".into(), quoted.into())
+            .expect("registered input");
+        for record in [tagged(quoted), pasted(quoted)] {
+            assert_eq!(matching_native_input(&record, &pending), Some("quoted"));
+        }
+    }
+
     fn local_model_command(state: &mut TranscriptState, prompt_id: &str) {
         // The three records Claude Code 2.1.327 writes after /model is confirmed.
         for record in [
@@ -837,10 +993,7 @@ mod tests {
                         "message":{"content":"include the new constraint"}
                     }),
                     None,
-                    Some(PendingNativeInput {
-                        delegation_id: "delegation-2",
-                        text: "include the new constraint",
-                    }),
+                    Some("delegation-2"),
                 )
                 .expect("native follow-up"),
             IngestOutcome::Native("delegation-2".into())

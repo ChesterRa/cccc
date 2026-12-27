@@ -609,7 +609,7 @@ struct JobExit {
     environment: BTreeMap<String, String>,
     cwd: PathBuf,
     session_id: String,
-    /// The process hosting the job, as the service last reported it.
+    /// Last unambiguous host of this job, even after it leaves the live list.
     host: Arc<Mutex<Option<NativeHost>>>,
 }
 
@@ -621,6 +621,17 @@ impl JobExit {
             .iter()
             .filter(|job| job["short"] == short || job["sessionId"] == session_id);
         let job = match (matching.next(), matching.next()) {
+            // Claude can retire an idle job just before its service exits. A
+            // list that no longer mentions it does not invalidate its last
+            // host. Conflicting or incomplete identities still clear it.
+            (None, None)
+                if jobs.iter().all(|entry| {
+                    entry["short"].as_str().is_some_and(valid_short_id)
+                        && entry["sessionId"].as_str().is_some_and(|id| !id.is_empty())
+                }) =>
+            {
+                return false;
+            }
             (Some(job), None) if job["short"] == short && job["sessionId"] == session_id => {
                 Some(job)
             }
@@ -689,7 +700,10 @@ fn session_ended(listing: &[u8], short: &str, session_id: &str) -> bool {
     session["id"] == short
         && session["sessionId"] == session_id
         && session["kind"] == "background"
-        && matches!(session["state"].as_str(), Some("failed" | "stopped"))
+        && matches!(
+            session["state"].as_str(),
+            Some("failed" | "stopped" | "done")
+        )
         && session.get("pid").is_none()
         && session.get("status").is_none()
 }
@@ -772,7 +786,11 @@ async fn confirm_job_removal(
                     && tokio::time::Instant::now() >= next_question
                     && exit.host_exited()
                 {
-                    if tokio::time::timeout_at(deadline, exit.reported(short))
+                    // A new service can take over while the command runs.
+                    // In that case let the live list decide on the next pass.
+                    let ended =
+                        async { exit.reported(short).await && endpoint.still_absent().await };
+                    if tokio::time::timeout_at(deadline, ended)
                         .await
                         .unwrap_or(false)
                     {
@@ -3019,7 +3037,15 @@ mod tests {
             (json!([other]), false),
             (json!([with("state", json!("working"))]), false),
             (json!([with("state", json!("blocked"))]), false),
-            (json!([with("state", json!("done"))]), false),
+            (json!([with("state", json!("done"))]), true),
+            (
+                json!([{"id":"abcdef12","sessionId":"session","kind":"background","state":"done","pid":42}]),
+                false,
+            ),
+            (
+                json!([{"id":"abcdef12","sessionId":"session","kind":"background","state":"done","status":"idle"}]),
+                false,
+            ),
             (json!([with("pid", json!(42))]), false),
             (json!([with("status", json!("idle"))]), false),
             (json!([with("id", json!("12abcdef"))]), false),
@@ -3043,6 +3069,23 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn stop_without_the_service_needs_the_host_exit_and_the_final_state() {
+        confirm_after_service_exit("failed", false).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_idle_job_retired_before_service_exit_still_needs_its_host_to_exit() {
+        confirm_after_service_exit("done", false).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_service_returning_during_the_final_report_requires_another_check() {
+        confirm_after_service_exit("stopped", true).await;
+    }
+
+    #[cfg(unix)]
+    async fn confirm_after_service_exit(final_state: &str, service_returns: bool) {
         use std::os::unix::fs::PermissionsExt;
 
         let temp = tempfile::tempdir().expect("tempdir");
@@ -3051,7 +3094,7 @@ mod tests {
         let executable = temp.path().join("claude");
         std::fs::write(
             &executable,
-            "#!/bin/sh\n[ \"$*\" = 'agents --json --all' ] || exit 9\necho asked >> \"$ANSWERS/asked\"\ncat \"$ANSWERS/listing\"\nexit \"$(cat \"$ANSWERS/exit\")\"\n",
+            "#!/bin/sh\n[ \"$*\" = 'agents --json --all' ] || exit 9\necho asked >> \"$ANSWERS/asked\"\ncat \"$ANSWERS/listing\"\nwhile [ -f \"$ANSWERS/hold\" ]; do sleep 0.02; done\nexit \"$(cat \"$ANSWERS/exit\")\"\n",
         )
         .expect("fake command");
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
@@ -3089,10 +3132,13 @@ mod tests {
             "abcdef12",
         )
         .await;
+        if final_state == "done" {
+            // The control service omits a retired job before going away itself.
+            assert!(!exit.observe(&endpoint, &[], "abcdef12").await);
+        }
         drop(listener);
         std::fs::remove_file(guard.0.join("control.sock")).expect("service removed its socket");
-        // A model error leaves a running job `failed` as well.
-        answer("failed", "0");
+        answer(final_state, "0");
         let stop = tokio::spawn(async move { stop_session(&endpoint, "abcdef12", &exit).await });
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert!(!stop.is_finished(), "the host is still running");
@@ -3111,13 +3157,37 @@ mod tests {
         };
         answered(1).await;
         assert!(!stop.is_finished(), "a job still reported as working");
-        answer("failed", "1");
+        answer(final_state, "1");
         answered(2).await;
         assert!(!stop.is_finished(), "a command that failed");
-        answer("failed", "0");
+        let hold = answers.join("hold");
+        if service_returns {
+            std::fs::write(&hold, "").expect("hold the command");
+        }
+        answer(final_state, "0");
+        if service_returns {
+            answered(3).await;
+            let socket = guard.0.join("control.sock");
+            let service = tokio::net::UnixListener::bind(&socket).expect("service returns");
+            std::fs::remove_file(hold).expect("let the command finish");
+            let connection = tokio::time::timeout(Duration::from_secs(3), service.accept())
+                .await
+                .expect("check the service again")
+                .expect("service connection");
+            assert!(!stop.is_finished(), "the service has come back");
+            drop(connection);
+            drop(service);
+            std::fs::remove_file(socket).expect("second service exits");
+        }
         stop.await
             .expect("stop task")
             .expect("both facts together confirm the stop");
+        if service_returns {
+            assert!(
+                asked() >= 4,
+                "the old report must not outlive the reconnection"
+            );
+        }
     }
 
     /// Losing its service wakes a job's viewer, which can start another one.
@@ -3236,8 +3306,26 @@ mod tests {
             .await;
         end(first);
         assert!(!exit.host_exited(), "the job moved to another host");
-        for ambiguous in [
+        for absent in [
             json!([]),
+            json!([{"short":"12abcdef","sessionId":"other","pid":second.id()}]),
+        ] {
+            assert!(
+                !exit
+                    .observe(&endpoint, absent.as_array().expect("jobs"), "abcdef12")
+                    .await
+            );
+            assert_eq!(
+                exit.host
+                    .lock()
+                    .expect("host")
+                    .as_ref()
+                    .map(|host| host.pid),
+                Some(second.id())
+            );
+        }
+        for ambiguous in [
+            json!([{}]),
             json!([{"short":"abcdef12","sessionId":"session"}]),
             json!([{"short":"abcdef12","sessionId":"other","pid":second.id()}]),
             json!([listed(second.id()), {"short":"12abcdef","sessionId":"session","pid":second.id()}]),

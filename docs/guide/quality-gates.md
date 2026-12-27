@@ -172,7 +172,7 @@ Python daemon job, engine matrix, or cross-engine interoperability job.
 | Job | Responsibility |
 | --- | --- |
 | `web-bundle` | Build the exact frontend embedded by native artifacts |
-| `rust-dist` | Release-build the Rust workspace and run Unix installation/replacement smoke |
+| `rust-dist` | Release-build the Rust workspace and run Unix installation/replacement smoke; once a day, check Chet on the newest Claude Code |
 | `windows-installer` | Check installer ownership, PATH, terminal keys and updates on Windows Server 2022 and 2025 |
 | `browser-surface` | Exercise the browser and Web Model routes in Chrome |
 | `update-command` | Exercise `cccc update` on Linux, macOS and Windows |
@@ -180,6 +180,12 @@ Python daemon job, engine matrix, or cross-engine interoperability job.
 `rust-dist` runs `scripts/tests/smoke_rust_replacement.sh` against the built
 executable in a fresh `CCCC_HOME`. It verifies daemon lifecycle, a scoped Web
 Model actor, MCP initialization, a real `cccc_code_exec` cell, and clean stop.
+
+The scheduled run then installs the newest Claude Code and runs
+`scripts/tests/chet_claude.py` without a network, against a loopback model. Chet must
+receive its instructions, answer a private message sent while it works, and still
+hear the Group message after it. Other checks pin Claude Code, so if only this step
+fails, look first at what changed in Claude Code.
 
 ## Publishing a tag
 

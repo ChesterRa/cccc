@@ -323,6 +323,56 @@ impl ChetHttpFixture {
         .expect("expected history fact")
     }
 
+    /// The input a Group message was registered as, once it is.
+    async fn group_input(&self, event_id: &str) -> uuid::Uuid {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let history = self
+                    .client
+                    .call(&chet_daemon_request(
+                        "chet_history_list",
+                        json!({"by":"user","after":"0","limit":100}),
+                    ))
+                    .await
+                    .expect("history");
+                if let Some(id) = history.result["records"]
+                    .as_array()
+                    .expect("records")
+                    .iter()
+                    .find(|row| {
+                        row["kind"] == "group_input" && row["input"]["event_id"] == event_id
+                    })
+                    .and_then(|row| row["id"].as_str())
+                {
+                    break uuid::Uuid::parse_str(id).expect("UUID");
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("Group input registered")
+    }
+
+    /// The Group messages handed to the Runtime, in order.
+    fn group_prompts(&self) -> Vec<Value> {
+        let requests = cccc_core::codex_voice_settings::workdir(&self.home)
+            .expect("workdir")
+            .join("fixture_requests.jsonl");
+        std::fs::read_to_string(requests)
+            .expect("fixture requests")
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|request| request["method"] == "session/prompt")
+            .filter_map(|request| {
+                request["params"]["prompt"][0]["text"]
+                    .as_str()
+                    .and_then(|text| text.lines().last())
+                    .and_then(|line| serde_json::from_str::<Value>(line).ok())
+            })
+            .filter(|body| body["event_id"].is_string())
+            .collect()
+    }
+
     async fn stop(self) {
         self.state
             .codex_voice
@@ -1571,30 +1621,7 @@ async fn chet_group_owner_recovers_unclaimed_inputs_without_replaying_claims() {
         .await;
     assert!(status.is_success());
     crate::chet_group_input::spawn_with_interval(fixture.state.clone(), Duration::from_millis(100));
-    let third = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let history = fixture
-                .client
-                .call(&chet_daemon_request(
-                    "chet_history_list",
-                    json!({"by":"user","after":"0","limit":100}),
-                ))
-                .await
-                .expect("history");
-            if let Some(id) = history.result["records"]
-                .as_array()
-                .expect("records")
-                .iter()
-                .find(|row| row["kind"] == "group_input" && row["input"]["event_id"] == sources[2])
-                .and_then(|row| row["id"].as_str())
-            {
-                break uuid::Uuid::parse_str(id).expect("UUID");
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("third input registered");
+    let third = fixture.group_input(&sources[2]).await;
     for pending in [registered[0], third] {
         let (_, detail) = fixture
             .request(
@@ -1642,24 +1669,126 @@ async fn chet_group_owner_recovers_unclaimed_inputs_without_replaying_claims() {
             .any(|row| row["kind"] == "receipt" || row["kind"] == "result")
     );
 
-    let requests = cccc_core::codex_voice_settings::workdir(&fixture.home)
-        .expect("workdir")
-        .join("fixture_requests.jsonl");
-    let seen: Vec<String> = std::fs::read_to_string(requests)
-        .expect("fixture requests")
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|request| request["method"] == "session/prompt")
-        .filter_map(|request| {
-            request["params"]["prompt"][0]["text"]
-                .as_str()
-                .and_then(|text| text.lines().last())
-                .and_then(|line| serde_json::from_str::<Value>(line).ok())
-                .and_then(|body| body["event_id"].as_str().map(str::to_owned))
-        })
-        .collect();
-    assert_eq!(seen, vec![sources[0].clone(), sources[2].clone()]);
+    let seen = fixture.group_prompts();
+    let seen = seen
+        .iter()
+        .map(|body| &body["event_id"])
+        .collect::<Vec<_>>();
+    assert_eq!(seen, [&sources[0], &sources[2]]);
     let _ = fixture.state.shutdown.send(());
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chet_reads_the_group_with_a_question_first() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::chet_reads_the_group_with_a_question_first",
+    ) {
+        return;
+    }
+    let fixture = ChetHttpFixture::new().await;
+    cccc_core::settings::update(&fixture.home, |global| {
+        global.unattended = cccc_contracts::chet::UnattendedSettings {
+            enabled: true,
+            since: Some(cccc_contracts::utc_now()),
+        };
+        Ok(())
+    })
+    .expect("unattended mode");
+    let call = async |op: &str, args: Value| {
+        let request = chet_daemon_request(op, args);
+        let response = fixture.client.call(&request).await.expect("daemon");
+        assert!(response.ok, "{op}: {:?}", response.error);
+        Value::Object(response.result)
+    };
+    let mut groups = Vec::new();
+    for title in ["busy", "answered", "plain", "asking"] {
+        let created = call("group_create", json!({"by":"user","title":title})).await;
+        let id = created["group"]["group_id"]
+            .as_str()
+            .or(created["group_id"].as_str());
+        let id = id.expect("Group ID").to_owned();
+        let member = json!({"by":"user","group_id":id,"actor_id":"ann","runtime":"custom"});
+        call("actor_add", member).await;
+        groups.push(id);
+    }
+    let [busy, answered, plain, asking] = &groups[..] else {
+        unreachable!("four Groups");
+    };
+    let ops = json!([
+        {"op":"coordination.brief.update","objective":"Take orders by Friday","current_focus":"Checkout"},
+        {"op":"task.create","title":"Pay page","status":"active","assignee":"ann","outcome":"Works on a phone"},
+        {"op":"task.create","title":"Old page","status":"done","assignee":"ann"},
+        {"op":"task.create","title":"Someone else's","status":"active"},
+    ]);
+    call(
+        "context_sync",
+        json!({"by":"user","group_id":asking,"ops":ops}),
+    )
+    .await;
+    let send = async |by: &str, group: &str, to: &str, mode: &str, text: &str| {
+        let message = json!({"by":by,"group_id":group,"to":[to],"message_mode":mode,"text":text});
+        let sent = call("send", message).await;
+        sent["event"]["id"].as_str().expect("event ID").to_owned()
+    };
+    crate::chet_group_input::spawn_with_interval(fixture.state.clone(), Duration::from_millis(100));
+
+    // These arrive while Chet is busy with another Group, and the user answers
+    // the oldest question before Chet gets to it.
+    let held = send("ann", busy, "user", "send", "HOLD").await;
+    fixture
+        .wait_for(fixture.group_input(&held).await, "receipt")
+        .await;
+    let old = send("ann", answered, "user", "request_reply", "Blue or green?").await;
+    let plain = send("ann", plain, "user", "send", "All checks pass.").await;
+    let withdrawn = send("ann", asking, "user", "send", "Not yesterday's build.").await;
+    let ask = send(
+        "ann",
+        asking,
+        "user",
+        "request_reply",
+        "Ship today's build?",
+    )
+    .await;
+    let direct = send("user", asking, "@chet", "send", "What is left here?").await;
+    let mut inputs = Vec::new();
+    for event in [&old, &plain, &withdrawn, &ask, &direct] {
+        inputs.push(fixture.group_input(event).await);
+    }
+    let answer = json!({"by":"user","group_id":answered,"reply_to":old,"text":"Blue."});
+    call("reply", answer).await;
+    // The last one is registered a moment before it joins the queue.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let (_, status) = fixture
+        .request("GET", "/api/v1/chet/status", json!(null))
+        .await;
+    let generation = status["result"]["generation"].as_str().expect("generation");
+    let cancel = format!("/api/v1/codex_voice/analysts/{generation}/cancel");
+    let (cancelled, _) = fixture.request("POST", &cancel, json!(null)).await;
+    assert!(cancelled.is_success());
+    for input in inputs {
+        fixture.wait_for(input, "result").await;
+    }
+    let prompts = fixture.group_prompts();
+    let read = prompts.iter().map(|body| &body["event_id"]);
+    assert_eq!(
+        read.collect::<Vec<_>>(),
+        [&held, &withdrawn, &ask, &direct, &old, &plain],
+        "the Group that asks goes first, in its own order"
+    );
+    let goal = &prompts[2]["group_goal"];
+    assert_eq!(goal["objective"], "Take orders by Friday");
+    assert_eq!(goal["current_focus"], "Checkout");
+    assert!(goal["brief_updated_at"].is_string());
+    let tasks = goal["sender_tasks"].as_array().expect("tasks");
+    assert_eq!(tasks.len(), 1, "only the sender's open tasks: {tasks:?}");
+    assert_eq!(tasks[0]["title"], "Pay page");
+    assert_eq!(tasks[0]["outcome"], "Works on a phone");
+    assert!(prompts[3].get("group_goal").is_none(), "asked by the user");
+    assert!(
+        prompts[4].get("group_goal").is_none(),
+        "a Group without a goal"
+    );
     fixture.stop().await;
 }
 
