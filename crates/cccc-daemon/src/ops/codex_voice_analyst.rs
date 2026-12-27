@@ -100,7 +100,7 @@ impl std::fmt::Display for ProgramProblem {
                 required: (x, y, z),
             } => write!(
                 f,
-                "Claude Code {a}.{b}.{c} cannot host the verified managed session; upgrade to {x}.{y}.{z} or newer"
+                "The Claude Code launcher reported {a}.{b}.{c}. CCCC requires {x}.{y}.{z} or newer."
             ),
         }
     }

@@ -47,7 +47,7 @@ pub async fn call(
         }
         "cccc_file_send" => {
             if args.get("question").is_some_and(|q| !q.is_null()) {
-                return Err("invalid_question: send_files cannot carry a question; send a new request_reply message to user instead".into());
+                return Err(r#"invalid_question: send_files cannot carry a question. Use cccc_message_send with to=["user"], mode="request_reply", question and question_files."#.into());
             }
             if args.contains_key("action") {
                 return Err("cccc_file_send sends an attachment and does not accept action; use cccc_file for reads".into());

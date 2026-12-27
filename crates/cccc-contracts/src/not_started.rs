@@ -27,7 +27,8 @@ impl NotStarted {
     const fn text(self) -> &'static str {
         match self {
             Self::Command => "its command was not found",
-            Self::Process | Self::Outdated => "its command could not be started",
+            Self::Process => "its command could not be started",
+            Self::Outdated => "its program is too old for CCCC",
             Self::Setup => "its CLI refused the CCCC setup; it may not be signed in",
             Self::Profile => "its profile is missing",
             Self::Project => "its project folder is missing",
@@ -115,6 +116,22 @@ impl FailedActor {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_a_confirmed_outdated_command_is_described_as_too_old() {
+        let member = |reason| FailedActor {
+            actor_id: "X".into(),
+            reason: Some(reason),
+        };
+        assert_eq!(
+            FailedActor::describe(&[member(NotStarted::Outdated)]),
+            "X did not start: its program is too old for CCCC. Start it on its own to see the full error."
+        );
+        assert_eq!(
+            FailedActor::describe(&[member(NotStarted::Process)]),
+            "X did not start: its command could not be started. Start it on its own to see the full error."
+        );
+    }
 
     #[test]
     fn a_member_left_out_for_a_reason_from_a_later_release_is_still_named() {

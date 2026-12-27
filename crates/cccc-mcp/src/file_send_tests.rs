@@ -535,6 +535,25 @@ fn file_question() -> Value {
 }
 
 #[tokio::test]
+async fn file_send_directs_questions_to_message_send_before_uploading() {
+    let f = Fixture::new().await;
+    let error = f
+        .call(json!({
+            "to": ["user"], "path": "shots/desktop.png",
+            "question": {"v": 1, "prompt": "Which layout should we use?"}
+        }))
+        .await
+        .expect_err("a question with a file belongs in a new message");
+    assert_eq!(error.code, "invalid_question");
+    assert_eq!(
+        error.to_string(),
+        r#"invalid_question: send_files cannot carry a question. Use cccc_message_send with to=["user"], mode="request_reply", question and question_files."#
+    );
+    assert_eq!(f.blobs(&f.group_id), 0);
+    assert_eq!(f.messages(&f.group_id), 0);
+}
+
+#[tokio::test]
 async fn a_question_with_files_keeps_the_message_receipt_and_replays_the_original_files() {
     let f = Fixture::new().await;
     let mut args = file_question();

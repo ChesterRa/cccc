@@ -340,10 +340,15 @@ async fn connect_wait_is_bounded_without_creating_a_daemon_or_hiding_bad_state()
     let client = DaemonClient::new(home.clone())
         .with_timeout(Duration::from_millis(40))
         .with_connect_wait(Duration::from_secs(1));
-    assert!(matches!(
-        client.call(&request("ping")).await,
-        Err(ClientError::Timeout)
-    ));
+    let error = client
+        .call(&request("ping"))
+        .await
+        .expect_err("no daemon address");
+    assert!(matches!(error, ClientError::Timeout));
+    assert_eq!(
+        error.to_string(),
+        "CCCC could not be reached in time. This request was not sent. Retry only this step."
+    );
     assert!(
         !home.root().exists(),
         "waiting must not initialize or start anything"

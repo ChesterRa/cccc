@@ -31,7 +31,7 @@ pub enum ClientError {
     Transport(#[from] std::io::Error),
     #[error("daemon protocol failed: {0}")]
     Protocol(#[from] serde_json::Error),
-    #[error("daemon request timed out")]
+    #[error("CCCC could not be reached in time. This request was not sent. Retry only this step.")]
     Timeout,
     #[error("daemon request outcome is unknown for {op}: {message}")]
     OutcomeUnknown { op: String, message: String },

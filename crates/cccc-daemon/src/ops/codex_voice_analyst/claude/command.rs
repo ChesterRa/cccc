@@ -1294,7 +1294,10 @@ mod tests {
             .await;
             assert_eq!(result.is_ok(), accepted, "{line}");
             let Err(error) = result else { continue };
-            assert!(error.to_string().contains("upgrade to 2.1.259 or newer"));
+            assert_eq!(
+                error.to_string(),
+                "The Claude Code launcher reported 2.1.258. CCCC requires 2.1.259 or newer."
+            );
             let problem = ProgramProblem::from_error(&error.into());
             assert_eq!(problem.is_some(), named, "{line}");
         }

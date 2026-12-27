@@ -127,8 +127,13 @@ python -m pip install -U "cccc-pair>=0.4.36"
 This installs the same native program. The lower bound keeps pip from choosing an old Python-only
 release where there is no package for your platform.
 
+If a new terminal can't find `cccc`, activate the environment where you installed it, or check that
+its scripts directory is on your PATH. In that same environment, `python -m pip show -f cccc-pair`
+lists the path to `cccc` (on Windows, `cccc.exe`) relative to `Location`. Add the folder containing
+the program to PATH.
+
 The install script never overwrites a `cccc` that pip installed. To change from pip to the script,
-run `python -m pip uninstall cccc-pair` first.
+first run `python -m pip uninstall cccc-pair` in that same Python environment.
 
 ### Docker
 
