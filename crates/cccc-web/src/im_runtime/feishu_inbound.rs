@@ -55,19 +55,17 @@ fn resource_request(
     base_url: &str,
     resource: &ResourceDescriptor,
 ) -> Result<(reqwest::Url, AttachmentSpec), String> {
-    let (path, spec) = match resource.resource_type {
+    let message_id = required_id(Some(resource.message_id.as_str()), "message_id")?;
+    let (key, spec) = match resource.resource_type {
         ResourceType::Image => {
-            let key = required(resource.image_key.as_deref(), "image_key")?;
+            let key = required_id(resource.image_key.as_deref(), "image_key")?;
             (
-                format!(
-                    "/open-apis/im/v1/messages/{}/resources/{key}",
-                    resource.message_id
-                ),
+                key,
                 AttachmentSpec::new("image", "image.png", "image/png").with_source_id(key),
             )
         }
         ResourceType::File | ResourceType::Audio | ResourceType::Media => {
-            let key = required(resource.file_key.as_deref(), "file_key")?;
+            let key = required_id(resource.file_key.as_deref(), "file_key")?;
             let title =
                 resource
                     .file_name
@@ -83,10 +81,7 @@ fn resource_request(
                 _ => "",
             };
             (
-                format!(
-                    "/open-apis/im/v1/messages/{}/resources/{key}",
-                    resource.message_id
-                ),
+                key,
                 AttachmentSpec::new("file", title, mime_type).with_source_id(key),
             )
         }
@@ -98,7 +93,18 @@ fn resource_request(
         }
     };
     let mut url = reqwest::Url::parse(base_url).map_err(|error| error.to_string())?;
-    url.set_path(&path);
+    url.path_segments_mut()
+        .map_err(|()| "Feishu base URL cannot be a base".to_owned())?
+        .clear()
+        .extend([
+            "open-apis",
+            "im",
+            "v1",
+            "messages",
+            message_id,
+            "resources",
+            key,
+        ]);
     let resource_type = if matches!(resource.resource_type, ResourceType::Image) {
         "image"
     } else {
@@ -108,10 +114,14 @@ fn resource_request(
     Ok((url, spec))
 }
 
-fn required<'a>(value: Option<&'a str>, name: &str) -> Result<&'a str, String> {
-    value
+fn required_id<'a>(value: Option<&'a str>, name: &str) -> Result<&'a str, String> {
+    let value = value
         .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| format!("Feishu attachment has no {name}"))
+        .ok_or_else(|| format!("Feishu attachment has no {name}"))?;
+    if matches!(value, "." | "..") || value.contains('/') || value.contains('\\') {
+        return Err(format!("invalid Feishu {name}"));
+    }
+    Ok(value)
 }
 
 #[cfg(test)]
@@ -171,5 +181,44 @@ mod tests {
             "https://open.larksuite.com/open-apis/im/v1/messages/om_1/resources/img_1?type=image"
         );
         assert_eq!(spec.kind, "image");
+    }
+
+    #[test]
+    fn rejects_invalid_message_and_resource_ids() {
+        for bad in [
+            "",
+            "   ",
+            ".",
+            "..",
+            "om_1/extra",
+            "om_1\\extra",
+            "../other",
+        ] {
+            let bad_message = ResourceDescriptor {
+                message_id: bad.into(),
+                resource_type: ResourceType::File,
+                file_key: Some("file_1".into()),
+                image_key: None,
+                file_name: None,
+                duration_ms: None,
+            };
+            assert!(
+                resource_request("https://open.feishu.cn", &bad_message).is_err(),
+                "message_id={bad:?}"
+            );
+
+            let bad_key = ResourceDescriptor {
+                message_id: "om_1".into(),
+                resource_type: ResourceType::Image,
+                file_key: None,
+                image_key: Some(bad.into()),
+                file_name: None,
+                duration_ms: None,
+            };
+            assert!(
+                resource_request("https://open.feishu.cn", &bad_key).is_err(),
+                "image_key={bad:?}"
+            );
+        }
     }
 }
