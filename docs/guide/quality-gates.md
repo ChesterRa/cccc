@@ -158,10 +158,11 @@ The **First hour** workflow follows the public installation instructions on
 Windows with Edge and macOS with WebKit. Each run installs one agent CLI, opens a
 new shell and checks that it finds both installed commands. The browser then
 uses a project whose name includes a space and Chinese characters. The model
-runs on loopback. Screenshots are kept for seven days. It runs once, after 0.4.93
-is published, or by hand, and installs the release that is public at that time.
-It is a look, not a check: a walk that stops early does not turn the run red, so
-read its log and its pictures.
+runs on loopback. Screenshots are kept for seven days. It runs when the workflow
+or either walk script changes on `main`, once after 0.4.94 is published, or by
+hand, and installs the release that is public at that time. It is a look, not a
+check: a walk that stops early does not turn the run red, so read its log and its
+pictures.
 
 Python in `quality` and `package` is a build/test interpreter only. There is no
 Python daemon job, engine matrix, or cross-engine interoperability job.

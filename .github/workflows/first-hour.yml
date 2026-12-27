@@ -1,7 +1,13 @@
 name: First hour
 
-# A look, not a check: once after 0.4.93 is published, or by hand.
+# A look, not a check: when the walk itself changes, once after 0.4.94 is published, or by hand.
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/first-hour.yml
+      - scripts/tests/first_hour.py
+      - scripts/tests/first_hour_terminal.py
   workflow_run:
     workflows: ['Release CCCC']
     types: [completed]
@@ -12,9 +18,9 @@ permissions: { contents: read }
 jobs:
   walk:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'v0.4.93')
+       github.event.workflow_run.head_branch == 'v0.4.94')
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +58,8 @@ jobs:
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Invoke-RestMethod 'https://chesterra.github.io/cccc/install.ps1' | Invoke-Expression"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:WALK_PYTHON = (Get-Command python -CommandType Application).Path
+          # The image has a second Python further down PATH.
+          $env:WALK_PYTHON = (Get-Command python -CommandType Application -TotalCount 1).Path
           $env:WALK_PREFIX = npm prefix --global
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
