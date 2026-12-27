@@ -150,7 +150,7 @@ browser. Use an absolute path or one starting with `~`; Browse can help find it.
 
 ## Next steps
 
-- [Workflows](/guide/workflows)
+- [What to use CCCC for](/guide/use-cases)
 - [Web UI Guide](/guide/web-ui)
 - [Voice Secretary](/guide/voice-secretary)
 - [IM Bridge](/guide/im-bridge/)

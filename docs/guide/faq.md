@@ -2,25 +2,39 @@
 
 Frequently asked questions about CCCC.
 
-## Positioning
+## Is CCCC for you?
 
 ### How does CCCC compare to native agent teams and other tools?
 
-**vs. native agent teams (Claude Code subagents/agent teams and similar single-vendor features).**
-Native teams give you the smoothest experience inside one vendor and one session — if you only run Claude Code and your work fits in a session, they are a great default. CCCC adds what a single vendor structurally cannot:
+**CCCC is for work where a mistake is expensive and one agent's word is not enough.** Agents from
+different makers share one chat about the same work. One writes, another tries to break it, and you
+make the calls. You do not have to carry messages between windows.
 
-- **Cross-vendor groups** — Claude Code, Codex CLI, Grok Build, Kimi Code, ChatGPT Web, and more in one group, so you can route work to whichever model or subscription fits each role.
-- **Durable state** — groups, messages, delivery/read/reply facts, and tasks live in an append-only ledger owned by a daemon. Restarting a terminal (or your machine) does not dissolve the team.
-- **Remote operations** — check, pause, resume, and redirect a running group from Telegram, Slack, Discord, Mattermost, Feishu, DingTalk, WeCom, or Weixin.
-- **An audit trail** — every message and its delivery state is replayable for review and debugging.
+| What you want | What fits |
+| --- | --- |
+| A quick change by one agent | That agent on its own. CCCC would only add a step. |
+| A team inside one maker's tool | The subagents and agent teams built into Claude Code and similar tools. Nothing is smoother there. |
+| Many separate tasks side by side | An app or task board that gives each agent its own session and worktree. |
+| Several agents on the same work, for days or weeks | CCCC. |
 
-**vs. parallel task runners (worktree/task-board tools).**
-These tools excel at fanning out isolated tasks in parallel. CCCC's focus is the coordination layer they intentionally skip: agents that talk to each other, choose whether a message should interrupt or wait in Mail, hand off tracked work, and expose delivery/read/reply state — plus daemon-owned lifecycle and IM-side operations. The two approaches compose well: keep a task runner for fan-out and use CCCC as the durable coordination plane.
+What you get here:
 
-**vs. IM assistant gateways (personal-assistant products that live in your chat app).**
-Those products put a general assistant in your messenger. CCCC is built for delivery-grade collaboration on real work: tracked tasks with owners and outcomes, explicit delivery/read/reply semantics, multi-agent groups bound to a repository scope, and a tiered token and capability-allowlist security model.
+- **Different makers in one chat.** Claude Code, Codex, Kimi Code, Grok Build and
+  [others](/guide/runtimes) work with your own accounts, each in its own original tool. An agent
+  keeps that tool's features, such as Claude Code's subagents.
+- **A team that lasts.** Members, messages and tasks stay with the Group when you restart an agent,
+  give it another runtime or restart the computer.
+- **You can see who checked what.** The Group keeps the messages, files and tasks, and shows which
+  requests were answered.
+- **You decide from anywhere.** Requests for your reply collect under **Waiting for you**, on your
+  computer and your phone. CCCC can also bring the conversation to Telegram, Slack, Discord and
+  [other chats](/guide/im-bridge/).
 
-In short: CCCC does not replace your agents — it is the coordination layer that turns them into a durable, observable team. See also [Positioning](/reference/positioning) for what CCCC deliberately is and is not.
+What it costs: two agents on one task use more of your subscriptions or API budget than one, and
+checking takes time. For small work, use one agent.
+
+CCCC is not a visual workflow builder, a scheduler for batch jobs or a CI system. Keep the ones you
+have.
 
 ## Installation & Setup
 
@@ -170,20 +184,18 @@ before removing the executable:
 
 ### How do I upgrade from an older version (0.3.x)?
 
-You must uninstall the old version first:
+CCCC 0.3.x ran in tmux and is a different program, now archived at
+[cccc-tmux](https://github.com/ChesterRa/cccc-tmux). Its sessions do not become Groups and its
+commands are different, so keep its data if you may need it.
 
-```bash
-# For pipx users
-pipx uninstall cccc-pair
+Uninstall it the way you installed it. Use only the one that applies:
 
-# For pip users
-pip uninstall cccc-pair
+- With pipx: `pipx uninstall cccc-pair`
+- With pip, in the same Python environment: `python -m pip uninstall cccc-pair`
 
-# Remove any leftover binaries
-rm -f ~/.local/bin/cccc ~/.local/bin/ccccd
-```
-
-Then install the new version. Note that 0.4.x has a completely different command structure from 0.3.x.
+If a `cccc` command is still there, find out which installation it belongs to before you remove
+anything: `command -v cccc` shows the one your shell runs. Then
+[install the new version](/guide/getting-started/).
 
 ### What are the system requirements?
 
@@ -192,12 +204,6 @@ Then install the new version. Note that 0.4.x has a completely different command
 
 Normal installation requires neither Python nor a Rust toolchain. The MCP
 JavaScript code mode additionally requires Node.js on the CCCC host.
-
-### Can I choose a different product implementation?
-
-You do not. CCCC 0.4.36 has one Rust product implementation. The 0.4.35
-`cccc python` / `cccc rust` selectors and persisted implementation preference
-are retired.
 
 ### How do I check if CCCC is working?
 
@@ -282,12 +288,23 @@ cccc send "Please do X" --to agent-name
 
 Or in the Web UI, type `@agent-name` in your message.
 
+### Do my agents see each other's messages?
+
+An agent gets the messages addressed to it. When Codex replies only to you, CCCC does not send that
+reply to Claude Code. Forward it, or ask the foreman to collect both answers. In the Web UI you can
+read the whole chat.
+
 ### A message shows "Delivery failed"?
 
 Open the message's recipients to see why. If the agent would not stay up, CCCC stopped trying
 after a few starts: its terminal tab shows what it printed. After fixing the cause, press
 **Retry** or start the agent, which offers the failed message again. A new message also tries
 again.
+
+If the reason says **Pi did not accept this message**, run `pi` on the computer running CCCC
+and check your sign-in and model settings. In **Terminals**, choose **Relaunch** for that
+agent. Return to **Messages**, select **Delivery failed** on the original message and choose
+**Retry**. Relaunching alone does not resend it.
 
 ### Agent isn't responding to my messages?
 
@@ -313,24 +330,17 @@ Web polling do not consume messages.
 
 ### How do I access CCCC from my phone?
 
-For options 1 and 3, make sure you have an **Admin Access Token** in
-**Settings > This instance > Web Access** first. You sign in with it on the phone.
+On the computer, open **Settings and more → Open on your phone** and follow the steps. It needs a
+CCCC account and gives this computer a fixed HTTPS address.
+[Step by step](/guide/getting-started/web#_6-open-cccc-from-your-phone).
 
-**Option 1: Cloudflare Tunnel**
-```bash
-cloudflared tunnel --url http://127.0.0.1:8848
-```
+Without an account, first make sure you have an **Admin Access Token** in
+**Settings > This instance > Web Access**; you sign in with it on the phone. Then use one of these:
 
-**Option 2: IM Bridge**
-```bash
-cccc im set telegram --token-env TELEGRAM_BOT_TOKEN
-cccc im start
-```
+- **Tailscale**, when starting CCCC: `cccc --host "$(tailscale ip -4)"`
+- **Your own Cloudflare Tunnel**: `cloudflared tunnel --url http://127.0.0.1:8848`
 
-**Option 3: Tailscale**, when starting CCCC
-```bash
-cccc --host "$(tailscale ip -4)"
-```
+To talk to your agents from a chat app instead, set up an [IM bridge](/guide/im-bridge/).
 
 ### Is it safe to expose the Web UI?
 

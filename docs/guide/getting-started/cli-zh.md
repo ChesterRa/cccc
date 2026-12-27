@@ -6,7 +6,7 @@
 
 ## 开始之前
 
-先按[安装指南](./#installation)安装 CCCC。本教程以 Claude Code 为例：
+先按[安装指南](./index-zh#installation)安装 CCCC。本教程以 Claude Code 为例：
 请先安装它的 CLI 并完成登录。如果 Claude 要求信任项目目录，可以提前在项目里确认，
 也可以启动后在智能体的终端里确认（见第 4 步）。
 如果已经配置好[其他受支持的 Runtime](../runtimes)，也可以改用它。
@@ -279,6 +279,6 @@ cccc active
 
 以下相关指南为英文。
 
-- [工作流](/guide/workflows) — 了解协作方式
+- [适合拿 CCCC 做什么](/guide/use-cases) — 五种用法，每种都有一句能照抄的话
 - [CLI 参考](/reference/cli) — 完整命令说明
 - [IM 桥接](/guide/im-bridge/) — 配置移动端访问

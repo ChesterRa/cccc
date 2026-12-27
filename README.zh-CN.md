@@ -22,9 +22,9 @@
 
 <div align="center">
 
-<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" title="打开完整大小的图片"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero-narrow.webp"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" alt="Claude Code 请 Codex 检查新做的退款按钮，Codex 发现快速点两下会给客户退两次款，Claude Code 随即修好；手机上只剩一个问题等你回答" width="100%"></picture></a>
+<a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.zh-CN.webp" title="打开完整大小的图片"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero-narrow.zh-CN.webp"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.zh-CN.webp" alt="Claude Code 请 Codex 检查新做的退款按钮，Codex 发现快速点两下会给客户退两次款，Claude Code 随即修好；手机上只剩一个问题等你回答" width="100%"></picture></a>
 
-<sub>Codex 把新按钮连点两下，查出多退了一次款。真实界面（英文），示例对话。</sub>
+<sub>Codex 把新按钮连点两下，查出多退了一次款。真实界面，示例对话。</sub>
 
 </div>
 
@@ -64,9 +64,15 @@ cccc
 
 ## 上手
 
-**接入你已经在运行的会话**（实验功能）。每个应用启用一次：在 `cccc` 状态面板中输入 `/setup`，或运行 `cccc sessions enable --runtime codex`（或 `claude`、`pi`、`opencode`）。然后按[原生会话指南](https://chesterra.github.io/cccc/guide/local-sessions)里各应用的步骤在应用中加载接入，再在 Web UI 中点**添加智能体**，把**运行方式**选为**原生会话**。应用保留自己的账号、审批和终端。指南里也写了最低版本要求和 Codex 需要的设置。
+先装好至少一个智能体命令行，比如 Claude Code 或 Codex，并登录。然后在 Web 界面里：
 
-**让 CCCC 运行智能体。** 先安装并登录要用的智能体 CLI。在 Web UI 中点侧边栏的**新建**，选择项目目录后点**创建工作组**；再点要用的智能体，点一下就加入并启动，然后在**消息**里输入内容。**更多选项…** 打开完整表单。也可以在终端里操作，前提是 CCCC 正在运行：
+1. 点**新建**，选项目目录，点**创建工作组**。
+2. 点两位智能体。点谁，谁就加入并启动，头一位当领班。只装了一家，就点它两次。
+3. 两位都启动以后，点**互相复核**，看一眼替你写好的话，再发出去。也可以直接写你自己的话。
+
+多数智能体启动时不会逐次问你批不批准，所以先拿一个能恢复的项目试，再看看[每一家是怎么启动的](https://chesterra.github.io/cccc/guide/runtimes#autonomy-defaults)。[一步一步来](https://chesterra.github.io/cccc/guide/getting-started/index-zh) · [适合拿它做什么](https://chesterra.github.io/cccc/guide/use-cases)
+
+**用终端也行**，CCCC 要开着（[命令行指南](https://chesterra.github.io/cccc/guide/getting-started/cli-zh)）：
 
 ```bash
 cd /path/to/your/repo
@@ -77,7 +83,7 @@ cccc group start
 cccc send "Read only. Pick one small improvement. Ask implementer to challenge it with evidence. Wait for the reply, then tell me what you kept or changed and why." --to "@foreman"
 ```
 
-许多运行时启动时会跳过审批提示，把敏感工作交给智能体之前，请先检查它的启动命令。详细步骤：[Web UI](https://chesterra.github.io/cccc/guide/getting-started/web) · [命令行（中文）](https://chesterra.github.io/cccc/guide/getting-started/cli-zh) · [支持的运行时](https://chesterra.github.io/cccc/guide/runtimes)
+**已经开着一个会话？** Claude Code、Codex、Pi、OMP 和 OpenCode 的会话也能加入工作组（实验功能）。账号、批准和终端都还归原来的应用，见[原生会话指南](https://chesterra.github.io/cccc/guide/local-sessions)。
 
 ## 了解更多
 

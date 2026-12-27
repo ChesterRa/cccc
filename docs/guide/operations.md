@@ -119,8 +119,7 @@ from the Web.
 
 #### Keeping agents when the service stops {#systemd-keep-agents}
 
-To update CCCC in a service, choose **Update, keep agents running**
-[in the Web](#upgrade), or run `cccc update` as the account and with the
+To update CCCC in a service, choose **Update, keep agents running** [in the Web](#upgrade), or run `cccc update` as the account and with the
 `CCCC_HOME` of the service. Use the command only when both it and the running service are newer
 than 0.4.87 and use the same installation. An earlier one stops the agents. A successful update keeps the service running. With
 `Restart=on-failure`, if the new version does not start, CCCC can try to
@@ -559,7 +558,9 @@ interface also keep Group terminals.
 During the switch, the Web disconnects. It shows the result when CCCC returns
 at the same address, with **Refresh page** to load the new version of the page.
 Agents that were kept go on with the CCCC tools they started with until you
-restart them. A host that cannot keep agents offers only **Update and restart
+restart them. A Claude Code agent that then resumes its earlier session may still
+work from the old tool descriptions. To use a new option at once, choose **New
+session** for it; the new session starts without the earlier conversation. A host that cannot keep agents offers only **Update and restart
 agents**. Where an in-place update is unavailable, the page shows the
 command for this installation or asks you to update CCCC the way it was installed.
 

@@ -88,8 +88,8 @@ disabled until their diagnostics and supported scope match this project.
 
 ## Browser Acceptance
 
-The repository no longer carries the Playwright fixture harness or browser-test
-CI jobs. For UI changes, verify the affected flow in a real browser (prefer
+The repository no longer carries the Playwright fixture harness, and no
+pull-request job goes through the Web UI in a browser. For UI changes, verify the affected flow in a real browser (prefer
 ego-browser), including desktop, narrow layouts, and keyboard interaction as
 appropriate. Record the observed behavior and any integration boundaries in the
 handoff. Do not describe unit tests or a successful bundle build as browser
@@ -153,6 +153,15 @@ as administrator, Codex explicitly reports disabling its shared server and
 the source cannot receive, the check posts a warning and marks native delivery
 **not tested** in the summary. A successful workflow alone cannot prove that
 case passed.
+
+The **First hour** workflow follows the public installation instructions on
+Windows with Edge and macOS with WebKit. Each run installs one agent CLI, opens a
+new shell and checks that it finds both installed commands. The browser then
+uses a project whose name includes a space and Chinese characters. The model
+runs on loopback. Screenshots are kept for seven days. It runs once, after 0.4.93
+is published, or by hand, and installs the release that is public at that time.
+It is a look, not a check: a walk that stops early does not turn the run red, so
+read its log and its pictures.
 
 Python in `quality` and `package` is a build/test interpreter only. There is no
 Python daemon job, engine matrix, or cross-engine interoperability job.

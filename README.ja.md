@@ -64,9 +64,15 @@ daemon と Web UI が起動します。**http://127.0.0.1:8848** を開いてく
 
 ## 使い始める
 
-**自分で動かしているセッションをつなぐ**（実験的）。アプリごとに一度だけ有効にします。`cccc` のステータスパネルで `/setup` と入力するか、`cccc sessions enable --runtime codex`（または `claude`、`pi`、`opencode`）を実行します。続いて[ネイティブセッションのガイド](https://chesterra.github.io/cccc/guide/local-sessions)にあるアプリごとの手順で連携を読み込み、Web UI で **エージェントを追加** を選んで **実行方法** を **ネイティブセッション** にします。アカウント、承認、ターミナルはアプリ側に残ります。必要な最低バージョンと、Codex に必要な設定もガイドにあります。
+Claude Code や Codex など、エージェントの CLI を少なくとも 1 つインストールしてログインしておきます。あとは Web UI で：
 
-**CCCC にエージェントを動かしてもらう。** 先に、使いたいエージェントの CLI をインストールしてログインしておきます。Web UI でサイドバーの **新規** を選び、プロジェクトディレクトリを指定して **グループの作成** を選びます。次に使いたいエージェントを押すと、追加してすぐに起動します。あとは **メッセージ** に入力するだけです。**その他の設定…** を押すと、すべての項目があるフォームが開きます。CCCC が動いていれば、ターミナルからも操作できます。
+1. **新規** を選び、プロジェクトのフォルダーを指定して **グループの作成** を選びます。
+2. エージェントを 2 体押します。押すとすぐに参加して起動し、最初の 1 体がフォアマン（まとめ役）になります。1 種類しか入れていなければ、同じものを 2 回押します。
+3. 2 体とも起動したら **互いに確認** を選び、用意された文を読んでから送ります。自分のメッセージを書いてもかまいません。
+
+多くのエージェントは、操作のたびに承認を求めない設定で起動します。まずは元に戻せるプロジェクトで試し、[それぞれの起動方法](https://chesterra.github.io/cccc/guide/runtimes#autonomy-defaults)を確認してください。[手順を詳しく](https://chesterra.github.io/cccc/guide/getting-started/) · [どんなときに使うか](https://chesterra.github.io/cccc/guide/use-cases)
+
+**ターミナルから使う場合**は、CCCC を起動した状態で実行します（[CLI ガイド](https://chesterra.github.io/cccc/guide/getting-started/cli-ja)）：
 
 ```bash
 cd /path/to/your/repo
@@ -77,7 +83,7 @@ cccc group start
 cccc send "Read only. Pick one small improvement. Ask implementer to challenge it with evidence. Wait for the reply, then tell me what you kept or changed and why." --to "@foreman"
 ```
 
-多くのランタイムは承認プロンプトを省略して起動します。機密性の高い作業を任せる前に、各エージェントの起動コマンドを確認してください。詳しい手順：[Web UI](https://chesterra.github.io/cccc/guide/getting-started/web) · [CLI（日本語）](https://chesterra.github.io/cccc/guide/getting-started/cli-ja) · [対応ランタイム](https://chesterra.github.io/cccc/guide/runtimes)
+**すでに開いているセッションがありますか？** Claude Code、Codex、Pi、OMP、OpenCode のセッションもグループに参加できます（実験的）。アカウント、承認、ターミナルはアプリ側に残ります。[ネイティブセッションのガイド](https://chesterra.github.io/cccc/guide/local-sessions)をご覧ください。
 
 ## さらに詳しく
 

@@ -64,9 +64,15 @@ To upgrade, run `cccc update` if you used the install script. For a pip install,
 
 ## Get started
 
-**Connect the sessions you already run** (experimental). Enable each app once: type `/setup` in the `cccc` status panel, or run `cccc sessions enable --runtime codex` (or `claude`, `pi`, `opencode`). Load the integration in the app as the [native sessions guide](https://chesterra.github.io/cccc/guide/local-sessions) shows for each one, then in the Web UI choose **Add Agent** and set **Run type** to **Native session**. The app keeps its own account, approvals and terminal. The guide also lists the minimum versions and the setting Codex needs.
+Install at least one agent CLI, such as Claude Code or Codex, and sign in to it. Then, in the Web UI:
 
-**Let CCCC run agents.** Install and sign in to the agent CLIs first. In the Web UI, choose **New** in the sidebar, pick a project directory and choose **Create Group**; then press each agent you want, which adds and starts it, and write in **Messages**. **More options…** opens the full form. Or from a terminal, with CCCC running:
+1. Choose **New**, pick a project folder and choose **Create Group**.
+2. Press two agents. Each one joins and starts at once, and the first one leads. If you have only one agent tool, press it twice.
+3. When both are running, choose **Check each other**, read the draft and send it. Or write your own message.
+
+Most agents start with their approval prompts off, so begin in a project you can restore, and see [how each one starts](https://chesterra.github.io/cccc/guide/runtimes#autonomy-defaults). [Step by step](https://chesterra.github.io/cccc/guide/getting-started/) · [What to use it for](https://chesterra.github.io/cccc/guide/use-cases)
+
+**From a terminal**, with CCCC running ([CLI guide](https://chesterra.github.io/cccc/guide/getting-started/cli)):
 
 ```bash
 cd /path/to/your/repo
@@ -77,7 +83,7 @@ cccc group start
 cccc send "Read only. Pick one small improvement. Ask implementer to challenge it with evidence. Wait for the reply, then tell me what you kept or changed and why." --to "@foreman"
 ```
 
-Many runtimes start with their approval prompts bypassed, so review each agent's command before you give it sensitive work. Walkthroughs: [Web UI](https://chesterra.github.io/cccc/guide/getting-started/web) · [CLI](https://chesterra.github.io/cccc/guide/getting-started/cli) · [Supported runtimes](https://chesterra.github.io/cccc/guide/runtimes)
+**Already have a session open?** Claude Code, Codex, Pi, OMP and OpenCode sessions can join a Group too (experimental). Each app keeps its own account, approvals and terminal: see the [native sessions guide](https://chesterra.github.io/cccc/guide/local-sessions).
 
 ## Learn more
 

@@ -289,6 +289,6 @@ cccc active
 
 以下の関連ガイドは英語です。
 
-- [ワークフロー](/guide/workflows) — 連携の進め方
+- [CCCC の使いどころ](/guide/use-cases) — 5 つの使い方と、そのまま使えるメッセージ
 - [CLI リファレンス](/reference/cli) — コマンドの詳細
 - [IM ブリッジ](/guide/im-bridge/) — モバイルからのアクセス

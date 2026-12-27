@@ -1,0 +1,81 @@
+name: First hour
+
+# A look, not a check: once after 0.4.93 is published, or by hand.
+on:
+  workflow_run:
+    workflows: ['Release CCCC']
+    types: [completed]
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+jobs:
+  walk:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'v0.4.93')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+        agent: [claude, codex]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      WALK_AGENT: ${{ matrix.agent }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14" }
+      - run: python -m pip install playwright==1.61.0
+      - name: Prepare WebKit and the Mac user's login shell
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python -m playwright install webkit
+          # The runner sets up Homebrew for Bash. Follow Homebrew's zsh instructions
+          # before installing either CLI so this shell already has its own npm.
+          cat >> "$HOME/.zprofile" <<'PROFILE'
+          eval "$(/opt/homebrew/bin/brew shellenv zsh)"
+          PROFILE
+
+      # Use the image's own npm. A tool path added just for the job would not survive a new terminal.
+      - name: Install one agent CLI
+        run: npm install --global "${{ matrix.agent == 'claude' && '@anthropic-ai/claude-code@2.1.357' || '@openai/codex@0.180.0' }}"
+
+      - name: Install the published CCCC and open a new PowerShell
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Invoke-RestMethod 'https://chesterra.github.io/cccc/install.ps1' | Invoke-Expression"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:WALK_PYTHON = (Get-Command python -CommandType Application).Path
+          $env:WALK_PREFIX = npm prefix --global
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+          $env:Path = @($machine, $user) -join ';'
+          & "$PSHOME\pwsh.exe" -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"; & $env:WALK_PYTHON -IBu scripts/tests/first_hour_terminal.py; exit $LASTEXITCODE'
+
+      - name: Install the published CCCC and open a new login zsh
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
+        run: |
+          export SHELL=/bin/zsh
+          curl -fsSL https://chesterra.github.io/cccc/install.sh | sh
+          python_path=$(command -v python)
+          WALK_PREFIX=$(npm prefix --global)
+          export WALK_PREFIX
+          /usr/bin/env -u PATH /bin/zsh -ilc 'exec "$@"' zsh "$python_path" -IBu scripts/tests/first_hour_terminal.py
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: first-hour-${{ matrix.os }}-${{ matrix.agent }}
+          path: ${{ runner.temp }}/first-hour/*.png
+          if-no-files-found: warn
+          retention-days: 7

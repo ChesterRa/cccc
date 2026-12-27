@@ -293,6 +293,6 @@ intend to create a new Group or explicitly attach a scope to an existing one.
 
 ## Next Steps
 
-- [Workflows](/guide/workflows) - Learn collaboration patterns
+- [What to use CCCC for](/guide/use-cases) - Five things to do, each with a message to copy
 - [CLI Reference](/reference/cli) - Complete command reference
 - [IM Bridge](/guide/im-bridge/) - Set up mobile access

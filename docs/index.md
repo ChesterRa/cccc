@@ -33,7 +33,7 @@ features:
     link: /guide/getting-started/web
     linkText: Web UI quick start
   - title: From your phone or IM
-    details: Open the Web UI on your phone through a tunnel or your own network, or relay a Group's messages to Telegram, Slack, Discord and other chats.
+    details: Give this computer a fixed address and open CCCC on your phone, or bring a Group's messages to Telegram, Slack, Discord and other chats.
     link: /guide/faq#how-do-i-access-cccc-from-my-phone
     linkText: Access from a phone
   - title: Link several instances

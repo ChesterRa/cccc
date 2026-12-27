@@ -117,7 +117,8 @@ export default defineConfig({
           text: 'Getting Started',
           collapsed: false,
           items: [
-            { text: 'Overview', link: '/guide/getting-started/' },
+            { text: 'Install and first run', link: '/guide/getting-started/' },
+            { text: 'Install and first run (简体中文)', link: '/guide/getting-started/index-zh' },
             { text: 'Web UI Quick Start', link: '/guide/getting-started/web' },
             { text: 'CLI Quick Start', link: '/guide/getting-started/cli' },
             { text: 'CLI Quick Start (简体中文)', link: '/guide/getting-started/cli-zh' },
@@ -128,8 +129,7 @@ export default defineConfig({
         {
           text: 'Core Guides',
           items: [
-            { text: 'Use Cases', link: '/guide/use-cases' },
-            { text: 'Workflows', link: '/guide/workflows' },
+            { text: 'What to use it for', link: '/guide/use-cases' },
             { text: 'Operations Runbook', link: '/guide/operations' },
             { text: 'Web UI', link: '/guide/web-ui' },
             { text: 'Supported Runtimes', link: '/guide/runtimes' },
@@ -163,7 +163,6 @@ export default defineConfig({
         {
           text: 'Reference',
           items: [
-            { text: 'Positioning', link: '/reference/positioning' },
             { text: 'Architecture', link: '/reference/architecture' },
             { text: 'Features', link: '/reference/features' },
             { text: 'CLI', link: '/reference/cli' }

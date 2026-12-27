@@ -38,6 +38,6 @@ when it reads project instructions. Confirm the intended instructions are
 loaded, and adapt the filename or native loading configuration when needed.
 See [Best Practices](./best-practices) for instruction loading and refresh.
 
-Try it with the existing [Builder + Reviewer Pair](./use-cases#use-case-1-builder-reviewer-pair)
-walkthrough. Start with a small real change, inspect the handoff, and adjust the
+Try it with the [one writes, one checks](./use-cases#use-case-1-builder-reviewer-pair)
+example. Start with a small real change, inspect the handoff, and adjust the
 project guidance from what the team actually needed.

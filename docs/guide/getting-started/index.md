@@ -1,206 +1,152 @@
-# Getting Started
+---
+next:
+  text: 'Web UI Quick Start'
+  link: '/guide/getting-started/web'
+---
 
-Get CCCC running in 10 minutes.
+# Getting started
 
-## Choose Your Approach
+English | [简体中文](./index-zh)
 
-CCCC offers three ways to get started:
+From nothing to two agents checking each other's work, in about ten minutes.
 
-<div class="vp-card-container">
+## 1. What you need
 
-### [Web UI Quick Start](./web)
+- **A computer:** Windows x86-64, a Mac with Apple silicon (macOS 11 or later), or Linux x86-64
+  (glibc 2.28 or later).
+- **One or two agent command-line tools, installed and signed in.** [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and
+  [Codex](https://github.com/openai/codex) are a good pair.
+  [Many others](../runtimes) work too.
 
-**Recommended for most users**
+CCCC itself needs no database, Docker, Python or account.
 
-- Visual interface for managing agents
-- Point-and-click configuration
-- Real-time terminal view
-- Mobile-friendly
+## 2. Install CCCC {#installation}
 
-### [CLI Quick Start](./cli)
+If you still have CCCC 0.3.x, [read this first](../faq#how-do-i-upgrade-from-an-older-version-0-3-x).
 
-[English](./cli) · [简体中文](./cli-zh) · [日本語](./cli-ja)
-
-**For terminal enthusiasts**
-
-- Full control via command line
-- Scriptable and automatable
-- Great for CI/CD integration
-- Power user features
-
-### [Docker Deployment](./docker)
-
-**For servers and teams**
-
-- One-command deployment
-- Pre-installed AI agent CLIs
-- Persistent data with volumes
-- Docker Compose and K8s ready
-
-</div>
-
-## Prerequisites
-
-The website installer does not require Python or a Rust toolchain, and CCCC needs
-no database server, message broker or Docker. You need
-Linux x86-64 with glibc 2.28+, Apple Silicon macOS 11+, or Windows x86-64; CCCC
-v0.4.37 is the final archived release for Intel Macs. You also need at least one
-way to run an agent:
-
-- A supported AI agent CLI:
-  - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (recommended)
-  - [Codex CLI](https://github.com/openai/codex)
-  - [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference)
-  - [Devin CLI](https://docs.devin.ai/cli)
-  - [Kiro CLI](https://kiro.dev/docs/cli/)
-  - [Kilo Code CLI](https://kilo.ai/docs/code-with-ai/platforms/cli)
-  - [Antigravity CLI](https://antigravity.google/docs/cli-overview)
-  - [Kimi Code](https://github.com/MoonshotAI/kimi-code)
-  - Plus Cline, Droid, Amp, Auggie, Grok Build, Hermes, OpenCode, Pi, DeepSeek Harness, and more — see [Supported Runtimes](../runtimes)
-- Or a supported Web model runtime (`web_model`, `chatgpt_dots`, `grok_web_model`)
-- Or a custom runtime command if you wire MCP manually
-
-The MCP JavaScript code mode (`cccc_code_exec` / `cccc_code_wait`) additionally
-requires Node.js on the CCCC host. The standalone Rust build does not invoke a
-Python backend.
-
-The ChatGPT Web Model also needs a system Google Chrome or Microsoft Edge browser. On native Linux,
-install `Xvfb` so CCCC can keep projected browser windows off the host desktop; `x11vnc` is optional
-and enables the VNC viewer instead of the built-in CDP screencast fallback:
-
-```bash
-# Debian / Ubuntu
-sudo apt install xvfb x11vnc
-
-# Fedora
-sudo dnf install xorg-x11-server-Xvfb x11vnc
-
-# Arch Linux
-sudo pacman -S xorg-server-xvfb x11vnc
-```
-
-Run `cccc doctor` to verify these dependencies. CCCC does not install OS packages automatically.
-
-## Installation
-
-### Upgrading from older versions
-
-The tmux-first 0.3.x line is archived at
-[cccc-tmux](https://github.com/ChesterRa/cccc-tmux). Keep its data:
-installing 0.4.x does not convert 0.3.x sessions into Groups.
-
-If you have an older version of cccc-pair installed (e.g., 0.3.x), uninstall
-it using the method that installed it. For a pipx installation:
-
-```bash
-pipx uninstall cccc-pair
-```
-
-For a pip installation, use pip in the original Python environment:
-
-```bash
-pip uninstall cccc-pair
-```
-
-If a command remains, check its path and which installation owns it before
-removing any leftover. For example, `command -v cccc` shows the command your
-shell would run; a file at a familiar path may belong to a different or newer
-installation.
-
-::: warning Version 0.4.x Breaking Changes
-Version 0.4.x has a completely different command structure from 0.3.x. The old `init`, `run`, `bridge` commands are replaced with `attach`, `daemon`, `mcp`, etc.
-:::
-
-### Website installer (recommended)
-
-macOS or Linux:
+On macOS or Linux:
 
 ```bash
 curl -fsSL https://chesterra.github.io/cccc/install.sh | sh
 ```
 
-Windows CMD or PowerShell:
+On Windows, in CMD or PowerShell:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Invoke-RestMethod 'https://chesterra.github.io/cccc/install.ps1' | Invoke-Expression"
 ```
 
-The installer downloads a checksum-verified native executable and refuses to
-overwrite a command it does not own. It installs into `~/.local/bin` (on Windows,
-`%LOCALAPPDATA%\CCCC\bin`); set `CCCC_INSTALL_DIR` to use another directory, for
-example when a `cccc` there belongs to another installation. For the default
-directory it also puts that directory first on your user PATH; set
-`CCCC_NO_MODIFY_PATH=1` to leave PATH alone. In a new terminal, `cccc doctor`
-shows which `cccc` your PATH selects and any conflicting commands.
+For pip, Docker, a chosen version or a build from source, see
+[Other ways to install](#other-ways-to-install).
 
-The website installer resolves the latest stable GitHub Release each time it
-runs, including when upgrading an existing standalone installation. It does not
-select prereleases. To install a specific version, set `CCCC_VERSION` on the
-installer process, for example:
+## 3. Start it
+
+Open a **new** terminal and run:
 
 ```bash
-curl -fsSL https://chesterra.github.io/cccc/install.sh | CCCC_VERSION=0.4.44 sh
+cccc
 ```
 
-On Windows, set `$env:CCCC_VERSION` before running the installer. If latest-release
-resolution fails, installation stops without falling back to an older version.
+Leave it running and open [http://127.0.0.1:8848](http://127.0.0.1:8848). On the same computer you
+need no password.
 
-### From PyPI (v0.4.36+)
+If the command is not found, open another new terminal. Ubuntu or Debian may offer to install a package
+that is also called `cccc`. That is a different program, so do not take it.
+
+## 4. Put agents on a project
+
+1. Choose **New** in the sidebar, pick your project folder and choose **Create Group**. A Group is
+   one chat about one project.
+2. The page lists the agents it found on this computer. Press one, and it joins and starts at once.
+   Press another to have the work checked. If you have only one agent tool, press it twice. The first
+   one leads.
+3. If a notice says that an agent's terminal needs you, open it there. The agent usually asks you to
+   sign in or to trust the folder. Claude Code may also warn you about its Bypass Permissions mode,
+   with **No, exit** selected. Choose **Yes, I accept** if you agree that it works without asking you
+   each time.
+4. When both have started, choose **Check each other** in the empty chat, read the draft it writes for
+   you, and send it. One agent suggests an improvement and the other looks for what is wrong with it.
+   The first one answers you in the same chat, with what it kept and why. The draft asks them not to
+   change any file.
+
+::: warning Before you send real work
+Most agents that CCCC starts can change files and run commands without asking you each time. Begin
+with a project that you can restore, for example one in Git. See
+[how each agent starts and how to change it](../runtimes#autonomy-defaults).
+:::
+
+<figure class="home-screens">
+  <a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" title="Open the picture at full size"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero-narrow.webp" width="1140" height="2331"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.webp" alt="Claude Code asks Codex to check a new refund button. Codex finds that two quick clicks refund the customer twice, and Claude Code fixes it." width="1676" height="1168" loading="lazy"></picture></a>
+  <figcaption>Codex clicks the new button twice and finds a double refund. Real interface, example conversation.</figcaption>
+</figure>
+
+When an agent asks for your reply, the request waits under **Waiting for you** at the top of the
+sidebar.
+
+**Something is not working?** `cccc doctor` shows which agents CCCC can find and what is wrong with
+the installation, and the [FAQ](../faq) covers the common cases. If you are still stuck, tell us on
+[GitHub](https://github.com/ChesterRa/cccc/issues) or [Discord](https://discord.gg/yeXCRxBjKj).
+
+## Where to go next
+
+- [Open CCCC on your phone](./web#_6-open-cccc-from-your-phone), also when you are away from home
+- [Look around the Web UI](./web)
+- [Bring in a session you already have open](../local-sessions) in Claude Code, Codex, Pi, OMP or
+  OpenCode
+- [Do all of this from a terminal](./cli) ([简体中文](./cli-zh), [日本語](./cli-ja))
+- [What to use it for](../use-cases), and
+  [when one agent is enough](../faq#how-does-cccc-compare-to-native-agent-teams-and-other-tools)
+
+## Other ways to install
+
+### pip
 
 ```bash
 python -m pip install -U "cccc-pair>=0.4.36"
 ```
 
-The native platform wheel installs the same Rust `cccc` executable through pip.
-The lower bound prevents pip from silently selecting a historical Python-only
-release when 0.4.36 has no wheel for the current platform. It contains no Python
-daemon, product package, launcher, or fallback. Unsupported platforms therefore
-fail resolution rather than receiving a portable Python wheel. Generic
-`pip install .` and editable `pip install -e .` source builds are rejected
-instead of installing an empty package; use the source workflow below.
+This installs the same native program. The lower bound keeps pip from choosing an old Python-only
+release where there is no package for your platform.
 
-The pip wheel and website installer record distinct ownership beside the
-executable. To switch a command directory from pip to the website installer,
-first run `python -m pip uninstall cccc-pair`; the installer will not overwrite
-pip-owned files, even when `CCCC_ALLOW_REPLACE_EXISTING=1` is set.
+The install script never overwrites a `cccc` that pip installed. To change from pip to the script,
+run `python -m pip uninstall cccc-pair` first.
 
-### From Source
+### Docker
 
-Source packaging requires Rust 1.91+, Node.js 24 with npm, and Python 3.11+
-only for the archive helper. Python is not included in the built product.
+See [Docker Deployment](./docker).
+
+### A chosen version, or another directory
+
+The install script takes these settings from the environment:
+
+| Setting | What it does |
+| --- | --- |
+| `CCCC_VERSION=0.4.92` | Installs that version instead of the latest stable one |
+| `CCCC_INSTALL_DIR=/some/directory` | Installs there instead of `~/.local/bin` (`%LOCALAPPDATA%\CCCC\bin` on Windows) |
+| `CCCC_NO_MODIFY_PATH=1` | Leaves your PATH alone |
+
+```bash
+curl -fsSL https://chesterra.github.io/cccc/install.sh | CCCC_VERSION=0.4.92 sh
+```
+
+On Windows, set `$env:CCCC_VERSION` in PowerShell before you run the installer. The script checks
+the download against its published checksum and does not overwrite a `cccc` that it did not install.
+
+Intel Macs: the last version is 0.4.37. Install it with pip:
+`python -m pip install "cccc-pair==0.4.37"`.
+
+### From source
+
+You need Rust 1.91 or later, Node.js 24.11 or later with npm, and Python 3.11 or later to pack the
+archive.
 
 ```bash
 git clone https://github.com/ChesterRa/cccc
 cd cccc
 ./scripts/build_package.sh
-./target/release/cccc --version
 ./target/release/cccc
 ```
 
-Use `cargo run --locked --features standalone -p cccc --bin cccc -- --port 0`
-for an iterative debug build. On Windows, use the `x86_64-pc-windows-msvc` Rust
-toolchain, run
-`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_package.ps1`
-and then `.\target\release\cccc.exe`.
-
-## Verify Installation
-
-```bash
-cccc status
-cccc doctor
-```
-
-`status` shows the native product, daemon, groups, agents, and detected agent
-runtimes. `doctor` checks the installation, agent runtimes, system
-configuration, invoked CCCC executable, PATH resolution, and duplicate `cccc`
-commands.
-
-## Next Steps
-
-- [Web UI Quick Start](./web) - Get started with the visual interface
-- [CLI Quick Start](./cli) - Get started with the command line
-- [Docker Deployment](./docker) - Deploy CCCC in a Docker container
-- [SDK Overview](/sdk/) - Integrate CCCC into external apps/services
-- [Use Cases](/guide/use-cases) - Learn high-ROI real-world patterns
-- [Operations Runbook](/guide/operations) - Run CCCC with operator-grade reliability
-- [Positioning](/reference/positioning) - Decide where CCCC should sit in your stack
+On Windows, use the `x86_64-pc-windows-msvc` toolchain and run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_package.ps1`, then
+`.\target\release\cccc.exe`.

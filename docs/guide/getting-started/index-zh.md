@@ -1,0 +1,76 @@
+---
+prev: false
+next:
+  text: 'CLI 快速入门'
+  link: '/guide/getting-started/cli-zh'
+---
+
+# 上手
+
+[English](./) | 简体中文
+
+从零到两个智能体互相挑错，大约十分钟。
+
+## 1. 要准备什么
+
+- **一台电脑**：Windows（x86-64）、Apple 芯片的 Mac（macOS 11 以上），或 x86-64 的 Linux（glibc 2.28 以上）。
+- **一两个智能体命令行，装好并登录。** [Claude Code](https://docs.anthropic.com/en/docs/claude-code) 和 [Codex](https://github.com/openai/codex) 搭着用很合适，[还有很多家](../runtimes)也行。
+
+CCCC 自己不需要数据库、Docker 或 Python，也不用注册账号。
+
+## 2. 安装 {#installation}
+
+还留着 CCCC 0.3.x 的，[先看这一条](../faq#how-do-i-upgrade-from-an-older-version-0-3-x)（英文）。
+
+macOS 或 Linux：
+
+```bash
+curl -fsSL https://chesterra.github.io/cccc/install.sh | sh
+```
+
+Windows，在 CMD 或 PowerShell 里：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; Invoke-RestMethod 'https://chesterra.github.io/cccc/install.ps1' | Invoke-Expression"
+```
+
+用 pip、Docker、指定版本或自己编译，见英文页的 [Other ways to install](./#other-ways-to-install)。
+
+## 3. 打开
+
+**新开**一个终端，运行：
+
+```bash
+cccc
+```
+
+让它开着，用浏览器打开 [http://127.0.0.1:8848](http://127.0.0.1:8848)。在这台电脑上用，不需要密码。
+
+提示找不到命令，就再开一个新终端。Ubuntu 或 Debian 可能会让你装一个也叫 `cccc` 的包，那是另一个软件，别装。
+
+## 4. 让智能体进项目
+
+1. 点侧边栏的**新建**，选项目目录，点**创建工作组**。一个工作组，就是一个项目的一间聊天室。
+2. 页面会列出这台电脑上找到的智能体。点一位，就加入并启动。想有人复核，再点一位；只装了一家，就点它两次。第一位是领班。
+3. 如果提示某位的终端要你处理，点过去看。多半是让你登录，或者确认信任这个目录。Claude Code 头一回还可能用红字警告 Bypass Permissions mode，光标停在 **No, exit**。同意它干活时不逐次问你，就选 **Yes, I accept**。
+4. 两位都启动以后，在空聊天里点**互相复核**，看一眼它替你写好的话，再发出去。一位提一个改进，另一位专门挑错，最后领班在同一个聊天里告诉你留下了什么、为什么。那句话里写明了不改文件。
+
+::: warning 交真活之前
+CCCC 启动的智能体，多数可以不逐次问你，直接改文件、跑命令。先拿一个能恢复的项目试，比如放在 Git 里的。[每一家怎么启动、怎么改](../runtimes#autonomy-defaults)（英文）。
+:::
+
+<figure class="home-screens">
+  <a href="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.zh-CN.webp" title="看原尺寸的图"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero-narrow.zh-CN.webp" width="1140" height="2331"><img src="https://raw.githubusercontent.com/ChesterRa/cccc/main/screenshots/hero.zh-CN.webp" alt="Claude Code 请 Codex 检查新加的退款按钮。Codex 发现连点两下会给客户退两次款，Claude Code 把它修好了。" width="1676" height="1168" loading="lazy"></picture></a>
+  <figcaption>Codex 连点两下新按钮，发现会重复退款。界面是真的，对话是示例。</figcaption>
+</figure>
+
+智能体要你答复的时候，会排在侧边栏最上面的**待你答复**里。
+
+**不对劲？** `cccc doctor` 会告诉你找到了哪些智能体、安装哪里有问题；常见的情况在 [FAQ](../faq)（英文）。还是不行，就到 [GitHub](https://github.com/ChesterRa/cccc/issues) 或 [Discord](https://discord.gg/yeXCRxBjKj) 告诉我们。
+
+## 接下来
+
+- 出门也能用：[把 CCCC 连到手机上](https://cccc.sh/zh#remote)
+- [全在终端里做](./cli-zh)
+- [把已经开着的会话接进来](../local-sessions)（英文）
+- [适合拿它做什么](../use-cases)，每种都有一句能照抄的话（英文）

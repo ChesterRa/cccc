@@ -2,6 +2,32 @@
 
 Tips for getting the most out of CCCC.
 
+## Did the second agent catch anything?
+
+Take the refund button in [Getting started](./getting-started/). Here **claude-1** is the
+foreman and **codex-1** checks the work.
+
+Click the message box. In the row above it, make sure **only claude-1** is selected. CCCC
+remembers your last selection in this Group. Typing `@codex-1` in the message does not change
+who receives it.
+
+> Ask codex-1 to check the refund button independently and send the steps and amounts directly
+> back to you. Wait for that report before sharing your own theory. Both of you should leave
+> the code alone and use only simulated orders in the local test store. If there isn't one,
+> stop and tell me. Repeat the check yourself and tell me how to reproduce what you found.
+
+Look for **codex-1 → claude-1** in the chat. A reply sent only to you does not reach the
+foreman. Then look for **claude-1 → You** with steps you can try. If you approve a fix,
+ask for the same test again.
+
+### Three things to ask during the review
+
+| Ask | Instead of | You get |
+| --- | --- | --- |
+| Try to break it and show me one failure, or tell me what you tried. | Refunds work. | Open a fresh $40 test order and click Refund twice quickly. I got two $40 refunds. |
+| What did you not check? | All checks passed. | I tried two quick clicks in one tab. I haven't tried two tabs. |
+| Show me. | Fixed. | After the fix, I repeated those clicks on a fresh $40 order. The refund log shows one $40 entry. |
+
 ## Setting Up for Success
 
 ### Keep Repository Instructions in AGENTS.md
@@ -13,7 +39,7 @@ team's current focus, task progress, blockers, and handoffs in CCCC's working
 summary and task board.
 
 Start with the [short AGENTS.md template](./agents-template) and the
-[Builder + Reviewer Pair](./use-cases#use-case-1-builder-reviewer-pair) walkthrough.
+[one writes, one checks](./use-cases#use-case-1-builder-reviewer-pair) example.
 Merge useful rules into the project's existing instructions; do not replace
 them with a generic template. The template covers ownership, independent review,
 evidence, integration and authority boundaries, leaving project-specific rules
