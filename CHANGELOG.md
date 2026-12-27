@@ -6,6 +6,89 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.93]
+
+### Added
+
+- An agent's question to you can carry up to 10 files. They appear above the options in Messages and
+  in **Waiting for you**, also on a phone. The terminal interface says how many files a question has
+  and to open the Web for them. Agents add them with `question_files` in `cccc_message_send`; the
+  daemon's `send_files` accepts a `question`.
+
+### Changed
+
+- Updating in the Web is now one decision. The version, **Update, keep agents running** and
+  **Update and restart agents**, and what each one does are together, also on a phone. The first
+  choice says beforehand that nothing is updated if your agents or Group terminals cannot be kept.
+- After an update that kept agents running, the result says that they go on with the CCCC tools
+  they started with until you restart them.
+- The notice about an outdated page now says so in plain words, and the Update page in Settings
+  offers the same refresh. It asks first when something may be unsaved: an unsent message or reply,
+  a changed file or another settings section you have opened. For the same reason the page no longer
+  refreshes by itself to load a newer version while a changed setting may be unsaved.
+- On a computer, the line about a new release at the bottom of the sidebar waits until you close
+  the notice at the top. Both buttons now say **Update**.
+- Agents are now asked to make each question complete on its own, because it may be all you see.
+- Agents are now asked to keep track of the taste and design choices left to them and, at
+  delivery, to point out the few you might change, with what they passed over.
+- When a computer has no agent CLI to add, an empty Group now says so, links to how to get one and
+  can check again. Before, its only button led to a form that could not be submitted. If another look
+  finds none either, it says how to start CCCC so that it sees the new CLI.
+- **Getting started** is now one path from installing CCCC to two agents checking each other, with a
+  Chinese version. **What to use CCCC for** replaces the use cases and workflows pages: five things to
+  do, each with a message to copy.
+- **Best practices** begins with a worked check by a second agent: whom to write to, where the answer
+  should go, and three things to ask. The FAQ says when CCCC fits and when it does not, and what to do
+  when Pi did not accept a message.
+- The guide says who gets a message: in the Web UI you read the whole chat, while each message goes
+  only to the agents it is addressed to.
+- The steps for connecting a session you opened yourself now say what you will see: Codex may ask you
+  to review hooks when it opens, and the session's own terminal may ask you to confirm when it first
+  receives or answers a message.
+- The update guide says that a Claude Code agent which resumes its earlier session after an update may
+  still work from the old tool descriptions, and how to move it on.
+
+### Fixed
+
+- Selecting the quote in a reply opens the message it answers, also when a filter hides that message
+  or it is older than the loaded history. Before, it only said that the original was not loaded.
+- If you're at the bottom of the chat, the newest message stays in view when you open a file beside
+  the chat or move the divider between them. Before, it could slide away, and with it the question
+  you were about to answer.
+- Task search now matches several words in any order, even across fields such as the title and
+  checklist. Before, the words had to stand next to each other. Agents search the same way.
+- An agent whose Claude Code, OpenCode or Pi is too old no longer keeps the rest of the Group from
+  starting. The page names it, and **How to update** opens the steps. Its saved conversation is left
+  as it was, so it goes on after the update; before, CCCC could mark it as impossible to resume and
+  leave the agent out of later starts without saying so.
+- When an agent's program ends before it is ready, the empty chat and the newest message waiting for
+  it say so until it is started again, and open its terminal at the end of its output. Before, only a
+  short pop-up did.
+- When a CLI such as GitHub Copilot is still waiting for you to trust a folder or sign in, a notice
+  below the waiting message opens its terminal. Before, the chat showed nothing once you had sent
+  your first message.
+- When Pi refuses a chat message before starting, for example because it cannot find a model or an API
+  key, the message is marked as not delivered, with the reason, and can be retried. Once Pi is set up, an
+  agent whose first message was refused can be restarted; before, it needed a new session.
+- Opening Settings, a terminal, an attachment or search for the first time while CCCC cannot be
+  reached no longer ends on the browser's error page or covers an unsent answer with an error. The
+  page stays and says why. Once CCCC is back, trying again may refresh it, and then that part can
+  open; if you have an unsent answer, it offers **Refresh Page** instead.
+- Opening CCCC no longer offers to create your first Group while the list is still loading. If the
+  list cannot be read, the page says so and offers to refresh; before, it kept asking you to create
+  one.
+- While a page opens, a Group no longer carries a "?" before its count of requests has been read, and
+  **Waiting for you** says that it is loading rather than that nothing can be read or nothing waits.
+- A conversation of fewer than 80 messages opens on its newest messages at once, as longer ones do,
+  and a question for you no longer shows its plain text, partly in English, before its choices.
+- If the Group list fails to load while CCCC restores drafts, new plain-text drafts now survive a
+  successful reload of the same tab. Before, they were lost.
+- An agent's terminal no longer says **Connection Lost** before it has tried to connect.
+- Terminal text shown for a stopped agent, or read by another agent, no longer has stray letters such
+  as `B` from character-set codes.
+- DeepSeek Harness is offered for quick add only once it is installed. With Node and npm alone, one
+  press added an agent that could not start.
+
 ## [0.4.92]
 
 ### Added
