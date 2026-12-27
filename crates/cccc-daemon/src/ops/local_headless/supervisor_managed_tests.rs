@@ -1707,6 +1707,66 @@ mod structured_admission {
         local_headless::stop(&group, "worker").expect("stop");
     }
 
+    /// Work sent while a turn runs is delivered once, soon after the turn ends.
+    #[test]
+    fn work_sent_during_a_turn_is_accepted_once_with_few_receipts() {
+        let fixture = Fixture::with_runtime(ActorRuntime::Hermes);
+        let group = fixture.group.group_id.clone();
+        let state = || local_headless::structured_state(&group, "worker").expect("running");
+        let generation = state()["generation"]
+            .as_str()
+            .expect("generation")
+            .to_owned();
+        let open = fixture.send("KEEP_OPEN");
+        fixture.wait(|| fixture.outcome(&open).as_deref() == Some("accepted"));
+        fixture.wait(|| state()["working"] == true);
+
+        let first = fixture.send("FIRST_DURING_TURN");
+        std::thread::sleep(Duration::from_millis(600));
+        let second = fixture.send("SECOND_DURING_TURN");
+        std::thread::sleep(Duration::from_millis(600));
+        for event in [&first, &second] {
+            assert_ne!(fixture.outcome(event).as_deref(), Some("accepted"));
+        }
+        assert!(local_headless::cancel_turn(&group, "worker", &generation).expect("end the turn"));
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while [&first, &second]
+            .iter()
+            .any(|event| fixture.outcome(event).as_deref() != Some("accepted"))
+        {
+            assert!(Instant::now() < deadline, "delivery after the turn");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let store = GroupStore::new(fixture.home.clone()).expect("store");
+        let rows = cccc_core::ledger::read_all(&store.ledger_path(&group).expect("ledger"))
+            .expect("read ledger");
+        for event in [&first, &second] {
+            let states = rows
+                .iter()
+                .filter(|row| {
+                    row.kind == "runtime.delivery" && row.data["source_event_id"] == event.id
+                })
+                .map(|row| row.data["state"].as_str().expect("state"))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                states.iter().filter(|state| **state == "accepted").count(),
+                1,
+                "{states:?}"
+            );
+            assert!(states.len() <= 6, "{states:?}");
+        }
+        let prompts = fixture
+            .requests()
+            .iter()
+            .filter(|request| request["method"] == "session/prompt")
+            .map(Value::to_string)
+            .collect::<String>();
+        for text in ["FIRST_DURING_TURN", "SECOND_DURING_TURN"] {
+            assert_eq!(prompts.matches(text).count(), 1, "{text}");
+        }
+    }
+
     #[test]
     fn hermes_permissions_follow_the_owned_execution_and_its_one_time_policy() {
         for allow_once in [false, true] {
