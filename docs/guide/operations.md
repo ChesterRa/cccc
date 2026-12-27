@@ -126,9 +126,18 @@ than 0.4.87 and use the same installation. An earlier one stops the agents. A su
 [restore a previous version](#starting-after-an-interrupted-release-update) that
 it was tested with. Check that your agents are back afterwards.
 
-`cccc daemon stop --keep-agents` is different. CCCC exits, and with
-`KillMode=mixed` or the default setting systemd then ends every process left in
-the service. The command still reports the agents and Group terminals as kept.
+`cccc daemon stop --keep-agents` exits the daemon. If it is the main process
+of a Linux systemd service, the CLI checks the unit before stopping it. With
+`KillMode=control-group` (the default) or `KillMode=mixed`, systemd may end the
+agents and Group terminals too. The command refuses to stop in these cases
+unless the unit reports `ExitType=cgroup`, `RemainAfterExit=yes`, or, for
+`mixed` only, `SendSIGKILL=no`.
+
+This check requires CCCC CLI 0.4.94 or later. An older CLI can stop even
+an updated daemon. If the CLI cannot identify the service or read its
+settings, it proceeds. For example, `systemctl --user` may be unable to reach
+the user manager. Even if CCCC reports that it kept the agents, systemd can
+still stop them. If you are unsure, wait for active work to finish first.
 
 With `KillMode=process` they can keep running after CCCC exits. systemd
 [advises against this setting](https://manpages.ubuntu.com/manpages/noble/man5/systemd.kill.5.html)
@@ -477,16 +486,20 @@ shows as Unknown, its tooltip gives the review command, and `cccc daemon stop` n
 that command, `cccc daemon process-recovery --owner session --owner-id <owner-id> list`. The
 other agents and the lists keep working.
 
-1. Run `cccc daemon stop --keep-agents`, so the other agents keep running, then the `list`
-   command. It needs the daemon to be stopped. If systemd runs CCCC, that stop
-   [can end the other agents too](#systemd-keep-agents).
+1. The `list` command needs the daemon to be stopped. Run `cccc daemon stop --keep-agents`
+   first. If systemd runs CCCC, [check the service](#systemd-keep-agents) before
+   stopping it. If the command refuses, let the other agents and Group terminals
+   finish their work, then run `cccc daemon stop`. Once the daemon has stopped,
+   run `list`.
 2. Check that the agent's work has ended, then run
    `cccc daemon process-recovery --owner session --owner-id <owner-id> accept --id <id> --version <version> --accept-risk`,
    with the `id` and `version` that `list` shows. This releases only that agent. It does not
    stop anything.
-3. Fix what made the launch fail, then run `cccc daemon start`. It reattaches the agents that
-   kept running and, in a running Group, starts that agent again: if the cause is still there,
-   the agent is Unknown again.
+3. Fix what made the launch fail, then start CCCC the way you normally do.
+   If systemd runs it, start the same service again (`systemctl --user start cccc`
+   for the user service above). If you run only the daemon, use `cccc daemon start`.
+   CCCC reattaches the agents that kept running and tries to start that agent
+   again in a running Group. If the cause is still there, the agent is Unknown again.
 
 A plain `cccc daemon stop` can also fail to confirm a running agent, for example when its
 terminal does not answer in time. It then says to run `cccc daemon stop` again: with CCCC

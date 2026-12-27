@@ -12,6 +12,7 @@ mod host_state;
 mod periodic_update;
 mod process_recovery;
 mod shutdown;
+mod systemd_kill_mode;
 mod tui;
 mod update_checker;
 mod update_host;

@@ -320,6 +320,12 @@ pub(crate) async fn stop_for_user(
     {
         return stop_without_daemon(client, home).await;
     }
+    if intent == StopIntent::KeepAgents
+        && let Some(daemon_pid) = pid
+        && let Some(reason) = crate::systemd_kill_mode::keep_agents_refusal(daemon_pid).await
+    {
+        bail!("{reason}");
+    }
     let request_id = uuid::Uuid::new_v4().to_string();
     let args = match (intent, pid) {
         (StopIntent::KeepAgents, Some(pid)) => {
