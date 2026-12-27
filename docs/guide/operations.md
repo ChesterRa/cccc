@@ -173,6 +173,16 @@ Find the agent's `actor_id` in the summary and check `awaiting_count` for
 Mail still waiting. Avoid `cccc inbox` during triage. It advances the agent's
 read cursor, so the agent's next Inbox read skips the returned messages.
 
+### Many large Groups busy at once
+
+CCCC keeps an index of recently used ledgers in memory. With three or more large
+Groups busy at once, or two whose ledgers both exceed 128 MiB, they can push each
+other out, and each switch then reads a whole ledger from disk again. If you see
+steady disk reads, set `CCCC_LEDGER_INDEX_MIB` in the environment of the daemon to
+more than the size of those ledgers together, and restart CCCC. The default is 128;
+a smaller or invalid value is ignored. The value limits the size of the indexed
+ledgers, not the memory CCCC uses, and at most 32 indexes are kept.
+
 ## 4) Fast Recovery Playbook
 
 ### Agent-level recovery (preferred) {#actor-level-recovery-preferred}
