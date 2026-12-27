@@ -340,6 +340,12 @@ pub enum DaemonAction {
     },
     /// Show whether the daemon is running.
     Status,
+    /// Wait until a compatible daemon answers on IPC.
+    WaitReady {
+        /// Maximum time to wait, in seconds.
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..=86400))]
+        timeout_secs: u64,
+    },
     /// Run only the daemon in the foreground (no Web server or terminal panel).
     Run {
         /// Internal: start as the relay of this home's prepared update.
@@ -598,6 +604,30 @@ mod tests {
             assert!(
                 Cli::try_parse_from(["cccc", "update", "--installer-check", other]).is_err(),
                 "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn daemon_wait_ready_takes_a_timeout_between_a_second_and_a_day() {
+        for (args, expected) in [
+            (&["cccc", "daemon", "wait-ready"][..], 30),
+            (&["cccc", "daemon", "wait-ready", "--timeout-secs", "5"], 5),
+        ] {
+            let cli = Cli::try_parse_from(args).expect("wait-ready");
+            let Some(CommandKind::Daemon {
+                action: DaemonAction::WaitReady { timeout_secs },
+            }) = cli.command
+            else {
+                panic!("not wait-ready");
+            };
+            assert_eq!(timeout_secs, expected);
+        }
+        for refused in ["0", "86401", "18446744073709551615"] {
+            assert!(
+                Cli::try_parse_from(["cccc", "daemon", "wait-ready", "--timeout-secs", refused])
+                    .is_err(),
+                "{refused}"
             );
         }
     }
