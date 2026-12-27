@@ -67,6 +67,38 @@ fn eof_anchor_append_empty_files_and_crlf_are_preserved() {
 }
 
 #[test]
+fn anchored_insertion_only_hunk_inserts_after_anchor_and_advances_cursor() {
+    let text = "fn a() {\n    keep();\n}\nfn b() {\n    old();\n}\n";
+    assert_eq!(
+        update(
+            text,
+            &[
+                "@@ fn a() {",
+                "+    inserted();",
+                "@@",
+                "-    keep();",
+                "+    kept();",
+                "@@ fn b() {",
+                "-    old();",
+                "+    new();",
+            ],
+        )
+        .expect("fixture operation"),
+        "fn a() {\n    inserted();\n    kept();\n}\nfn b() {\n    new();\n}\n"
+    );
+    assert_eq!(
+        update("first\nlast\n", &["@@ last", "+tail", "*** End of File"])
+            .expect("fixture operation"),
+        "first\nlast\ntail\n"
+    );
+    assert!(update("first\nlast\n", &["@@ first", "+mid", "*** End of File"]).is_err());
+    assert_eq!(
+        update("first\nlast\n", &["@@", "+tail"]).expect("fixture operation"),
+        "first\nlast\ntail\n"
+    );
+}
+
+#[test]
 fn move_edit_add_nested_file_and_delete_work_together() {
     let temp = tempfile::tempdir().expect("fixture operation");
     std::fs::write(temp.path().join("source.rs"), "old\n").expect("fixture operation");
