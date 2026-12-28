@@ -27,8 +27,9 @@ What you get here:
 - **You can see who checked what.** The Group keeps the messages, files and tasks, and shows which
   requests were answered.
 - **You decide from anywhere.** Requests for your reply collect under **Waiting for you**, on your
-  computer and your phone. CCCC can also bring the conversation to Telegram, Slack, Discord and
-  [other chats](/guide/im-bridge/).
+  computer and your phone. While you are away, you can let
+  [Chet answer for you](/guide/web-ui#unattended-mode). CCCC can also bring the conversation to
+  Telegram, Slack, Discord and [other chats](/guide/im-bridge/).
 
 What it costs: two agents on one task use more of your subscriptions or API budget than one, and
 checking takes time. For small work, use one agent.

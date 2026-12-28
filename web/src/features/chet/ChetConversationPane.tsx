@@ -127,7 +127,7 @@ export function ChetConversationPane({
           >
             <div className="space-y-1 break-words">
               {notices.map((notice) => (
-                <p key={notice} className="whitespace-pre-line">
+                <p key={notice} className="whitespace-pre-wrap">
                   {notice}
                 </p>
               ))}

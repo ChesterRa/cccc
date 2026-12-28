@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { useCodexVoiceAnalystSettings } from "./useCodexVoiceAnalystSettings";
 import { CodexVoiceAnalystSettings } from "./CodexVoiceAnalystSettings";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
+import { structuredVoiceRuntimes } from "../voice/voiceRuntimeOptions";
 
 const api = vi.hoisted(() => ({
   fetchSettings: vi.fn(),
@@ -14,6 +15,7 @@ const api = vi.hoisted(() => ({
   upsertProfile: vi.fn(),
   copyVoiceSecrets: vi.fn(),
   updateProfileEnv: vi.fn(),
+  fetchRuntimes: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => {
@@ -27,6 +29,7 @@ vi.mock("../../services/api", () => ({
   upsertActorProfile: api.upsertProfile,
   copyVoiceAnalystPrivateEnvToProfile: api.copyVoiceSecrets,
   updateProfilePrivateEnv: api.updateProfileEnv,
+  fetchRuntimes: api.fetchRuntimes,
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -47,6 +50,7 @@ afterEach(() => {
   api.upsertProfile.mockReset();
   api.copyVoiceSecrets.mockReset();
   api.updateProfileEnv.mockReset();
+  api.fetchRuntimes.mockReset();
   vi.restoreAllMocks();
   Reflect.deleteProperty(window, "confirm");
   Reflect.deleteProperty(window, "prompt");
@@ -90,6 +94,40 @@ async function renderSettings(sessionController = controller()) {
 }
 
 describe("CodexVoiceAnalystSettings", () => {
+  it("lists what the host has first, looking again each time it opens", async () => {
+    api.fetchSettings.mockResolvedValue({
+      ok: true,
+      result: { settings: customSettings, environment_keys: [] },
+    });
+    api.listProfiles.mockResolvedValue({ ok: true, result: { profiles: [] } });
+    const open = async (...installed: string[]) => {
+      api.fetchRuntimes.mockResolvedValue({
+        ok: true,
+        result: {
+          runtimes: structuredVoiceRuntimes.map((name) => ({
+            name,
+            available: installed.includes(name),
+            ...(name === "vibe" ? { mode_availability: { default: true, acp: false } } : {}),
+          })),
+        },
+      });
+      const { host, root } = await renderSettings();
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>('button[role="combobox"]')!.click(),
+      );
+      const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+      expect(options).toHaveLength(structuredVoiceRuntimes.length);
+      expect(options.some((option) => option.getAttribute("aria-disabled") === "true")).toBe(false);
+      const shown = options.map((option) => option.textContent);
+      await act(async () => root.unmount());
+      document.body.innerHTML = "";
+      return shown;
+    };
+    expect((await open("claude")).slice(0, 2)).toEqual(["Claude Code", "Antigravity CLI (ACP)"]);
+    // One installed since is there the next time the settings open.
+    expect((await open("claude", "opencode")).slice(0, 2)).toEqual(["Claude Code", "OpenCode"]);
+  });
+
   it.each([
     ["pi", undefined, "pi"],
     ["kimi", "acp", "kimi --auto"],

@@ -732,21 +732,55 @@ impl CodexVoiceSessions {
     ) -> std::result::Result<Option<PreparedChet>, ChetSubmitError> {
         self.ensure_open()
             .map_err(|_| ChetSubmitError::NotStarted)?;
-        let state = Arc::clone(&self.state).lock_owned().await;
-        self.ensure_open()
-            .map_err(|_| ChetSubmitError::NotStarted)?;
-        // A private input waiting on a retired owner cannot arrive at its replacement.
-        if epoch.is_some_and(|expected| expected != self.chet_epoch()) {
-            return Err(ChetSubmitError::NotStarted);
-        }
-        if chet_lifecycle::manually_stopped(home).map_err(|_| ChetSubmitError::NotStarted)?
-            || state
-                .analyst
-                .as_ref()
-                .is_some_and(|owner| owner.restart_required())
-        {
-            return Ok(None);
-        }
+        let _order = self.chet_input_gate.lock().await;
+        let mut check_deadline = None;
+        let mut checked = None;
+        let state = loop {
+            let state = Arc::clone(&self.state).lock_owned().await;
+            self.ensure_open()
+                .map_err(|_| ChetSubmitError::NotStarted)?;
+            if epoch.is_some_and(|expected| expected != self.chet_epoch()) {
+                return Err(ChetSubmitError::NotStarted);
+            }
+            if chet_lifecycle::manually_stopped(home).map_err(|_| ChetSubmitError::NotStarted)?
+                || state
+                    .analyst
+                    .as_ref()
+                    .is_some_and(|owner| owner.restart_required())
+            {
+                return Ok(None);
+            }
+            let Some(owner) = state.analyst.as_ref() else {
+                break state;
+            };
+            if !owner.analyst.checks_claude_input()
+                || !owner.reusable_for_call()
+                || owner.analyst.holder_gone()
+                || checked
+                    .as_ref()
+                    .is_some_and(|prior| Arc::ptr_eq(prior, owner))
+            {
+                break state;
+            }
+            // A missing job can return under a new host. Wait without blocking
+            // Stop. Only the lifecycle monitor may invalidate this owner.
+            let owner = Arc::clone(owner);
+            drop(state);
+            let deadline = *check_deadline
+                .get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(15));
+            if tokio::time::Instant::now() >= deadline {
+                return Err(ChetSubmitError::NotStarted);
+            }
+            if tokio::time::timeout_at(deadline, owner.analyst.ready_for_chet_input())
+                .await
+                .map_err(|_| ChetSubmitError::NotStarted)?
+            {
+                checked = Some(owner);
+            } else {
+                let retry = tokio::time::Instant::now() + Duration::from_millis(500);
+                tokio::time::sleep_until(retry.min(deadline)).await;
+            }
+        };
         let (state, analyst) = self
             .prepare_chet_locked(home, state, AnalystStart::Automatic)
             .await

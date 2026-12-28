@@ -32,10 +32,11 @@ One agent writes, another tries to break it, and you make the calls. CCCC puts C
 
 - **A second pair of eyes.** Agents from different makers work in one chat and check each other. You can see who checked what, and what they found.
 - **What needs you, in one place.** Requests for your answer collect under **Waiting for you**, and you reply on your computer or your phone.
+- **Someone to answer while you are away.** Turn on **Unattended**, and new messages agents send you in any Group also go to Chet, the assistant shared by all your Groups. What it can decide, it decides for you. [Its answers count as yours, and it can be wrong](https://chesterra.github.io/cccc/guide/web-ui#unattended-mode).
 - **The agents you already have.** Claude Code, Codex, GitHub Copilot, OpenCode, Kimi Code, Grok Build, Antigravity, Qoder, Cline, Amp and [ten more command-line agents](https://chesterra.github.io/cccc/guide/runtimes), signed in with your own accounts. A Claude Code, Codex, Pi, OMP or OpenCode session you already have open can join as well.
 - **A record that lasts.** Messages, tasks and attachments stay with the Group, through restarts too, and you can see which requests were answered.
 - **Your computer, from anywhere.** CCCC runs on your own machine, keeps its data in `~/.cccc/`, outside your repositories, and needs no account. Link one when you want to open it from your phone while you are out: [set it up](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone).
-- **More ways in.** A terminal status panel, a CLI, MCP tools, and bridges to Telegram, Slack, Discord and other chats. Chet, an assistant for all your Groups, takes text or voice. CCCC Connect links Groups across computers and teams.
+- **More ways in.** A terminal status panel, a CLI, MCP tools, and bridges to Telegram, Slack, Discord and other chats. You can also ask Chet yourself, by text or voice. CCCC Connect links Groups across computers and teams.
 
 ## Install
 

@@ -318,6 +318,7 @@ impl Default for CodexVoiceSessions {
             registration_owner: Arc::new(StdMutex::new(Weak::new())),
             restart_phase: Arc::new(AtomicU8::new(restart::OPEN)),
             cleanup_gate: Arc::new(Mutex::new(())),
+            chet_input_gate: Arc::new(Mutex::new(())),
             chet_preparing: Arc::new(StdMutex::new(std::collections::HashSet::new())),
             chet_history_write_failed: Arc::new(AtomicBool::new(false)),
             chet_group_input_active: Arc::new(AtomicBool::new(false)),

@@ -29,8 +29,8 @@ describe("Voice readiness diagnostics", () => {
         ...ready,
         analyst_runtime_available: false,
       });
-      expect(text).toBe(t("codexVoiceAnalystRuntimeMissing", { runtime: "antigravity" }));
-      expect(text).toContain("antigravity");
+      expect(text).toBe(t("codexVoiceAnalystRuntimeMissing", { runtime: "Antigravity CLI" }));
+      expect(text).toContain("Antigravity CLI");
     },
   );
 
@@ -56,7 +56,7 @@ describe("Voice readiness diagnostics", () => {
       realtime_credentials_available: false,
     };
     expect(codexVoiceAnalystReadinessProblem(t, both)).toBe(
-      "codexVoiceAnalystRuntimeMissing:opencode",
+      "codexVoiceAnalystRuntimeMissing:OpenCode",
     );
     expect(codexVoiceCallReadinessProblem(t, both)).toBe("codexVoiceCodexLoginRequired:");
     // A missing Chet runtime alone does not stop a call.

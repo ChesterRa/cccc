@@ -158,6 +158,16 @@ second submission. Observation reads a bounded sequence of lifecycle events
 and a snapshot of pending work and questions. An overrun requires attention.
 No status read may launch a Runtime, decide an approval or dispatch work.
 
+Before reusing Claude Code for private text or claiming a Group input, Web
+checks the exact job with holders advertising `checks_claude_input`. An
+`observe` with `before_input: true` returns `input_ready` immediately from
+the live job list, without consuming events or advancing the cursor. A
+matching job can change hosts. Absence or a failed check only delays input,
+never authorizes replacement. Web waits up to 15 seconds for confirmation
+or the usual disconnect handling, allowing Stop during the wait. Without
+confirmation a Group input stays unclaimed and private text has not started.
+Holders without this optional check keep their existing admission path.
+
 The holder keeps the process, admitted queue, current turn, outstanding
 permissions, interactions and any activity terminal. A Web disconnect only
 detaches the viewer. Controller loss also invalidates Group terminal access.

@@ -1,4 +1,5 @@
 import type { CodexVoiceReadiness } from "../../services/api";
+import { RUNTIME_INFO } from "../../types";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
 import { microphoneNeedsSecureContext } from "./codexVoiceMedia";
@@ -68,7 +69,9 @@ export function codexVoiceAnalystReadinessProblem(
 ): string {
   if (readiness?.runtime_retired) return t("common:daemonErrors.runtime_retired");
   if (!readiness || readiness.analyst_runtime_available) return "";
-  return t("codexVoiceAnalystRuntimeMissing", { runtime: readiness.analyst_runtime });
+  return t("codexVoiceAnalystRuntimeMissing", {
+    runtime: RUNTIME_INFO[readiness.analyst_runtime]?.label || readiness.analyst_runtime,
+  });
 }
 
 export function codexVoiceCallReadinessProblem(

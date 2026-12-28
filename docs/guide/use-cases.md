@@ -41,13 +41,42 @@ Messages, tasks and files stay with the Group when you restart an agent or the c
 
 > I am out until six. Finish the import page and have it checked. Decide small things yourselves. Do
 > not push, publish or delete anything. If you need me, ask, and go on with what does not depend on
-> my answer.
+> my answer. When I get back, give me a page I can open. Tell me who checked which version, what
+> changed since then and what still needs my decision.
 
 [Open CCCC on your phone](./getting-started/web#_6-open-cccc-from-your-phone), or bring the chat to
 [Telegram, Slack, Discord and others](./im-bridge/). The computer must stay on and awake.
 
 A message like this is an instruction, not a lock. What an agent is able to do depends on
 [how it was started](./runtimes#autonomy-defaults).
+
+For a whole night, or when you have more Groups than you can watch, do three things before you go:
+
+- **Let Chet answer for you.** Before the first time, see that
+  [Chet can start](./web-ui#starting-and-stopping-chet). If you stopped it, select **Launch**. Turn
+  on **Unattended** in Chet's title bar and leave the CCCC Web service running; you can close the
+  browser. The switch covers every Group on this CCCC. An answer from Chet counts as yours, and it
+  can be wrong: see [what it answers and what it is told to leave to you](./web-ui#unattended-mode).
+  Before turning it on, check **Waiting for you** and answer any requests that are blocking work.
+  Unattended only copies new messages to Chet.
+- **Have the lead agent woken now and then.** When a usage limit or an outage ends an agent's turn,
+  that agent can stay stopped after the service is back. In each Group that has to keep going, open
+  the Group's menu, choose **Automation**, tick **On** beside **standup** and press **Save**. By
+  default, it reminds the lead agent every two hours and may use model credits. A paused, stopped or
+  idle Group does not get it.
+- **Keep the computer awake.** CCCC does not change its sleep settings. If you started CCCC in a
+  terminal, leave it open. Closing it or losing the SSH session can stop CCCC. On a server,
+  [run CCCC as a service that stays up after sign-out](./operations#start-at-sign-in).
+
+When you get back, open Chet. If you have many Groups, ask it:
+
+> How did the night go? Which Groups stopped before their work was done, and which ones are waiting
+> for me?
+
+Checking many Groups can take a few minutes, and Chet goes by what their members reported. Ask which
+Groups it checked and what it could not verify. Where you see **View reply**, follow it to the
+Group. To correct a choice Chet made for you, reply to its answer. By default your correction goes
+to the member who asked.
 
 ## A text where every claim has to hold
 

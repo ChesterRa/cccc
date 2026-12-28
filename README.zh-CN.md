@@ -32,10 +32,11 @@
 
 - **多一双眼睛。** 不同厂家的智能体在同一个聊天里干活、互相检查。谁查了什么、查出了什么，你都看得见。
 - **等你的事，归在一处。** 需要你答复的请求集中在**待你答复**，电脑、手机上都能答。
+- **你不在，有人替你答。** 打开**无人值守**，各个工作组新发给你的消息也会交给 Chet，它是所有工作组共用的助手，能定的就替你定。[它答了就算定了，也可能判断错（英文说明）](https://chesterra.github.io/cccc/guide/web-ui#unattended-mode)。
 - **就用你手上的智能体。** Claude Code、Codex、GitHub Copilot、OpenCode、Kimi Code、Grok Build、Antigravity、Qoder、Cline、Amp，还有[另外十种命令行智能体](https://chesterra.github.io/cccc/guide/runtimes)，都用你自己的账号登录。已经开着的 Claude Code、Codex、Pi、OMP 或 OpenCode 会话，也能接进来。
 - **有据可查。** 消息、任务和附件跟着工作组留下来，重启也在；哪件事答了、哪件还没答，看得见。
 - **跑在自己电脑上，在外面也连得回来。** CCCC 在你自己的机器上运行，数据放在 `~/.cccc/`，不进你的代码仓库，不用注册账户。想在外面用手机打开时，再关联一个：[设置步骤（英文）](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone)。
-- **不止一个入口。** 终端状态面板、命令行、MCP 工具，还能接 Telegram、Slack、Discord 等聊天软件。照看所有工作组的助手 Chet，打字、说话都行。CCCC Connect 把不同电脑、不同团队的工作组连起来。
+- **不止一个入口。** 终端状态面板、命令行、MCP 工具，还能接 Telegram、Slack、Discord 等聊天软件。也可以直接找 Chet，打字、说话都行。CCCC Connect 把不同电脑、不同团队的工作组连起来。
 
 ## 安装
 

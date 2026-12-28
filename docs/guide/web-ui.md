@@ -505,7 +505,8 @@ another site or Markdown from `raw.githubusercontent.com`, still open over the p
 The conversation's **Sender** menu lets you check one or more senders. Each agent
 appears once; the current Foreman has a role label. Checked senders are combined
 with OR, and the tabs above the messages apply alongside them. **User** matches messages
-the user sent; the **User-related** tab also includes messages addressed to the user.
+the user sent; the **User-related** tab also includes messages addressed to the user and what
+Chet wrote in the Group.
 Selections take effect immediately and the popup stays open for further choices.
 No checked senders means unrestricted. **Show all** and the sender's clear button
 remove only the sender condition; **All** resets only the tab. Each Group
@@ -519,11 +520,11 @@ are confirmed through a batched cursor read before joining the filtered rows, so
 an older replay cannot appear as the newest message. Failed reads keep a retry
 action; changing the filter or Group discards the departed view's pending reads.
 
-Open **User-related** to see recent messages to or from you. If they fill less than one screen,
-CCCC reads earlier pages until the list scrolls, history runs out or about 600 messages are
-loaded, including messages between agents. With a sender filter, only messages from the selected
-senders count toward that limit. If a read fails, select **Retry** with a sender filter or
-**Load older results** without one.
+Open **User-related** to see recent messages to or from you, and what Chet wrote in the Group, such
+as an answer it gave for you and why. If they fill less than one screen, CCCC reads earlier pages
+until the list scrolls, history runs out or about 600 messages are loaded, including messages
+between agents. With a sender filter, only messages from the selected senders count toward that
+limit. If a read fails, select **Retry** with a sender filter or **Load older results** without one.
 
 When a filtered list has earlier pages, **Load older results** above the messages reads another
 page, even if only a few messages are visible or a page has no matches. A short **All** list offers
@@ -895,6 +896,16 @@ again. Stopping does not delete the saved conversation. **Launch** tries to resu
 is stopped, its head is dimmed in the same places, with **Stopped** in its tip, and a line in
 Chet's console says it takes no new requests.
 
+Chet runs on Codex CLI unless you choose another Runtime. To change it, select **Edit** in Chet's
+panel. The Runtimes CCCC finds on its computer come first in the list. Choose one and save. If
+Chet's panel says CCCC can't find the Runtime, do the same or correct its command.
+
+With Claude Code, the first start may also need your trust in Chet's folder, which Chet's panel then
+names. On the computer running CCCC, open Claude Code in that folder, as the same system user and
+with the same Claude settings. Decide whether to trust it, and exit. If Chet has not started by
+then, select **Launch**. Do not resend Group messages that were waiting. A private message marked as
+not handed to Chet has its own **Send again**.
+
 Starting with 0.4.71, the daemon manages Chet. Restarting only the Web service leaves Chet
 running. For a full CCCC restart, see [what a daemon restart keeps](operations.md#what-a-daemon-restart-keeps).
 If you are upgrading from 0.4.70, let Chet finish first. That version stops Chet when the
@@ -1000,7 +1011,8 @@ service and Chet's Runtime are available.
 
 The **Unattended** switch in Chet's title bar is for times you are away. It applies to every Group on
 this CCCC instance and is off by default; while it is on, Chet's entry below the Group list says
-**Unattended on**. Only a CCCC administrator can turn it on or off.
+**Unattended on**. Only a CCCC administrator can turn it on or off. The switch does not start a Chet
+that you stopped: select **Launch** as well, or its copies wait.
 
 While it is on, each new message a member of a Group on this instance sends to you with **Send**
 or **Send + Reply** still reaches you, with your usual notifications, and a copy also goes to

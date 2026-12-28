@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+### Changed
+
+- When CCCC cannot find the Runtime that Chet is set to use, Chet's panel names it and says to
+  choose one you have installed or to correct its command. The Runtime lists for Chet and the Voice
+  Secretary show first what CCCC finds on its computer.
+- When Claude Code does not trust Chet's folder yet, Chet's panel names the folder, says how to
+  trust it, and says which waiting messages you should not send again.
+- **User-related** also shows what Chet wrote in the Group, such as an answer it gave for you and
+  why.
+- The use cases say what to prepare before you leave your Groups alone for a night, and what to ask
+  Chet and look at when you get back.
+
+### Fixed
+
+- After Claude Code retired Chet's idle session, CCCC could send private text or a Group message to
+  the old session for about ten seconds. CCCC now checks the session before handing over those
+  messages. If an update kept the old Chet running on Claude Code, let its work and any call finish,
+  then select **Relaunch** once to get this fix.
+- When you replied in a Group to a message Chet sent to a member, Chet could receive only the first
+  100 characters of the original. Chet can now read the full message and look up the answers it gave
+  on your behalf.
+
 ## [0.4.94]
 
 ### Changed

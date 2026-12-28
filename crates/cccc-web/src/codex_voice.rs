@@ -208,6 +208,9 @@ pub(crate) struct CodexVoiceSessions {
     registration_owner: Arc<StdMutex<Weak<AnalystRuntime>>>,
     restart_phase: Arc<AtomicU8>,
     cleanup_gate: Arc<Mutex<()>>,
+    /// Keep input order while waiting for a Runtime outside the manager lock.
+    /// Stop and registration must not wait on this gate.
+    chet_input_gate: Arc<Mutex<()>>,
     chet_preparing: Arc<StdMutex<std::collections::HashSet<uuid::Uuid>>>,
     chet_history_write_failed: Arc<AtomicBool>,
     /// True once this Web process owns `chet-group-input.lock` and finished `load_known`.

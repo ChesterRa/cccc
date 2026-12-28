@@ -1,6 +1,5 @@
 use cccc_contracts::{DaemonRequest, Event};
-use cccc_core::permissions;
-use cccc_core::{GroupDoc, HomeLayout, inbox, ledger};
+use cccc_core::{GroupDoc, HomeLayout, actors, inbox, ledger, permissions, user_requests};
 use serde_json::{Value, json};
 
 use crate::dispatch::{OpError, OpResult, object, required_arg, string_arg};
@@ -127,7 +126,9 @@ pub fn history(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         let events = &events[generation..];
         let visible = |event: &Event| {
             event.kind == "chat.message"
-                && (event.by == actor_id || inbox::is_for_actor(&group, event, &actor_id))
+                && (event.by == actor_id
+                    || inbox::is_for_actor(&group, event, &actor_id)
+                    || chet_wrote(&group, event, &actor_id))
         };
         // The anchor is the oldest visible message with that ID, as before. The
         // page walks back from it, or from the newest event, and stops one match
@@ -180,6 +181,15 @@ pub fn history(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     object(json!({"messages":result.0,"has_more":result.1}))
 }
 
+/// Chet reads as the user but signs as Chet. The user's history also holds what
+/// Chet wrote, or it could not look up its own answers. In a copied Group only
+/// a recorded answer still counts as Chet's.
+fn chet_wrote(group: &GroupDoc, event: &Event, actor_id: &str) -> bool {
+    actor_id == "user"
+        && (actors::has_current_chet_provenance(group, event)
+            || user_requests::is_chet_answer(event))
+}
+
 fn history_event(
     home: &HomeLayout,
     group: &GroupDoc,
@@ -197,7 +207,10 @@ fn history_event(
         } else {
             generations.get(actor_id).copied().unwrap_or(0)
         };
-        let readable = |event: &Event| super::event_prefix::readable_by(group, event, actor_id);
+        let readable = |event: &Event| {
+            super::event_prefix::readable_by(group, event, actor_id)
+                || chet_wrote(group, event, actor_id)
+        };
         match positions.get(event_id) {
             Some(index) => Ok(events
                 .get(*index)
@@ -458,6 +471,90 @@ mod tests {
         assert!(found(
             read("lead", "lead").expect("the Foreman's own history")
         ));
+    }
+
+    #[test]
+    fn the_users_history_holds_what_chet_wrote_in_this_group() {
+        let temp = tempfile::tempdir().expect("home");
+        let home = HomeLayout::from_path(temp.path()).expect("layout");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let mut group = store.create("while the user is away", "").expect("group");
+        for id in ["lead", "peer"] {
+            actors::add(&mut group, Actor::new(id)).expect("actor");
+        }
+        store.save(&group).expect("save group");
+        let path = store.ledger_path(&group.group_id).expect("ledger");
+        let append = |by: &str, to: &str, generation: &str, for_user: bool| {
+            let mut event = Event::new("chat.message", &group.group_id);
+            event.by = by.into();
+            event.data = json!({"to":[to],"text":"fixture","message_mode":"send"})
+                .as_object()
+                .expect("data")
+                .clone();
+            if !generation.is_empty() {
+                let field = cccc_contracts::chet::GROUP_AUTHOR_GENERATION_FIELD;
+                event.data.insert(field.into(), json!(generation));
+            }
+            if for_user {
+                let field = cccc_core::user_requests::CHET_ANSWER_FOR_FIELD;
+                event.data.insert(field.into(), json!("user"));
+            }
+            ledger::append(&path, &event).expect("append");
+            event.id
+        };
+        let chet = actors::CHET_SERVICE_PRINCIPAL;
+        let here = cccc_core::connect_groups::generation(&group);
+        let kept = [
+            append(chet, "lead", &here, true),
+            append(chet, "lead", &here, false),
+            append(chet, "lead", "the copied Group", true),
+        ];
+        // A question for Chet is not one for the user.
+        let left_out = [
+            append("lead", chet, "", false),
+            append(chet, "lead", "the copied Group", false),
+            append(chet, "lead", "", false),
+        ];
+        let read = |by: &str, actor_id: &str, more: Value| {
+            let mut args = json!({"group_id":group.group_id,"actor_id":actor_id,"by":by})
+                .as_object()
+                .expect("args")
+                .clone();
+            args.extend(more.as_object().expect("more args").clone());
+            let request = DaemonRequest {
+                v: 1,
+                op: "message_history".into(),
+                args,
+            };
+            history(&home, &request).map(|result| {
+                let mut ids: Vec<_> = result["messages"]
+                    .as_array()
+                    .expect("messages")
+                    .iter()
+                    .map(|event| event["id"].as_str().expect("id").to_owned())
+                    .collect();
+                ids.reverse();
+                ids
+            })
+        };
+        assert_eq!(read("user", "user", json!({})).expect("list"), kept);
+        let own = read("user", "user", json!({"sender":chet})).expect("Chet's messages");
+        assert_eq!(own, kept);
+        // The exact read is a separate branch and must agree.
+        for id in &kept {
+            let exact = read("user", "user", json!({"event_id":id})).expect("exact read");
+            assert_eq!(exact, std::slice::from_ref(id));
+        }
+        for id in &left_out {
+            assert!(read("user", "user", json!({"event_id":id})).is_err());
+        }
+        // It depends on whose history is read, not on who reads it.
+        for by in ["user", "peer"] {
+            assert!(read(by, "peer", json!({})).expect("the peer's").is_empty());
+            for id in &kept {
+                assert!(read(by, "peer", json!({"event_id":id})).is_err(), "{by}");
+            }
+        }
     }
 
     #[test]

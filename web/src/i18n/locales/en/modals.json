@@ -727,7 +727,7 @@
   "codexVoiceAnalystSettingsNewSession": "Settings applied in a new Chet session because the runtime identity changed.",
   "codexVoiceAnalystIdentityChangeConfirm": "This change switches Chet's runtime identity and starts a new session. Apply it?",
   "codexVoiceAnalystSettingsPreviousStopped": "The previous Chet session has stopped. {{guidance}}",
-  "codexVoiceAnalystRuntimeMissing": "Chet's configured runtime ({{runtime}}) is unavailable. Check its Runtime Profile or restart CCCC from a shell that can run it.",
+  "codexVoiceAnalystRuntimeMissing": "CCCC can't find {{runtime}}, which Chet is set to use. In settings, choose a runtime you have installed, or correct the command.",
   "codexVoiceCodexLoginRequired": "Realtime Voice has no ChatGPT login. Run codex login for the CCCC host, then refresh this page. Chet's Profile credentials are separate.",
   "codexVoiceAnalystEmptyTitle": "Chet isn't ready yet",
   "codexVoiceAnalystTerminalPending": "Chet's activity appears here once its managed session is ready.",
@@ -981,7 +981,7 @@
     "skipped_one": "{{count}} record can't be shown.",
     "skipped_other": "{{count}} records can't be shown.",
     "writeFailed": "Some records may not have been saved.",
-    "startUntrusted": "Claude Code hasn't trusted Chet's working folder {{workspace}}. Open Claude once in that folder, with the same Claude installation and settings folder, accept the trust prompt, then send again.",
+    "startUntrusted": "Claude Code hasn't trusted Chet's folder yet. On the computer running CCCC, open Claude Code in it once, with the same account and settings:\n{{workspace}}\nIf you trust it, confirm, exit, and select Launch here if it is shown. Don't resend waiting Group messages. For a private message not handed to Chet, use its Send again.",
     "startTimeout": "Chet timed out while starting. Check the configured runtime and try again.",
     "startFailed": "Chet couldn't start. On the computer running CCCC, open the configured runtime in a terminal to check that it works and is signed in, then try again.",
     "program": {

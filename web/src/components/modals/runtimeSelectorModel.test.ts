@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { RuntimeInfo } from "../../types";
-import { runtimeSelectorItems } from "./runtimeSelectorModel";
+import { groupUndetected, runtimeSelectorItems } from "./runtimeSelectorModel";
 
 describe("runtimeSelectorItems", () => {
   const items = (runtimes: RuntimeInfo[]) =>
@@ -96,4 +96,41 @@ describe("runtimeSelectorItems", () => {
     expect(antigravity?.group).toBe("notDetected");
     expect(antigravity?.disabled).toBe(true);
   });
+});
+
+describe("groupUndetected", () => {
+  const list = [
+    { value: "codex", label: "Codex CLI" },
+    { value: "claude", label: "Claude Code" },
+    { value: "vibe", label: "Mistral Vibe (ACP)" },
+    { value: "auggie", label: "Auggie (Augment) (ACP)" },
+  ];
+  const host = [
+    { name: "claude", available: true },
+    { name: "codex", available: false },
+    { name: "auggie", available: false },
+    // Its terminal program is there, but not the one an ACP session starts.
+    { name: "vibe", available: true, mode_availability: { default: true, acp: false } },
+  ] as unknown as RuntimeInfo[];
+
+  it("puts what the host has first and leaves the rest open to choose", () => {
+    expect(groupUndetected(list, host, "ready", "Not detected")).toEqual([
+      { value: "claude", label: "Claude Code" },
+      { value: "auggie", label: "Auggie (Augment) (ACP)", group: "Not detected" },
+      { value: "codex", label: "Codex CLI", group: "Not detected" },
+      { value: "vibe", label: "Mistral Vibe (ACP)", group: "Not detected" },
+    ]);
+    const acp = [{ ...host[3], mode_availability: { default: false, acp: true } }] as RuntimeInfo[];
+    const vibe = groupUndetected(list, acp, "ready", "Not detected").at(-1);
+    expect(vibe).toEqual({ value: "vibe", label: "Mistral Vibe (ACP)" });
+  });
+
+  it.each(["idle", "loading", "error"] as const)(
+    "claims nothing is missing while detection is %s",
+    (status) => {
+      const items = groupUndetected(list, host, status, "Not detected");
+      expect(items.some((item) => item.group)).toBe(false);
+      expect(items).toHaveLength(list.length);
+    },
+  );
 });

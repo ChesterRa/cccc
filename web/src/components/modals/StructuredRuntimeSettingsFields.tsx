@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorSecretManager } from "./ActorSecretManager";
 import type { ActorSecretChanges } from "./actorSecretManagerModel";
@@ -8,6 +9,8 @@ import {
   OpenCodeManagedModelHint,
 } from "./RuntimeProfileControls";
 import { SelectCombobox } from "../SelectCombobox";
+import { useGroupStore } from "../../stores";
+import { groupUndetected } from "./runtimeSelectorModel";
 import { inputClass } from "./settings/types";
 import { SettingsCard, SettingsNotice, SettingsRow } from "./settings/SettingsKit";
 import { isRetiredRuntime, RUNTIME_INFO, type ActorProfile } from "../../types";
@@ -60,6 +63,13 @@ export function StructuredRuntimeSettingsFields({
   const { t } = useTranslation("modals");
   const { t: tActors } = useTranslation("actors");
   const setupHintKey = runtimeSetupHintKey(form.settings.runtime);
+  const runtimes = useGroupStore((state) => state.runtimes);
+  const detection = useGroupStore((state) => state.runtimeDetectionStatus);
+  const refreshRuntimes = useGroupStore((state) => state.refreshRuntimes);
+  // Look again each time the settings open: the reader may have just installed one.
+  useEffect(() => {
+    void refreshRuntimes();
+  }, [refreshRuntimes]);
   // A retired saved value stays visible, cannot be chosen again, and says what to do.
   const retired = isRetiredRuntime(form.settings.runtime);
   return (
@@ -110,10 +120,15 @@ export function StructuredRuntimeSettingsFields({
                       ]
                     : []),
                   ...(allowUnconfigured ? [{ value: "", label: tActors("selectRuntime") }] : []),
-                  ...availableRuntimes.map((runtime) => ({
-                    value: runtime,
-                    label: structuredVoiceRuntimeLabel(runtime, role),
-                  })),
+                  ...groupUndetected(
+                    availableRuntimes.map((runtime) => ({
+                      value: runtime,
+                      label: structuredVoiceRuntimeLabel(runtime, role),
+                    })),
+                    runtimes,
+                    detection,
+                    tActors("runtimeSwitch.notDetected"),
+                  ),
                 ]}
               />
               {retired ? (

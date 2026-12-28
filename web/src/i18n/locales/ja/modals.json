@@ -727,7 +727,7 @@
   "codexVoiceAnalystSettingsNewSession": "Runtime の識別情報が変わったため、新しい Chet セッションで設定を適用しました。",
   "codexVoiceAnalystIdentityChangeConfirm": "この変更により Chet のランタイムの識別情報が切り替わり、新しいセッションが開始されます。適用しますか？",
   "codexVoiceAnalystSettingsPreviousStopped": "直前の Chet セッションは停止しました。{{guidance}}",
-  "codexVoiceAnalystRuntimeMissing": "Chet に設定された Runtime（{{runtime}}）が利用できません。Runtime Profile を確認するか、その Runtime を実行できるシェルから CCCC を再起動してください。",
+  "codexVoiceAnalystRuntimeMissing": "Chet は {{runtime}} を使う設定ですが、CCCC から見つかりません。設定で、インストール済みのランタイムに変えるか、起動コマンドを直してください。",
   "codexVoiceCodexLoginRequired": "Realtime Voice 用の ChatGPT ログインがありません。CCCC ホストで codex login を実行してから更新してください。Chet の Profile の認証情報とは独立しています。",
   "codexVoiceAnalystEmptyTitle": "Chet はまだ準備できていません",
   "codexVoiceAnalystTerminalPending": "Chet の管理セッションが準備できると、作業状況がここに表示されます。",
@@ -981,7 +981,7 @@
     "skipped_one": "{{count}} 件の記録を表示できません。",
     "skipped_other": "{{count}} 件の記録を表示できません。",
     "writeFailed": "一部の記録が保存されていない可能性があります。",
-    "startUntrusted": "Claude Code が Chet の作業フォルダ {{workspace}} をまだ信頼していません。同じ Claude のインストールと設定フォルダで、そのフォルダで一度 Claude を開き、信頼の確認を承認してから、もう一度送信してください。",
+    "startUntrusted": "Claude Code は Chet のフォルダーをまだ信頼していません。CCCC を動かしているパソコンで、同じアカウントと設定のまま、ここで一度 Claude Code を開いてください：\n{{workspace}}\n信頼するなら承認して終了し、ここに「起動」があれば押してください。待機中のグループメッセージは再送不要です。Chet に渡されていない個別メッセージは、その「もう一度送信」を押してください。",
     "startTimeout": "Chet の起動がタイムアウトしました。設定されたランタイムを確認してから、もう一度お試しください。",
     "startFailed": "Chet を起動できませんでした。CCCC を実行しているコンピューターのターミナルで、設定されたランタイムを一度開き、正常に動作してサインイン済みであることを確認してから、もう一度お試しください。",
     "program": {

@@ -727,7 +727,7 @@
   "codexVoiceAnalystSettingsNewSession": "Runtime 身份发生变化，设置已在新的 Chet 会话中生效。",
   "codexVoiceAnalystIdentityChangeConfirm": "这项修改会切换 Chet 的运行时身份并新建会话。确定应用吗？",
   "codexVoiceAnalystSettingsPreviousStopped": "原来的 Chet 会话已停止。{{guidance}}",
-  "codexVoiceAnalystRuntimeMissing": "找不到 Chet 所配置的 Runtime（{{runtime}}）。请检查 Runtime Profile，或从能够运行它的终端重启 CCCC。",
+  "codexVoiceAnalystRuntimeMissing": "Chet 设为用 {{runtime}}，CCCC 没找到它。请在设置里换成你装好的运行时，或改对启动命令。",
   "codexVoiceCodexLoginRequired": "Realtime Voice 尚无 ChatGPT 登录。请在 CCCC 宿主环境运行 codex login 后刷新页面；Chet 的 Profile 凭据与其相互独立。",
   "codexVoiceAnalystEmptyTitle": "Chet 尚未就绪",
   "codexVoiceAnalystTerminalPending": "Chet 的受管会话就绪后，工作过程会显示在这里。",
@@ -981,7 +981,7 @@
     "skipped_one": "有 {{count}} 条记录无法显示。",
     "skipped_other": "有 {{count}} 条记录无法显示。",
     "writeFailed": "部分记录可能未保存。",
-    "startUntrusted": "Claude Code 还没有信任 Chet 的工作目录 {{workspace}}。请用同一个 Claude 安装和设置目录，在该目录里打开一次 Claude，接受信任提示，然后重新发送。",
+    "startUntrusted": "Claude Code 还没信任 Chet 的文件夹。请在运行 CCCC 的电脑上，用同一套账号和配置，在这里打开一次 Claude Code：\n{{workspace}}\n愿意信任就确认，退出，回来点「启动」（看得到的话）。等待中的工作组消息不用重发；没交给 Chet 的私聊，点那条的「再发送」。",
     "startTimeout": "Chet 启动超时。请检查所选运行时状态后重试。",
     "startFailed": "Chet 启动失败。请在运行 CCCC 的电脑上打开终端，运行一次所选运行时，确认它能正常打开并已登录，然后重试。",
     "program": {

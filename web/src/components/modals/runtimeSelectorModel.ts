@@ -51,12 +51,7 @@ export function runtimeSelectorItems({
         disabled: !allowUndetected && missing,
       };
     })
-    .sort(
-      (left, right) =>
-        Number(Boolean(left.group)) - Number(Boolean(right.group)) ||
-        Number(left.value === "custom") - Number(right.value === "custom") ||
-        left.label.localeCompare(right.label, undefined, { sensitivity: "base" }),
-    );
+    .sort(byDetectionThenName);
   if (!value || !isRetiredRuntime(value)) return items;
   return [
     {
@@ -68,4 +63,36 @@ export function runtimeSelectorItems({
     },
     ...items,
   ];
+}
+
+type PickerItem = { value: string; label: string; group?: string };
+
+/** Detected first, then the not-detected group, by name inside each, Custom last. */
+function byDetectionThenName(left: PickerItem, right: PickerItem): number {
+  return (
+    Number(Boolean(left.group)) - Number(Boolean(right.group)) ||
+    Number(left.value === "custom") - Number(right.value === "custom") ||
+    left.label.localeCompare(right.label, undefined, { sensitivity: "base" })
+  );
+}
+
+/**
+ * The same order for Chet and the Voice Secretary, whose list has its own labels. They run a
+ * runtime with separate modes in its ACP mode. An undetected runtime can still be chosen: its
+ * command may be set by hand.
+ */
+export function groupUndetected(
+  items: readonly PickerItem[],
+  runtimes: readonly RuntimeInfo[],
+  status: GroupState["runtimeDetectionStatus"],
+  notDetectedGroup: string,
+): PickerItem[] {
+  return items
+    .map((item) => {
+      const info = runtimes.find((runtime) => runtime.name === item.value);
+      const mode = detectsModesSeparately(item.value) ? "acp" : "default";
+      const missing = runtimeDetectionKey(item.value, info, status, mode) === "missing";
+      return missing ? { ...item, group: notDetectedGroup } : item;
+    })
+    .sort(byDetectionThenName);
 }

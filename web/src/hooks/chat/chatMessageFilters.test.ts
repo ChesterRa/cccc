@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { usePinStore } from "../../features/pins/pinStore";
 import type { LedgerEvent } from "../../types";
+import { isChetAnswer } from "../../utils/chetIdentity";
 import { matchesChatFilters, pinnedEmptyKey, shownChatFilter } from "./chatMessageFilters";
 
 it("combines selected identities with OR and never matches a recipient or a similar name", () => {
@@ -29,6 +30,38 @@ it("combines the sender set with the existing message categories using AND", () 
   expect(matchesChatFilters(reply, "user", ["user"])).toBe(false);
   expect(matchesChatFilters({ ...reply, by: "user" }, "all", ["user", "peer"])).toBe(true);
   expect(matchesChatFilters(reply, "all", [])).toBe(true);
+});
+
+it("shows what Chet wrote in the Group: an answer for the user, and a reply that leaves it to them", () => {
+  const answer = {
+    kind: "chat.message",
+    by: "svc:chet",
+    data: {
+      text: "Selected A: Yes",
+      to: ["leader"],
+      reply_to: "ask",
+      _cccc_chet_group_generation: "gen",
+      _cccc_chet_on_behalf_of: "user",
+    },
+  } as LedgerEvent;
+  const reply = {
+    kind: "chat.message",
+    by: "svc:chet",
+    data: {
+      text: "Publishing waits for the user.",
+      to: ["leader"],
+      reply_to: "ask",
+      _cccc_chet_group_generation: "gen",
+    },
+  } as LedgerEvent;
+  expect([answer, reply].map(isChetAnswer)).toEqual([true, false]);
+  for (const spoken of [answer, reply]) {
+    expect(matchesChatFilters(spoken, "user", [])).toBe(true);
+    expect(matchesChatFilters(spoken, "user", ["leader"])).toBe(false);
+    expect(matchesChatFilters({ ...spoken, by: "peer" }, "user", [])).toBe(false);
+  }
+  const elsewhere = { ...reply, data: { to: ["leader"], dst_group_id: "g2" } } as LedgerEvent;
+  expect(matchesChatFilters(elsewhere, "user", [])).toBe(false);
 });
 
 it("matches Pinned by the Group's pins, combined with the sender set", () => {

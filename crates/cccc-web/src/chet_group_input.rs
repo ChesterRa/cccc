@@ -1765,7 +1765,7 @@ mod tests {
     /// A daemon without Chet history that records every request.
     async fn fixture_daemon(
         home: &HomeLayout,
-        answer: impl Fn(&DaemonRequest) -> DaemonResponse + Copy + Send + 'static,
+        answer: impl Fn(&DaemonRequest) -> DaemonResponse + Clone + Send + 'static,
     ) -> std::sync::Arc<std::sync::Mutex<Vec<DaemonRequest>>> {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -1792,6 +1792,7 @@ mod tests {
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let seen = std::sync::Arc::clone(&seen);
+                let answer = answer.clone();
                 tokio::spawn(async move {
                     let mut stream = tokio::io::BufReader::new(stream);
                     let mut line = String::new();
@@ -1817,6 +1818,127 @@ mod tests {
             }
         });
         requests
+    }
+
+    #[tokio::test]
+    async fn claude_must_be_listed_again_before_both_group_claim_and_private_submit() {
+        use crate::codex_voice::CodexVoiceSessions;
+        use cccc_core::codex_voice_settings as settings;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        for retained_old_holder in [false, true] {
+            let temp = tempfile::tempdir().expect("isolated home");
+            let home = HomeLayout::from_path(temp.path()).expect("home");
+            home.initialize().expect("initialize");
+            let mut config = settings::load(&home).expect("settings");
+            config.runtime = cccc_contracts::ActorRuntime::Claude;
+            settings::save(&home, &config).expect("save");
+            let fingerprint = settings::resolve(&home, &config, &Default::default())
+                .expect("resolve")
+                .fingerprint();
+            let checks = Arc::new(AtomicUsize::new(0));
+            let count = Arc::clone(&checks);
+            let waiting = Arc::new(tokio::sync::Notify::new());
+            let first_private = Arc::clone(&waiting);
+            let requests = fixture_daemon(&home, move |request| {
+                let cmd = &request.args["command"];
+                let state = json!({"permissions":[], "queued":0, "in_flight":[[],[]], "lost":false,
+                    "disconnected":false, "failed":false, "materialized":false, "resumable":true, "voice":{}});
+                let value = if cmd["op"] == "discover" {
+                    let mut answer = json!({
+                        "generation":"held", "thread_id":"thread", "cursor":7, "state":state,
+                        "launch":{"runtime":"claude", "mode":"default", "fingerprint":fingerprint,
+                                  "linked":false, "identity":"prior", "attempt":Uuid::nil()},
+                        "manual":{"tasks":[]}, "tui_ready":false, "structured":false
+                    });
+                    if !retained_old_holder {
+                        answer["checks_claude_input"] = json!(true);
+                    }
+                    answer
+                } else if cmd["action"]["observe"]["before_input"] == true {
+                    // Both the Group and the first private input see a gap.
+                    // Start a second private input as the job reappears.
+                    let n = count.fetch_add(1, Ordering::SeqCst);
+                    if n == 2 {
+                        first_private.notify_one();
+                    }
+                    let ready = !matches!(n, 0 | 2);
+                    json!({"state":state, "events":[], "cursor":7, "input_ready":ready})
+                } else if cmd["action"]["submit"].is_object() {
+                    json!("NativeInputPending")
+                } else {
+                    return DaemonResponse::failure("owner_unavailable", "no event stream");
+                };
+                DaemonResponse::success(serde_json::Map::from_iter([("reply".into(), json!({"value":value}))]))
+            }).await;
+            let sessions = Arc::new(CodexVoiceSessions::new());
+            sessions.attach_held_chet(&home).await;
+            let prepared = sessions
+                .prepare_chet_for_group_input(&home)
+                .await
+                .expect("prepare");
+            assert!(prepared.is_some());
+            drop(prepared);
+            assert_eq!(
+                checks.load(Ordering::SeqCst),
+                if retained_old_holder { 0 } else { 2 }
+            );
+            let send = async |text: &str| {
+                let input = TextRequest {
+                    text: text.into(),
+                    context: None,
+                };
+                sessions
+                    .submit_chet_input(&home, Uuid::new_v4(), &input, sessions.chet_epoch())
+                    .await
+                    .expect("submit");
+            };
+            if retained_old_holder {
+                send("first").await;
+                assert_eq!(checks.load(Ordering::SeqCst), 0);
+                continue;
+            }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(send("first"), async {
+                    waiting.notified().await;
+                    send("second").await;
+                });
+            })
+            .await
+            .expect("input admission");
+            {
+                let requests = requests.lock().expect("requests");
+                let submits: Vec<_> = requests
+                    .iter()
+                    .filter_map(|r| {
+                        let cmd = &r.args["command"];
+                        let text = cmd["action"]["submit"]["text"].as_str()?;
+                        assert_eq!(cmd["generation"], "held");
+                        Some(text)
+                    })
+                    .collect();
+                assert_eq!(submits, ["first", "second"]);
+                assert_eq!(checks.load(Ordering::SeqCst), 5);
+            }
+
+            // Time spent behind another submission is not a missing job.
+            let prior = sessions
+                .prepare_chet_for_group_input(&home)
+                .await
+                .expect("prior");
+            let next = sessions.prepare_chet_for_group_input(&home);
+            tokio::pin!(next);
+            tokio::time::pause();
+            assert!(futures_util::poll!(&mut next).is_pending());
+            tokio::time::advance(Duration::from_secs(16)).await;
+            tokio::time::resume();
+            drop(prior);
+            assert!(
+                next.await
+                    .expect("fresh check after a slow submission")
+                    .is_some()
+            );
+        }
     }
 
     #[tokio::test]

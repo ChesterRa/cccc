@@ -1,6 +1,7 @@
 import { usePinStore } from "../../features/pins/pinStore";
 import type { ChatFilter } from "../../stores/useUIStore";
 import type { ChatMessageData, LedgerEvent } from "../../types";
+import { CHET_PRINCIPAL } from "../../utils/chetIdentity";
 
 /** Which optional filter tabs this view offers. */
 export type OfferedChatFilters = { pinned: boolean; attachments: boolean };
@@ -30,8 +31,10 @@ export function matchesChatFilters(
   if (kind === "attachments") return hasMessageAttachments(event);
   if (kind === "user") {
     if (String(data?.dst_group_id || "").trim()) return false;
+    // Chet speaks in a Group for the user, and its reason for a choice is only in its own message.
+    if (event.by === "user" || event.by === CHET_PRINCIPAL) return true;
     const to = Array.isArray(data?.to) ? data.to : [];
-    return event.by === "user" || to.includes("user") || to.includes("@user");
+    return to.includes("user") || to.includes("@user");
   }
   return true;
 }

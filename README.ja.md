@@ -32,10 +32,11 @@
 
 - **もうひとつの目。** メーカーの違うエージェントがひとつのチャットで作業し、互いに確かめます。だれが何を確かめ、何を見つけたかが見えます。
 - **あなたの返事が要るものは、ひとところに。** 回答を求める依頼は **あなたの回答待ち** に集まり、パソコンでもスマートフォンでも答えられます。
+- **留守の間は、Chet が答えます。** **無人対応** をオンにすると、どのグループからでも、あなた宛ての新しいメッセージが Chet にも届きます。Chet はすべてのグループで共用するアシスタントで、決められることは代わりに決めます。[Chet の回答はそのまま確定し、判断を誤ることもあります（英語の説明）](https://chesterra.github.io/cccc/guide/web-ui#unattended-mode)。
 - **いまお使いのエージェントのまま。** Claude Code、Codex、GitHub Copilot、OpenCode、Kimi Code、Grok Build、Antigravity、Qoder、Cline、Amp と、[ほか 10 種のコマンドラインエージェント](https://chesterra.github.io/cccc/guide/runtimes)を、ご自身のアカウントで使えます。すでに開いている Claude Code、Codex、Pi、OMP、OpenCode のセッションも参加できます。
 - **あとから確かめられる記録。** メッセージ、タスク、添付ファイルはグループに残り、再起動しても消えません。どの依頼に返事が来たかも見えます。
 - **自分のパソコンで動き、外からも開ける。** CCCC はあなたのパソコンで動き、データはリポジトリの外の `~/.cccc/` に置かれ、アカウントは要りません。外出先のスマートフォンから開きたいときに連携します。[設定手順（英語）](https://chesterra.github.io/cccc/guide/getting-started/web#_6-open-cccc-from-your-phone)。
-- **ほかの入口も。** ターミナルのステータスパネル、CLI、MCP ツール、Telegram・Slack・Discord などのチャットとのブリッジ。すべてのグループを受け持つアシスタント Chet には、文字でも声でも頼めます。CCCC Connect は、パソコンやチームをまたいでグループをつなぎます。
+- **ほかの入口も。** ターミナルのステータスパネル、CLI、MCP ツール、Telegram・Slack・Discord などのチャットとのブリッジ。Chet には、文字でも声でも直接頼めます。CCCC Connect は、パソコンやチームをまたいでグループをつなぎます。
 
 ## インストール
 

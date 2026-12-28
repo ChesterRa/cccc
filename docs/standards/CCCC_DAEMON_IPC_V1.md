@@ -8989,7 +8989,7 @@ Args:
   by?: string
   mode?: "all" | "send" | "request_reply" | "mail"
   query?: string // case-insensitive; every whitespace-separated word must occur in the message's visible text, as in ledger_search; quoted originals are not searched
-  sender?: string // only messages from this Actor ID or "user"
+  sender?: string // only messages from this Actor ID, "user" or "svc:chet"
   before_event_id?: string
   event_id?: string // exact visible message/notice; exclusive with filters/pagination
   with_obligation_status?: boolean // include recipient status for an exact chat.message
@@ -9009,13 +9009,16 @@ Result:
 ```
 
 Results are newest-first, limited to the actor's current generation, and MUST
-contain only messages sent by or addressed to that actor. An agent caller MUST
-name itself in `actor_id`: the Foreman's access to a member's Mail does not extend
-to history, so this operation does not show one agent what another sent only to
-the user. It is a boundary of this operation, not of the machine: agents running
-as one OS user can reach the ledger file, and a terminal transcript may show what
-a runtime rendered. The operation is read-only and MUST NOT append `mail.read` or
-mutate any delivery state.
+contain only messages sent by or addressed to that actor, with one exception for
+`actor_id="user"`. Chet reads as `user` but signs as `svc:chet`, so the history of
+`user` also holds the messages with this Group's current Chet provenance and every
+recorded Chet answer, including one in copied history. This follows `actor_id`,
+not `by`. An agent caller MUST name itself in `actor_id`: the Foreman's access to
+a member's Mail does not extend to history, so this operation does not show one
+agent what another sent only to the user. It is a boundary of this operation, not
+of the machine: agents running as one OS user can reach the ledger file, and a
+terminal transcript may show what a runtime rendered. The operation is read-only
+and MUST NOT append `mail.read` or mutate any delivery state.
 
 With `event_id`, return exactly that visible `chat.message` or targeted
 `system.notify` from the Actor's current generation, with complete rendered
@@ -9027,15 +9030,16 @@ marker. Lists, searches and unsuccessful reads do not satisfy it. This in-memory
 frequency record changes no delivery evidence, claim, acknowledgement or Mail
 cursor. A lost response can consume this recovery opportunity; existing periodic
 and compaction recovery still apply.
-Use the same visibility rules as delivery; unknown, invisible and prior-generation
-IDs all return `event_not_found`. An `event_id` of 8 to 31 lowercase hexadecimal
-characters that matches no event exactly is a short ID, such as the
-`(reply:<id>)` hint: it resolves to the one event the Actor can read in its
-current generation whose ID starts with it. When several such events match, the
-read fails with `event_id_ambiguous`, naming only those events; events the
-Actor cannot read never match. Exact reads cannot be combined with `mode`,
-`query`, `sender`, `before_event_id` or `limit`. They remain non-consuming and
-do not acknowledge execution, create a delivery or replay a handoff.
+For chat messages, exact reads use the same visibility as the list above. Unknown,
+invisible and prior-generation IDs all return `event_not_found`. An `event_id` of
+8 to 31 lowercase hexadecimal characters that matches no event exactly is a short
+ID, such as the `(reply:<id>)` hint: it resolves to the one event the Actor can
+read in its current generation whose ID starts with it. When several such events
+match, the read fails with `event_id_ambiguous`, naming only those events;
+events the Actor cannot read never match. Exact reads cannot be combined with
+`mode`, `query`, `sender`, `before_event_id` or `limit`. They remain
+non-consuming and do not acknowledge execution, create a delivery or replay a
+handoff.
 
 An exact visible chat read with `with_obligation_status: true` includes
 `obligation_status` as defined by `ledger_statuses`. For an Agent reading a

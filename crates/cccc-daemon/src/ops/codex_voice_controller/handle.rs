@@ -69,6 +69,21 @@ impl CodexVoiceAnalyst {
     pub fn disconnected(&self) -> bool {
         matches!(&self.0, Binding::Managed(r) if r.state().disconnected)
     }
+
+    pub fn checks_claude_input(&self) -> bool {
+        match &self.0 {
+            Binding::Local(l) => l.session.runtime() == cccc_contracts::ActorRuntime::Claude,
+            Binding::Managed(r) => r.info.checks_claude_input,
+        }
+    }
+
+    pub async fn ready_for_chet_input(&self) -> bool {
+        match &self.0 {
+            Binding::Local(l) => l.session.ready_for_chet_input().await,
+            Binding::Managed(r) => r.ready_for_chet_input().await,
+        }
+    }
+
     pub fn generation(&self) -> &str {
         match &self.0 {
             Binding::Local(l) => l.generation(),

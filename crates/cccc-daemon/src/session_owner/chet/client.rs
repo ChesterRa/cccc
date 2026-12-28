@@ -206,6 +206,17 @@ impl Remote {
         self.gone.load(Ordering::Acquire)
     }
 
+    pub(crate) async fn ready_for_chet_input(&self) -> bool {
+        // This observation belongs to a single submission. Only subscribe()
+        // advances the event cursor and updates the cached state.
+        self.control::<Observation>(Action::Observe {
+            after: self.info.cursor,
+            before_input: true,
+        })
+        .await
+        .is_ok_and(|answer| !answer.state.disconnected && answer.input_ready == Some(true))
+    }
+
     pub(crate) fn set_interrupt(&self, value: bool) {
         self.interrupt.store(value, Ordering::Release);
     }
@@ -248,7 +259,10 @@ impl Remote {
                             &home,
                             Request::Control {
                                 generation: generation.clone(),
-                                action: Action::Observe { after },
+                                action: Action::Observe {
+                                    after,
+                                    before_input: false,
+                                },
                             },
                         )
                         .await;

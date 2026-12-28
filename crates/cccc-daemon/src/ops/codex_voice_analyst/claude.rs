@@ -1125,6 +1125,19 @@ impl ClaudeClient {
         self.running.load(Ordering::Acquire)
     }
 
+    // The liveness monitor tolerates a missing job for ten seconds. A new
+    // input cannot rely on that grace period: writing to the old terminal
+    // would consume the input even if the job has already retired.
+    async fn listed_for_input(&self) -> bool {
+        observe_live_job(
+            control::list(&self.endpoint).await,
+            &self.short,
+            &self.exit.session_id,
+        )
+        .is_ok()
+            && self.running()
+    }
+
     pub(super) async fn start_prompt(&self, delegation_id: &str, text: &str) -> io::Result<String> {
         let (sender, receiver) = oneshot::channel();
         self.commands
@@ -1226,6 +1239,15 @@ impl Drop for ClaudeClient {
             && let Some(task) = task.take()
         {
             task.abort();
+        }
+    }
+}
+
+impl super::AnalystSession {
+    pub(crate) async fn ready_for_chet_input(&self) -> bool {
+        match &self.protocol {
+            super::ManagedProtocol::Claude(client) => client.listed_for_input().await,
+            _ => true,
         }
     }
 }
@@ -2534,6 +2556,8 @@ mod tests {
         let server_workspace = workspace.clone();
         let reject_control = Arc::new(AtomicBool::new(false));
         let server_reject_control = Arc::clone(&reject_control);
+        let missing = Arc::new(AtomicBool::new(false));
+        let server_missing = Arc::clone(&missing);
         let worker_version = versions.1;
         let server = tokio::spawn(async move {
             let mut stopped = false;
@@ -2565,7 +2589,7 @@ mod tests {
                         json!({"ok":false,"op":"list","error":"test control failure"})
                     }
                     "list" => {
-                        if stopped {
+                        if stopped || server_missing.load(Ordering::Acquire) {
                             json!({"ok":true,"op":"list","jobs":[]})
                         } else {
                             json!({
@@ -2683,6 +2707,16 @@ mod tests {
         .expect("launch Agent View");
         assert_eq!(launched.session_id, session_id);
         assert_eq!(launched.resumed, re_adopt);
+        // This supervisor reports no PID. The job, not its host, is the
+        // authority, even after a brief gap in the list.
+        missing.store(true, Ordering::Release);
+        assert!(!launched.protocol.listed_for_input().await);
+        missing.store(false, Ordering::Release);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), launched.protocol.listed_for_input())
+                .await
+                .expect("no wait for a host PID")
+        );
         assert_eq!(
             launched.tui_command,
             [

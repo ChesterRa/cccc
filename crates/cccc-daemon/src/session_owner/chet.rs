@@ -60,6 +60,8 @@ enum Request {
 pub(crate) enum Action {
     Observe {
         after: u64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        before_input: bool,
     },
     Permission {
         id: String,
@@ -185,6 +187,8 @@ pub(crate) struct Description {
     pub manual: manual::Snapshot,
     pub tui_ready: bool,
     pub structured: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checks_claude_input: bool,
     pub state: State,
     pub cursor: u64,
 }
@@ -193,6 +197,8 @@ struct Observation {
     state: State,
     cursor: u64,
     events: Vec<AnalystLifecycleEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    input_ready: Option<bool>,
 }
 
 pub(crate) fn is_launch(value: &Value) -> bool {

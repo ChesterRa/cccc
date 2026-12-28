@@ -258,6 +258,7 @@ impl Running {
             launch: self.info.clone(),
             tui_ready: self.analyst.tui_ready(),
             structured: self.analyst.structured_only(),
+            checks_claude_input: self.info.runtime == ActorRuntime::Claude,
             cursor,
             state: self.state(),
         }
@@ -294,6 +295,7 @@ impl Running {
             state: self.state(),
             events,
             cursor,
+            input_ready: None,
         })?)
     }
 
@@ -336,7 +338,22 @@ impl Running {
             return Err(OwnerUnavailable.into());
         }
         match action {
-            Action::Observe { after } => return self.observe(after).await,
+            Action::Observe {
+                after,
+                before_input: false,
+            } => return self.observe(after).await,
+            Action::Observe {
+                after,
+                before_input: true,
+            } => {
+                let ready = a.ready_for_chet_input().await;
+                return Ok(serde_json::to_value(Observation {
+                    state: self.state(),
+                    events: Vec::new(),
+                    cursor: after,
+                    input_ready: Some(ready),
+                })?);
+            }
             Action::Permission { id, allow } => {
                 a.respond_permission(generation, &id, allow).await?
             }
