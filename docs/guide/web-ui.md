@@ -1022,6 +1022,14 @@ what only you can do, such as signing in or paying, and to say so. Only messages
 switch was turned on are copied; turning it off and on again starts a new period, and earlier
 cards are not answered.
 
+Chet can read the Group's constraints and is told to follow the ones that apply. The copy it gets
+usually includes them; when some are left out, it is told to read the full list first. If a
+constraint reserves a decision or an action to you, Chet is told to leave that question open for
+you. To keep something for yourself while you are away, add it to the constraints before you
+leave, for example "Ask me before you publish": open **Project Context** in the Group and select
+**Edit** next to **Coordination brief**. A constraint never gives Chet or an agent more
+permission. These are instructions to the model, not a permission limit.
+
 When copies are waiting, CCCC gives priority to the Group with the oldest open request
 for your reply or message to `@chet` in the queue. It takes that Group's first
 message. If the Group has a backlog, even a question waits for earlier messages in that

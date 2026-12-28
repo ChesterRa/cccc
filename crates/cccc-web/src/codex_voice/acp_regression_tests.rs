@@ -1755,6 +1755,15 @@ async fn chet_reads_the_group_with_a_question_first() {
     for event in [&old, &plain, &withdrawn, &ask, &direct] {
         inputs.push(fixture.group_input(event).await);
     }
+    // Both copies were queued before the brief changed. The direct message
+    // from the user in this same Group must still get no unattended context.
+    call(
+        "context_sync",
+        json!({"by":"user","group_id":asking,"ops":[
+            {"op":"coordination.brief.update","constraints":["The user publishes."]}
+        ]}),
+    )
+    .await;
     let answer = json!({"by":"user","group_id":answered,"reply_to":old,"text":"Blue."});
     call("reply", answer).await;
     // The last one is registered a moment before it joins the queue.
@@ -1777,6 +1786,12 @@ async fn chet_reads_the_group_with_a_question_first() {
         "the Group that asks goes first, in its own order"
     );
     let goal = &prompts[2]["group_goal"];
+    assert_eq!(
+        prompts[1]["group_goal"]["constraints"],
+        json!(["The user publishes."])
+    );
+    assert_eq!(goal["constraints"], json!(["The user publishes."]));
+    assert!(goal.get("constraints_omitted").is_none());
     assert_eq!(goal["objective"], "Take orders by Friday");
     assert_eq!(goal["current_focus"], "Checkout");
     assert!(goal["brief_updated_at"].is_string());
@@ -1785,10 +1800,9 @@ async fn chet_reads_the_group_with_a_question_first() {
     assert_eq!(tasks[0]["title"], "Pay page");
     assert_eq!(tasks[0]["outcome"], "Works on a phone");
     assert!(prompts[3].get("group_goal").is_none(), "asked by the user");
-    assert!(
-        prompts[4].get("group_goal").is_none(),
-        "a Group without a goal"
-    );
+    for n in [0, 4, 5] {
+        assert_eq!(prompts[n]["group_goal"], json!({"constraints":[]}));
+    }
     fixture.stop().await;
 }
 

@@ -968,7 +968,7 @@
     "unread": "New activity",
     "unattended": "Unattended",
     "unattendedOn": "Unattended on",
-    "unattendedHint": "While on, new messages members send you also go to Chet, which handles them fully on your behalf: it replies and answers question cards. Anything only you can do is left for you.",
+    "unattendedHint": "While on, new messages members send you also go to Chet, which handles them fully on your behalf, within each Group's constraints: it replies and answers question cards. Anything only you can do, or that a constraint leaves to you, waits for you.",
     "unattendedFailed": "Could not switch unattended mode: {{error}}",
     "minimize": "Minimize Chet — work and voice keep running",
     "conversation": "Conversation",

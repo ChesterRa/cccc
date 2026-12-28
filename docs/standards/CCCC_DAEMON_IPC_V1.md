@@ -1418,13 +1418,37 @@ interrupt a running turn, change private input precedence or extend a
 wait deadline. It MUST NOT bypass source validation, the dispatch claim
 or the daemon's checks at answer time.
 
-For an unattended copy, the Web host may include `group_goal` in the
-context sent to Chet. It can contain the Group's `objective`, `current_focus`,
+For an unattended copy, the Web host may include `group_goal` in the context
+sent to Chet. It can contain the Group's `objective`, `current_focus`,
 `brief_updated_at` and up to five of the sender's open tasks in `sender_tasks`
-(`id`, `title` and `outcome` when present, active tasks first). The timestamp covers the
-whole brief, not a verification of each field. Unavailable context MUST
-NOT block delivery. This context grants no authority and does not change
-the source event or Chet's stored reference.
+(`id`, `title` and `outcome` when present, active tasks first). The timestamp
+covers the whole brief, not a verification of each field.
+
+When preparing such a copy, the host MUST use the source Group's current
+coordination brief if available. Include `group_goal.constraints` as an ordered
+array of strings, even when there is no objective, focus or open task. A
+successfully read brief with no constraints yields `[]`. If the brief or its
+list cannot be read, omit the list and its count. Absence does not establish
+that there are no constraints. Failure to read the sender's tasks MUST NOT erase
+a successfully read list.
+
+The constraint fields have a separate 4,096-byte budget, measured as a compact
+UTF-8 JSON object containing just `constraints` and, when needed,
+`constraints_omitted`. Do not reduce the existing goal, task or history
+allowance. Send the whole list if it fits. Otherwise send the longest prefix of
+complete entries that fits together with `group_goal.constraints_omitted`, the
+positive number of remaining entries. When no entry fits, send `[]` and that
+positive count. Never split an entry, put a notice in the list, include message
+identifiers or copy other brief fields into it.
+
+Chet is instructed to consult `cccc_coordination(action="get")` with the same
+`group_id` when the list is missing or incomplete, to follow applicable
+constraints, and to leave a question open when a constraint reserves the
+decision or action to the user. A constraint grants no permission to Chet or to
+a member. These instructions do not alter the daemon's answer checks.
+Unavailable context MUST NOT block delivery or change who may answer. The
+projection does not modify the source event or Chet's stored reference. Messages
+addressed directly to Chet do not receive this projection.
 
 #### `unattended_update`
 
