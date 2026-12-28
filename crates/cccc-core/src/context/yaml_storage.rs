@@ -39,6 +39,8 @@ impl ContextPaths {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub(super) struct VersionState {
+    #[serde(default, skip_serializing)]
+    pub v: Option<u64>,
     pub global_rev: u64,
     #[serde(default)]
     pub context_rev: u64,
@@ -54,14 +56,24 @@ pub(super) struct VersionState {
 
 impl VersionState {
     pub fn load(paths: &ContextPaths) -> io::Result<Self> {
-        match read_json(&paths.version_file) {
-            Ok(version) => Ok(version),
+        match read_json::<Self>(&paths.version_file) {
+            Ok(version) => {
+                if let Some(found) = version.v {
+                    crate::state_version::check_max_version(
+                        &paths.version_file,
+                        found,
+                        crate::state_version::MAX_CONTEXT_VERSION,
+                    )?;
+                }
+                Ok(version)
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let has_context = paths.context_file.try_exists()?;
                 let has_tasks = yaml_files::has_tasks(&paths.tasks_dir)?;
                 let has_agents = paths.agents_file.try_exists()?;
                 let baseline = u64::from(has_context || has_tasks || has_agents);
                 Ok(Self {
+                    v: None,
                     global_rev: baseline,
                     context_rev: u64::from(has_context),
                     tasks_rev: u64::from(has_tasks),
@@ -70,13 +82,22 @@ impl VersionState {
                     actors_rev: 0,
                 })
             }
-            Err(error) => Err(io::Error::new(
-                error.kind(),
-                format!(
-                    "cannot read context version {}: {error}",
-                    paths.version_file.display()
-                ),
-            )),
+            Err(error) => {
+                if let Ok(Value::Object(map)) = read_json::<Value>(&paths.version_file) {
+                    crate::state_version::check_optional_map_version(
+                        &paths.version_file,
+                        &map,
+                        crate::state_version::MAX_CONTEXT_VERSION,
+                    )?;
+                }
+                Err(io::Error::new(
+                    error.kind(),
+                    format!(
+                        "cannot read context version {}: {error}",
+                        paths.version_file.display()
+                    ),
+                ))
+            }
         }
     }
 
@@ -108,6 +129,11 @@ pub(super) fn load_overview(paths: &ContextPaths) -> io::Result<ContextDoc> {
 
 fn load_with_tasks(paths: &ContextPaths, include_tasks: bool) -> io::Result<ContextDoc> {
     let context = yaml_files::read_yaml_map(&paths.context_file)?;
+    crate::state_version::check_optional_map_version(
+        &paths.context_file,
+        &context,
+        crate::state_version::MAX_CONTEXT_VERSION,
+    )?;
     let object_field = |key: &str| -> io::Result<serde_json::Map<String, Value>> {
         match context.get(key) {
             None => Ok(serde_json::Map::new()),

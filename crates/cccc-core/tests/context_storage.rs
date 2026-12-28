@@ -596,3 +596,142 @@ fn a_retried_tree_batch_returns_the_tasks_it_created() {
     assert_eq!(again.changes[0]["task_id"], "T005");
     assert!(again.changes[0].get("replayed").is_none());
 }
+
+#[test]
+fn newer_context_versions_are_refused_without_overwriting_files() {
+    for (relative, text, expected_version) in [
+        (
+            "context/context.yaml",
+            "v: 4\ncoordination: {}\nmeta: {}\n",
+            "found version 4",
+        ),
+        (
+            "context/version_state.json",
+            r#"{"v": 4, "global_rev": 1}"#,
+            "found version 4",
+        ),
+        (
+            "context/version_state.json",
+            r#"{"v": 5, "future_only": true}"#,
+            "found version 5",
+        ),
+        (
+            "state/context.json",
+            r#"{"v": 4, "revision": 1, "updated_at": "2026-01-01T00:00:00Z"}"#,
+            "found version 4",
+        ),
+        (
+            "state/context.json",
+            r#"{"v": 300, "future_schema": true}"#,
+            "found version 300",
+        ),
+    ] {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path()).expect("home");
+        let groups = GroupStore::new(home.clone()).expect("groups");
+        let group = groups.create("newer context version", "").expect("group");
+        let path = groups
+            .group_dir(&group.group_id)
+            .expect("group dir")
+            .join(relative);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("parent dir");
+        std::fs::write(&path, text).expect("write fixture");
+        let contexts = ContextStore::new(home).expect("contexts");
+
+        let load_err = contexts
+            .load(&group.group_id)
+            .expect_err("newer context version must fail load");
+        assert_eq!(
+            load_err.kind(),
+            std::io::ErrorKind::InvalidData,
+            "{relative}"
+        );
+        let msg = load_err.to_string();
+        assert!(msg.contains(expected_version), "{relative}: {msg}");
+        assert!(
+            msg.contains("highest supported version is 3"),
+            "{relative}: {msg}"
+        );
+
+        let overview_err = contexts
+            .load_overview(&group.group_id)
+            .expect_err("newer context version must fail load_overview");
+        assert_eq!(
+            overview_err.kind(),
+            std::io::ErrorKind::InvalidData,
+            "{relative}"
+        );
+
+        let sync_err = contexts
+            .sync(
+                &group.group_id,
+                &[op(
+                    json!({"op":"coordination.brief.update","objective":"replacement"}),
+                )],
+                None,
+                "user",
+                false,
+            )
+            .expect_err("newer context version must fail sync");
+        assert_eq!(
+            sync_err.kind(),
+            std::io::ErrorKind::InvalidData,
+            "{relative}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("preserved"),
+            text,
+            "{relative}"
+        );
+    }
+}
+
+#[test]
+fn current_and_older_context_versions_still_load_and_migrate() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path()).expect("home");
+    let groups = GroupStore::new(home.clone()).expect("groups");
+    let group = groups
+        .create("supported context versions", "")
+        .expect("group");
+    let group_dir = groups.group_dir(&group.group_id).expect("group dir");
+    let contexts = ContextStore::new(home).expect("contexts");
+
+    std::fs::write(
+        group_dir.join("context/context.yaml"),
+        "v: 3\ncoordination:\n  brief:\n    objective: keep\nmeta: {}\n",
+    )
+    .expect("context.yaml v3");
+    std::fs::write(
+        group_dir.join("context/version_state.json"),
+        r#"{"v": 3, "global_rev": 2, "context_rev": 1}"#,
+    )
+    .expect("version_state.json v3");
+    let loaded = contexts.load(&group.group_id).expect("v3 loads");
+    assert_eq!(loaded.v, 3);
+    assert_eq!(loaded.revision, 2);
+    assert_eq!(loaded.coordination["brief"]["objective"], "keep");
+
+    // Legacy state/context.json with an older version (v: 2) still migrates.
+    let legacy_group = groups.create("legacy v2", "").expect("legacy group");
+    let legacy_dir = groups
+        .group_dir(&legacy_group.group_id)
+        .expect("legacy dir");
+    std::fs::write(
+        legacy_dir.join("state/context.json"),
+        serde_json::to_vec(&ContextDoc {
+            v: 2,
+            revision: 1,
+            updated_at: "2026-01-01T00:00:00Z".into(),
+            coordination: serde_json::from_value(json!({"brief":{"objective":"legacy"}}))
+                .expect("coord"),
+            ..ContextDoc::default()
+        })
+        .expect("serialize legacy"),
+    )
+    .expect("write legacy");
+    let migrated = contexts
+        .load(&legacy_group.group_id)
+        .expect("v2 legacy migrates");
+    assert_eq!(migrated.coordination["brief"]["objective"], "legacy");
+}
