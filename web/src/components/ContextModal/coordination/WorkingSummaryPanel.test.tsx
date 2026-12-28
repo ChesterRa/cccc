@@ -77,17 +77,19 @@ it("keeps orientation and warnings visible while the summary opens on demand", (
   expect(host.textContent).not.toContain("Blocked");
   expect(host.textContent).not.toContain("Waiting user");
   expect(host.textContent).toContain("Project background needs refresh");
-  expect(button("Coordination brief").getAttribute("aria-expanded")).toBe("false");
+  expect(button("Constraints · 1 · Project background").getAttribute("aria-expanded")).toBe(
+    "false",
+  );
   expect(host.textContent).not.toContain("Full working summary");
 
-  act(() => button("Coordination brief").click());
+  act(() => button("Constraints · 1 · Project background").click());
   expect(host.textContent).toContain("Updated");
-  expect(button("Coordination brief").getAttribute("aria-expanded")).toBe("true");
+  expect(button("Constraints · 1 · Project background").getAttribute("aria-expanded")).toBe("true");
   expect(host.textContent).toContain("Full working summary");
   expect(host.textContent).toContain("Preserve runtime history");
-  const controlled = button("Coordination brief").getAttribute("aria-controls");
+  const controlled = button("Constraints · 1 · Project background").getAttribute("aria-controls");
   expect(document.getElementById(controlled!)?.textContent).toContain("Full working summary");
-  act(() => button("Coordination brief").click());
+  act(() => button("Constraints · 1 · Project background").click());
   expect(host.textContent).not.toContain("Full working summary");
   expect(props.onSaveBrief).not.toHaveBeenCalled();
 });
@@ -103,10 +105,10 @@ it("shows and retains the editor even when an external warning opens it", () => 
   // The form holds the objective and focus, so the strip does not repeat the saved ones.
   expect(host.textContent).not.toContain("Ship the maintenance release");
   expect(host.textContent).not.toContain("Review the layout");
-  act(() => button("Coordination brief").click());
+  act(() => button("Constraints · 1 · Project background").click());
   expect(host.contains(draft!)).toBe(true);
-  expect(button("Coordination brief").getAttribute("aria-expanded")).toBe("true");
-  act(() => button("Save brief").click());
+  expect(button("Constraints · 1 · Project background").getAttribute("aria-expanded")).toBe("true");
+  act(() => button("Save").click());
   expect(props.onSaveBrief).toHaveBeenCalledOnce();
   props.editingBrief = false;
   render();
@@ -121,6 +123,21 @@ it("marks a missing objective instead of repeating the brief's name", () => {
   expect(host.textContent).toContain("Review the layout");
 });
 
+it("names on the closed key what it holds", () => {
+  const key = () => host.querySelector("[data-goal-summary-key]")?.textContent;
+  render();
+  expect(key()).toBe("Constraints · 1 · Project background");
+  props.brief = { ...props.brief!, project_brief: "" };
+  render();
+  expect(key()).toBe("Constraints · 1");
+  props.constraints = [];
+  render();
+  expect(key()).toBe("Constraints");
+  props.brief = { ...props.brief!, project_brief: "Full working summary" };
+  render();
+  expect(key()).toBe("Constraints · Project background");
+});
+
 it("offers editing for an empty collapsed summary without becoming navigation", () => {
   props.brief = null;
   props.constraints = [];
@@ -130,7 +147,7 @@ it("offers editing for an empty collapsed summary without becoming navigation", 
   expect(host.querySelector('[role="tab"]')).toBeNull();
   act(() => button("Edit").click());
   expect(props.onStartBriefEdit).toHaveBeenCalledOnce();
-  expect(button("Coordination brief").getAttribute("aria-expanded")).toBe("true");
+  expect(button("Constraints").getAttribute("aria-expanded")).toBe("true");
   expect(host.textContent).toContain("Add constraints");
   expect(props.onSaveBrief).not.toHaveBeenCalled();
 });

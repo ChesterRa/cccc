@@ -284,8 +284,27 @@ pub(super) fn read_state(path: &Path) -> io::Result<Value> {
     serde_json::from_slice(&fs::read(path)?).map_err(|_| unverified())
 }
 
-pub(super) fn inspect(prepared: &PreparedClaude, cwd: &Path, id: &str) -> io::Result<Restore> {
-    let config = &prepared.config_dir;
+fn update_stamp(job: &PreparedClaude, state: &Value) -> io::Result<()> {
+    use cccc_contracts::group_terminal::{CHET_INSTANCE_ENV, MEMBER_INSTANCE_ENV};
+    let old = server(&respawn_flags(state)?).ok_or_else(unverified)?;
+    let new = server(&job.arguments).ok_or_else(unverified)?;
+    let slot = cccc_core::home::CLAUDE_RESUME_ENV;
+    for key in [CHET_INSTANCE_ENV, MEMBER_INSTANCE_ENV] {
+        if let (Some(a), Some(b)) = (old["env"][key].as_str(), new["env"][key].as_str()) {
+            let path = &job.settings_path;
+            let mut settings: Value = cccc_core::fs::read_json(path)?;
+            let Some(Value::Object(env)) = settings.get_mut("env") else {
+                return Err(unverified());
+            };
+            env.insert(slot.into(), format!("{key}:{a}:{b}").into());
+            return cccc_core::fs::write_secret_json(path, &settings);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn setup(job: &PreparedClaude, cwd: &Path, id: &str, cold: bool) -> io::Result<Restore> {
+    let config = &job.config_dir;
     if let Some(state) = saved_state(config, id)? {
         let saved_cwd = state["cwd"].as_str().ok_or_else(unverified)?;
         if fs::canonicalize(saved_cwd).map_err(|_| unverified())?
@@ -293,7 +312,10 @@ pub(super) fn inspect(prepared: &PreparedClaude, cwd: &Path, id: &str) -> io::Re
         {
             return Err(unverified());
         }
-        verify(prepared, &state)?;
+        verify(job, &state)?;
+        if cold && update_stamp(job, &state).is_err() {
+            cccc_runtime::diagnostic(format_args!("Could not refresh Claude's terminal stamp"));
+        }
         return Ok(if known_empty(config, id, &state)? {
             Restore::Empty
         } else {
@@ -341,6 +363,63 @@ mod tests {
         );
         fs::write(path.join("state.json"), b"{").expect("corrupt record");
         assert!(saved_state(temp.path(), "target").is_err());
+    }
+
+    #[test]
+    fn only_a_verified_cold_resume_refreshes_the_terminal_stamp() {
+        use cccc_contracts::group_terminal::{CHET_INSTANCE_ENV, MEMBER_INSTANCE_ENV};
+        use cccc_core::home::CLAUDE_RESUME_ENV;
+        let temp = tempfile::tempdir().expect("config");
+        let cwd = temp.path();
+        let folder = cwd.join("jobs/abcdabcd");
+        fs::create_dir_all(&folder).expect("job");
+        let settings = cwd.join("private.json");
+        let id = "test";
+        for (key, group, actor) in [
+            (CHET_INSTANCE_ENV, "", "user"),
+            (MEMBER_INSTANCE_ENV, "group", "member"),
+        ] {
+            let entry =
+                |stamp: &str| tools(group, actor, stamp).replace("CCCC_ACTOR_INSTANCE", key);
+            let next = "2123456789abcdef0123456789abcdef";
+            let prepared = PreparedClaude {
+                executable: "claude".into(),
+                arguments: vec!["--mcp-config".into(), entry(next)],
+                launch_environment: Default::default(),
+                config_dir: cwd.into(),
+                settings_path: settings.clone(),
+                private_values: Vec::new(),
+            };
+            let mut job = json!({
+                "state":"stopped","sessionId":id,"daemonShort":"abcdabcd","cwd":cwd,
+                "respawnFlags":["--settings",settings,"--mcp-config",entry("initial")]
+            });
+            let original = json!({"env":{"OTHER":"preserved"},"model":"sonnet"});
+            cccc_core::fs::write_secret_json(&settings, &original).expect("settings");
+            let stored = || cccc_core::fs::read_json::<Value>(&settings).expect("saved");
+            let check = |state: &Value, cold| {
+                cccc_core::fs::write_secret_json(&folder.join("state.json"), state).expect("state");
+                setup(&prepared, cwd, id, cold)
+            };
+            job["respawnFlags"][1] = json!("another-settings-file");
+            assert!(check(&job, true).is_err());
+            job["respawnFlags"][1] = json!(settings);
+            assert!(matches!(check(&job, false), Ok(Restore::Existing)));
+            assert_eq!(stored(), original);
+            job["pid"] = json!(47);
+            job["state"] = json!("working");
+            fs::remove_file(&settings).expect("simulate unavailable settings");
+            assert!(matches!(check(&job, true), Ok(Restore::Existing)));
+            cccc_core::fs::write_secret_json(&settings, &json!({"model":"sonnet"}))
+                .expect("no env");
+            assert!(matches!(check(&job, true), Ok(Restore::Existing)));
+            assert_eq!(stored(), json!({"model":"sonnet"}));
+            cccc_core::fs::write_secret_json(&settings, &original).expect("restored settings");
+            assert!(matches!(check(&job, true), Ok(Restore::Existing)));
+            let mut expected = original;
+            expected["env"][CLAUDE_RESUME_ENV] = json!(format!("{key}:initial:{next}"));
+            assert_eq!(stored(), expected);
+        }
     }
 
     #[test]

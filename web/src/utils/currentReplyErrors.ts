@@ -8,6 +8,7 @@ import {
   hasRenderableChatMessageContent,
 } from "./ledgerEventHandlers";
 import { localMember, localRuntime, reportsError } from "./memberError";
+import { resumePaused } from "./resumeRefusal";
 import { runtimeConfirmationKeys } from "./runtimeConfirmationKeys";
 
 function localMessage(groupId: string, ev: LedgerEvent): boolean {
@@ -66,7 +67,6 @@ export type ReplyAttention = {
 /** Use the same explanation as the member's terminal, including a reported sign-in requirement. */
 export function pausedStartup(actor: Actor): string | undefined {
   if (
-    !actor.runtime_confirmation_paused ||
     actor.running !== false ||
     actor.enabled === false ||
     actor.runtime_retired ||
@@ -74,6 +74,8 @@ export function pausedStartup(actor: Actor): string | undefined {
     !localMember(actor)
   )
     return undefined;
+  if (resumePaused(actor)) return "runtimeResumeFailedTitle";
+  if (!actor.runtime_confirmation_paused) return undefined;
   return runtimeConfirmationKeys(
     actor.effective_runtime || actor.runtime,
     actor.runtime_confirmation_pause_reason,
@@ -150,8 +152,9 @@ export function currentReplyAttention(
           status.delivery_state === "failed" &&
           (paused ? !!status.waiting_reason : status.waiting_reason === "not_submitted");
         // Nothing is written to a terminal before it is ready, so what is claimed for it waits.
+        // What a conversation had claimed before it was lost may have arrived.
         const heldHere =
-          status.delivery_state === "claimed" ||
+          (status.delivery_state === "claimed" && !resumePaused(actor)) ||
           (paused ? status.delivery_state === "" || retryable : !!starting && retryable);
         if (pending && heldHere) {
           if (ev.by === "user" || !held.has(actor)) held.set(actor, ev.id);

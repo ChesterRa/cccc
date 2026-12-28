@@ -60,6 +60,25 @@ fn complete_web_notice_turn(home: &HomeLayout, group_id: &str, turn: &Value) {
 }
 
 #[test]
+fn web_turn_uses_the_latest_member_note_without_changing_the_message() {
+    let (_temp, home, group_id, _) = web_instruction_fixture();
+    for text in ["First assignment.", "Second assignment."] {
+        call(
+            &home,
+            "actor_notes_set",
+            json!({"group_id":group_id,"by":"user","target_actor_id":"web1","content":text}),
+        );
+        let turn = web_notice_turn(&home, &group_id, "web_model_pull");
+        let prompt = turn["system_prompt"].as_str().expect("system prompt");
+        assert_eq!(prompt.matches(text).count(), 1);
+        assert_eq!(prompt.matches("assignment.").count(), 1);
+        let message = &turn["messages"][0]["data"]["text"];
+        assert_eq!(message, "next");
+        complete_web_notice_turn(&home, &group_id, &turn);
+    }
+}
+
+#[test]
 fn web_scope_change_is_monitored_before_the_next_delivery() {
     for method in ["attach", "group_use", "group_detach_scope", "actor_update"] {
         let (temp, home, group_id, _) = web_instruction_fixture();

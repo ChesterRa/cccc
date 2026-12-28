@@ -222,7 +222,8 @@ In Group settings, refreshing data or saving a different section preserves edite
 updates fields you have not changed. Delivery, Messaging and Transcript display save results
 in the current settings view; a failed save leaves your changes available for retry.
 Notebook refresh also preserves a pending notebook choice. Changing Groups starts from that
-Group's saved settings. Closing settings still discards unsaved form edits.
+Group's saved settings. Closing settings still discards unsaved form edits; Guidance, Automation and Voice
+ask before they do.
 Web Access refresh preserves the selected access goal together with edited connection fields.
 Saving or resetting one Guidance document updates that document without reloading the other
 editor; **Discard changes** remains explicit.
@@ -1026,9 +1027,9 @@ Chet can read the Group's constraints and is told to follow the ones that apply.
 usually includes them; when some are left out, it is told to read the full list first. If a
 constraint reserves a decision or an action to you, Chet is told to leave that question open for
 you. To keep something for yourself while you are away, add it to the constraints before you
-leave, for example "Ask me before you publish": open **Project Context** in the Group and select
-**Edit** next to **Coordination brief**. A constraint never gives Chet or an agent more
-permission. These are instructions to the model, not a permission limit.
+leave, for example "Ask me before you publish": open **Project Context** > **Tasks** > **Task
+board** in the Group and select **Edit** next to **Constraints**. A constraint never gives Chet
+or an agent more permission. These are instructions to the model, not a permission limit.
 
 When copies are waiting, CCCC gives priority to the Group with the oldest open request
 for your reply or message to `@chet` in the queue. It takes that Group's first
@@ -1630,6 +1631,24 @@ Open **Settings and more**, then settings, and select **This group**. Guidance,
 automation, delivery, messaging, assistants, connections and other Group options
 remain separate from **This instance** settings.
 
+From CCCC 0.4.95 on, **Guidance** opens with the three places for something agents
+should always do. Choose by who it is for:
+
+- **Constraints**: every agent in this Group. Tell the lead, or write them
+  yourself. **View** opens them in [Project Context](#project-context).
+- **Agent Notes**: one agent. The page shows the start of each agent's saved
+  notes, and **Edit** opens that agent's settings at the field.
+- **AGENTS.md**: the whole project, not only this Group. Whether it is read is
+  up to each CLI.
+
+**How CCCC teaches agents to use it**, below, holds the text every agent gets
+when it starts and the help it can look up. Most people never change either.
+Notes written earlier for everyone, for the lead or for peers are still in that
+help text and still apply; see
+[Conditional Content Markers](./best-practices.md#conditional-content-markers).
+Resetting the help also deletes the notes written for single agents, and CCCC
+says so before it does.
+
 ## Managing Agents
 
 Use the **+** in the Agent bar near the composer to add an Agent. Choose an
@@ -1640,6 +1659,23 @@ is shown separately from a Runtime that was not detected. Detection does not
 confirm provider login or successful task execution. Both Antigravity modes use the
 same detected `agy` program. Web Models need no local CLI. Runtime Profiles can still be
 saved for a different host even when their Runtime is not detected on this one.
+
+**Agent Notes** hold what this one agent should always do, for example "Review
+changes only. Do not edit files." From CCCC 0.4.95 on, the agent gets this text
+word for word with its first message each time it starts. In earlier versions it
+had to look the text up. When you change it, running agents are asked to read
+the update. Removing an agent keeps its notes, so you need not write them again
+when you add one with the same ID for the same job. Clear the field if they no
+longer fit.
+
+Clearing the notes, or part of them, does not take back what the agent has
+already read in its conversation, so also tell it in the chat what no longer
+applies. A long conversation may be summarized, and the summary may leave some
+of the notes out. If an agent stops following them, remind it in the chat. The
+first message after a relaunch brings the full text again, but check first
+[whether CCCC can resume its conversation](runtimes.md#resume-a-managed-conversation).
+A session you opened yourself can get the text again with a later message.
+
 Open an existing Agent to inspect its Runtime and use its available lifecycle
 actions. The Group status button controls the whole Group's enabled Agents and
 message delivery; pausing delivery does not stop work already in progress.
@@ -1954,7 +1990,7 @@ same user see the same replies, and a browser on this computer that is not signe
 
 When you tell the lead how you want something done from now on, even as a question, it is asked to
 record that in the Group's constraints before it replies. A line under your message then shows the
-words it recorded, for example **Added to constraints: No Chinese in release notes**. If that is
+words it recorded, for example **Added to constraints: Ask before adding a dependency**. If that is
 not what you meant, select **Remove**; **Undo** stays there until you leave the Group. When you
 change your mind, the new one takes the place of the old one, and the line names the day the old
 one was from.
@@ -1962,13 +1998,20 @@ one was from.
 The lead is asked to leave out proposals you are still weighing, one-off requests and anything you
 only put on hold. This covers what you write in CCCC yourself, not messages that come in through an
 IM bridge, a voice call or another Group. It can miss something or get it wrong, so go by the line
-under your message, not by the reply. Every agent in the Group can read the constraints, and [Project
-Context](#project-context) lists them with their days. An agent that kept running through the
-update that brought this still has its earlier CCCC tools, and is not asked to record anything
-until it loads the new ones. When its work is finished, **Relaunch** an agent that CCCC runs. For a
-session of your own, follow
+under your message, not by the reply. If there is no line, check **Constraints** in
+[Project Context](#project-context), which lists them with their days. If it is missing there, ask
+the lead to add it. With Grok Build as the lead, always ask outright: CCCC cannot remind it to do
+that. Every agent in the Group can read the constraints.
+
+An agent that kept running through the update that brought this still has its earlier CCCC tools, and
+is not asked to record anything until it loads the new ones. When its work is finished, **Relaunch**
+an agent that CCCC runs; first check
+[whether CCCC can resume its conversation](runtimes.md#resume-a-managed-conversation). For a session
+of your own, follow
 [Upgrade an existing integration](local-sessions.md#upgrade-an-existing-integration), then check
-that its `cccc_coordination` tool offers `keep`.
+that its `cccc_coordination` tool offers `keep`. In a conversation that began before the update,
+Claude Code can go on showing the agent the earlier tool descriptions until that conversation is
+next compacted. The new tools work there too.
 
 ## Project Context
 
@@ -1982,8 +2025,8 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
 
 - **Tasks** is the default section. The goal, current focus and warnings stay
   visible above the board, except while editing, when the form holds them.
-  Expand **Coordination brief** for the constraints and project background, or
-  use Edit directly. The disclosure stays open while editing. The form puts the
+  **Constraints**, beside **Edit**, shows how many there are and says when it also
+  holds a project background. Expand it to read them, or use Edit directly. The disclosure stays open while editing. The form puts the
   goal and constraints first; current focus and project background are optional,
   and start folded when both are empty and the background isn't marked out of
   date. Each constraint shows the day you said it, or the day it was recorded,

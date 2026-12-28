@@ -319,6 +319,7 @@
   "actorNotes": "智能体提示词",
   "actorNotesHint": "这个智能体的稳定行为说明。",
   "newActorNotesHint": "这个智能体的稳定行为说明。",
+  "actorNotesScope": "只管这一个智能体，每次启动都会递给它。",
   "actorNotesPlaceholder": "只描述这个智能体的局部职责、边界和偏好行为……",
   "actorNotesSectionBreak": "这段提示词里的二级标题（##）会结束当前区段。请改用三级标题（###）再保存。",
   "rolePreset": "行为预置",
@@ -469,6 +470,7 @@
   },
   "acpMode": {
     "label": "{{runtime}} 模式",
+    "terminalForgets": "终端模式重启后，CCCC 不会自动接回对话。想让它接着聊，一开始就选 ACP。",
     "hint": "ACP 使用本机 CLI 登录和独立的受管会话。没有原生终端；输入在当前任务结束后执行。"
   },
   "selectRuntime": "未配置",

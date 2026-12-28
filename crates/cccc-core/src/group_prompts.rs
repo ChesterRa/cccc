@@ -225,6 +225,20 @@ pub fn compose_effective_help_markdown(builtin: &str, overlay: &str) -> String {
     parts.join("\n\n").trim().to_owned() + "\n"
 }
 
+/// A tag may head several blocks. Agents are shown all of them, so none may be dropped. A block
+/// written on its tag line can start with a level-2 heading. Further down it is indented, or it
+/// would end this block there and reach everyone.
+fn append_block(earlier: &mut String, block: &str) {
+    let block = trim_block(block);
+    if !earlier.is_empty() && !block.is_empty() {
+        earlier.push_str("\n\n");
+        if block.lines().next().is_some_and(is_h2) {
+            earlier.push(' ');
+        }
+    }
+    earlier.push_str(block);
+}
+
 pub fn parse_help_markdown(markdown: &str) -> HelpDocument {
     let mut parsed = HelpDocument::default();
     let mut common = Vec::new();
@@ -237,10 +251,10 @@ pub fn parse_help_markdown(markdown: &str) -> HelpDocument {
         let body = raw.lines().skip(1).collect::<Vec<_>>().join("\n");
         match tag(first) {
             Some(HelpTag::Role(role)) if role == "foreman" => {
-                parsed.foreman = trim_block(&body).to_owned();
+                append_block(&mut parsed.foreman, &body);
             }
             Some(HelpTag::Role(role)) if role == "peer" => {
-                parsed.peer = trim_block(&body).to_owned();
+                append_block(&mut parsed.peer, &body);
             }
             Some(HelpTag::Actor(actor_id, inline)) if !actor_id.is_empty() => {
                 let note = [inline.as_str(), body.as_str()]
@@ -248,12 +262,10 @@ pub fn parse_help_markdown(markdown: &str) -> HelpDocument {
                     .filter(|value| !value.is_empty())
                     .collect::<Vec<_>>()
                     .join("\n");
-                parsed
-                    .actor_notes
-                    .insert(actor_id, trim_block(&note).to_owned());
+                append_block(parsed.actor_notes.entry(actor_id).or_default(), &note);
             }
             Some(HelpTag::VoiceSecretary) => {
-                parsed.voice_secretary = trim_block(&body).to_owned();
+                append_block(&mut parsed.voice_secretary, &body);
             }
             Some(HelpTag::Role(_)) | Some(HelpTag::Actor(_, _)) | Some(HelpTag::LegacyPet) => {
                 parsed.extra_tagged_blocks.push(raw.to_owned())
@@ -528,6 +540,33 @@ mod tests {
         ] {
             assert!(!breaks_section(kept), "{kept}");
         }
+    }
+
+    #[test]
+    fn a_repeated_tag_keeps_every_block_when_another_note_changes() {
+        let markdown = "## @role: peer\n\nFirst for peers.\n\n## @actor: writer\n\nWrite short.\n\n## @role: peer\n\nAdded for peers.\n\n## @actor: writer\n\nAsk first.\n";
+        let rebuilt = update_actor_help_note(markdown, "reviewer", "Only read.", &[]);
+        let parsed = parse_help_markdown(&rebuilt);
+        assert_eq!(parsed.peer, "First for peers.\n\nAdded for peers.");
+        assert_eq!(parsed.actor_notes["writer"], "Write short.\n\nAsk first.");
+        assert_eq!(parsed.actor_notes["reviewer"], "Only read.");
+        assert_eq!(rebuilt.matches("## @role: peer").count(), 1);
+    }
+
+    #[test]
+    fn a_repeated_block_with_a_heading_on_its_tag_line_stays_with_its_actor() {
+        let markdown = "## @actor: writer\n\nFirst.\n\n## @actor: writer ## Sample\nWriter only.\n";
+        let rebuilt = update_actor_help_note(markdown, "reviewer", "Only read.", &[]);
+        let parsed = parse_help_markdown(&rebuilt);
+        assert_eq!(parsed.common, "");
+        assert_eq!(
+            parsed.actor_notes["writer"],
+            "First.\n\n ## Sample\nWriter only."
+        );
+        assert_eq!(
+            update_actor_help_note(&rebuilt, "reviewer", "Only read.", &[]),
+            rebuilt
+        );
     }
 
     #[test]

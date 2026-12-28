@@ -56,6 +56,7 @@ vi.mock("../modals/settings/CapabilitiesTab", () => ({
   CapabilitiesTab: () => <div>Group skill candidates</div>,
 }));
 
+import { saveTasksView } from "./backlog/taskViewPreference";
 import { ContextModal } from "./index";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -94,7 +95,12 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
   const onOpenContext = vi.fn(async () => {});
   const onSyncContext = vi.fn(async () => {});
 
-  const renderModal = async (groupId = "g_a", isOpen = true, context = emptyContext) => {
+  const renderModal = async (
+    groupId = "g_a",
+    isOpen = true,
+    context = emptyContext,
+    initialPlace: "constraints" | "agentsMd" | null = null,
+  ) => {
     await act(async () => {
       root.render(
         <ContextModal
@@ -103,6 +109,7 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
           groupId={groupId}
           groupTitle={groupId}
           context={context}
+          initialPlace={initialPlace}
           onOpenContext={onOpenContext}
           onSyncContext={onSyncContext}
           isDark={false}
@@ -151,6 +158,28 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
       element.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
+
+  it("opens at the constraints or AGENTS.md when another page asked for them", async () => {
+    mocks.apiJson.mockResolvedValue({
+      ok: true,
+      result: { exists: true, path: "/a/AGENTS.md", content: "Repository rules" },
+    });
+    // Whoever last looked at the backlog still gets the constraints, which are above the board.
+    saveTasksView("g_a", "backlog");
+    for (const [place, tab, open] of [
+      [null, "Tasks", false],
+      ["constraints", "Tasks", true],
+      ["agentsMd", "AGENTS.md", false],
+    ] as const) {
+      await renderModal("g_a", true, emptyContext, place);
+      expect(
+        host.querySelector('[data-context-tabs] [role="tab"][aria-selected="true"]')?.textContent,
+      ).toBe(tab);
+      expect(host.querySelector("[data-goal-strip][data-expanded]") !== null).toBe(open);
+      await act(async () => root.render(null));
+    }
+    window.localStorage.clear();
+  });
 
   it("gives each section its own content area and keeps task filters on return", async () => {
     mocks.apiJson.mockResolvedValue({

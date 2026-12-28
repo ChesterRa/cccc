@@ -26,6 +26,39 @@ describe("scoped help blocks", () => {
     }
   });
 
+  it("keeps every block of a repeated tag when another agent's notes change", () => {
+    const markdown = [
+      "## @role: peer\n\nFirst for peers.",
+      "## @actor: writer\n\nWrite short.",
+      "## @role: peer\n\nAdded for peers.",
+      "## @actor: writer\n\nAsk first.",
+    ].join("\n\n");
+    const rebuilt = updateActorHelpNote(markdown, "reviewer", "Only read.");
+    const parsed = parseHelpMarkdown(rebuilt);
+    expect(parsed.peer).toBe("First for peers.\n\nAdded for peers.");
+    expect(parsed.actorNotes.writer).toBe("Write short.\n\nAsk first.");
+    expect(parsed.actorNotes.reviewer).toBe("Only read.");
+    expect(rebuilt.match(/## @role: peer/g)).toHaveLength(1);
+  });
+
+  it("keeps a repeated block that starts with a heading on its tag line with its agent", () => {
+    const markdown = "## @actor: writer\n\nFirst.\n\n## @actor: writer ## Sample\nWriter only.\n";
+    const rebuilt = updateActorHelpNote(markdown, "reviewer", "Only read.");
+    const parsed = parseHelpMarkdown(rebuilt);
+    expect(parsed.common).toBe("");
+    expect(parsed.actorNotes.writer).toBe("First.\n\n ## Sample\nWriter only.");
+    expect(updateActorHelpNote(rebuilt, "reviewer", "Only read.")).toBe(rebuilt);
+  });
+
+  it("treats an agent ID that is also a property name like any other", () => {
+    const order = ["constructor", "reviewer"];
+    const untouched = updateActorHelpNote("Shared.\n", "reviewer", "Only read.", order);
+    expect(untouched).toBe("Shared.\n\n## @actor: reviewer\n\nOnly read.\n");
+    const given = updateActorHelpNote(untouched, "constructor", "Build it.", order);
+    expect(parseHelpMarkdown(given).actorNotes.constructor).toBe("Build it.");
+    expect(updateActorHelpNote(given, "constructor", "", order)).toBe(untouched);
+  });
+
   it("keeps an indented heading line inside its block when the file is rebuilt", () => {
     const markdown =
       "## @actor: writer\n\n  ## literal sample\nkept\n\n## @role: peer\n\n ## peer sample\n";

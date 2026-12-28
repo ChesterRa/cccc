@@ -1080,7 +1080,7 @@ it("saves only the brief fields the user changed, so a rule added meanwhile stay
   await type("Objective", "Open on Friday");
   // The foreman adds a rule while the form is open.
   await show({ objective: "Open on time", constraints: ["Ask before ordering", "Cash only"] });
-  await click("Save brief");
+  await click("Save");
   expect(updateCoordinationBrief).toHaveBeenCalledWith(
     "g_subtasks",
     { objective: "Open on Friday" },
@@ -1089,9 +1089,9 @@ it("saves only the brief fields the user changed, so a rule added meanwhile stay
 
   // Nothing changed: the form closes without writing.
   await click("Edit");
-  await click("Save brief");
+  await click("Save");
   expect(updateCoordinationBrief).toHaveBeenCalledOnce();
-  expect(host.ownerDocument.body.textContent).not.toContain("Save brief");
+  expect(host.ownerDocument.body.textContent).not.toContain("Save");
 });
 
 it("saves the constraints against the list the edit began with, and keeps the text when it moved on", async () => {
@@ -1108,7 +1108,7 @@ it("saves the constraints against the list the edit began with, and keeps the te
   await typeInto("Constraints", "Ask before ordering\nCash only");
   // The lead records one while the form is open.
   await showBrief({ constraints: ["Ask before\nordering", "No Sundays"] }, 5);
-  await clickText("Save brief");
+  await clickText("Save");
   expect(updateCoordinationBrief).toHaveBeenCalledWith(
     "g_subtasks",
     { constraints: ["Ask before\nordering", "Cash only"] },
@@ -1126,7 +1126,7 @@ it("saves the constraints against the list the edit began with, and keeps the te
   await clickText("Edit");
   expect(briefField("Constraints").value).toBe("Ask before ordering\nNo Sundays");
   await typeInto("Constraints", "Ask before ordering\nNo Sundays\nCash only");
-  await clickText("Save brief");
+  await clickText("Save");
   expect(updateCoordinationBrief).toHaveBeenLastCalledWith(
     "g_subtasks",
     { constraints: ["Ask before\nordering", "No Sundays", "Cash only"] },
@@ -1152,7 +1152,7 @@ it("does not take a brief it has not read for an empty one", async () => {
   await clickText("Edit");
   expect(briefField("Constraints").value).toBe("Ask before ordering\nNo Sundays");
   await typeInto("Constraints", "Ask before ordering\nNo Sundays\nCash only");
-  await clickText("Save brief");
+  await clickText("Save");
   expect(updateCoordinationBrief).toHaveBeenCalledWith(
     "g_subtasks",
     { constraints: ["Ask before ordering", "No Sundays", "Cash only"] },

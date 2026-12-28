@@ -50,6 +50,20 @@ pub fn context_var(name: &str) -> Option<String> {
     context_var_os(name)?.into_string().ok()
 }
 
+pub const CLAUDE_RESUME_ENV: &str = "CCCC_CLAUDE_RESUME_INSTANCE";
+
+/// A resumed Claude job must match its own inline stamp before using shared settings.
+pub fn terminal_instance(name: &str) -> Option<String> {
+    let pair = context_var(CLAUDE_RESUME_ENV);
+    context_var(name).map(|stamp| job_stamp(name, &stamp, pair.as_deref()).to_owned())
+}
+
+fn job_stamp<'a>(name: &str, stamp: &'a str, pair: Option<&'a str>) -> &'a str {
+    pair.and_then(|p| p.strip_prefix(&format!("{name}:{stamp}:")))
+        .filter(|v| !stamp.is_empty() && uuid::Uuid::parse_str(v).is_ok())
+        .unwrap_or(stamp)
+}
+
 impl HomeLayout {
     pub fn resolve() -> Result<Self, HomeError> {
         let base = BaseDirs::new().ok_or(HomeError::MissingUserHome)?;
@@ -198,6 +212,29 @@ mod tests {
         home.initialize().expect("initialize");
         assert!(root.join(MARKER).is_file());
         home.initialize().expect("reopen marked home");
+    }
+
+    #[test]
+    fn only_the_original_inline_job_takes_its_own_resume_stamp() {
+        use cccc_contracts::group_terminal::{CHET_INSTANCE_ENV, MEMBER_INSTANCE_ENV};
+        let new = "2123456789abcdef0123456789abcdef";
+        for key in [CHET_INSTANCE_ENV, MEMBER_INSTANCE_ENV] {
+            let slot = format!("{key}:original:{new}");
+            assert_eq!(job_stamp(key, "original", Some(&slot)), new);
+            assert_eq!(job_stamp(key, "other", Some(&slot)), "other");
+            assert_eq!(job_stamp(key, "orig", Some(&slot)), "orig");
+            assert_eq!(job_stamp(key, "original", None), "original");
+            assert_eq!(
+                job_stamp(key, "original", Some(&format!("{slot}:extra"))),
+                "original"
+            );
+            assert_eq!(job_stamp(key, "", Some(&format!("{key}::{new}"))), "");
+        }
+        let member = format!("{MEMBER_INSTANCE_ENV}:original:{new}");
+        assert_eq!(
+            job_stamp(CHET_INSTANCE_ENV, "original", Some(&member)),
+            "original"
+        );
     }
 
     #[test]

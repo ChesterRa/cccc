@@ -862,6 +862,61 @@ fn new_claude_session_retires_pending_trust_recovery_before_removing_the_receipt
 }
 
 #[test]
+fn first_managed_notice_can_refresh_instructions_edited_since_launch() {
+    if isolated("first_managed_notice_can_refresh_instructions_edited_since_launch") {
+        return;
+    }
+    let f = Fixture::new("healthy");
+    let store = GroupStore::new(f.home.clone()).expect("store");
+    let write = |note: &str| {
+        cccc_core::group_prompts::write_help(
+            &store,
+            &f.group.group_id,
+            &format!("## @actor: {}\n\n{note}\n", f.actor.id),
+        )
+        .expect("save instructions");
+    };
+    write("Review reports.");
+    let started = f.lifecycle("actor_start");
+    assert!(started.ok, "{:?}", started.error);
+    write("Review invoices.");
+    let request = |op: &str, args: Value| {
+        let r = crate::handle_request(
+            &f.home,
+            &DaemonRequest {
+                v: 1,
+                op: op.into(),
+                args: args.as_object().expect("arguments").clone(),
+            },
+        );
+        assert!(r.ok, "{op}: {:?}", r.error);
+        r.result
+    };
+    // The Web sends a separate notification after saving the help document.
+    request(
+        "system_notify",
+        json!({
+            "group_id":f.group.group_id,"by":"system","target_actor_id":f.actor.id,
+            "kind":"info","title":"Help updated","priority":"normal",
+            "message":"Group help changed. Run `cccc_help` now to refresh your effective protocol reference."
+        }),
+    );
+    let received = f.config.join("received");
+    f.wait(|| std::fs::read_to_string(&received).is_ok_and(|s| s.contains("Group help changed.")));
+    let input = std::fs::read_to_string(received).expect("first input");
+    let first = input.lines().next().expect("notice");
+    assert!(first.contains("Review reports."));
+    assert!(first.contains("Group help changed. Run `cccc_help`"));
+    let result = request(
+        "group_help_get",
+        json!({"group_id":f.group.group_id,"by":f.actor.id}),
+    );
+    let help = result["markdown"].as_str().expect("current help");
+    assert!(help.contains("Review invoices."));
+    assert!(!help.contains("Review reports."));
+}
+
+#[test]
 fn mail_sent_to_an_idle_managed_actor_is_announced_without_waiting_for_the_unread_tick() {
     if isolated(
         "mail_sent_to_an_idle_managed_actor_is_announced_without_waiting_for_the_unread_tick",

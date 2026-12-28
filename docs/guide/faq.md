@@ -277,7 +277,10 @@ cccc actor add my-agent --runtime custom --command "my-custom-cli"
 2. Check that the agent CLI is installed on the computer running CCCC and that you're signed in. The agent CLI list in `cccc doctor` (including `runtimes` in JSON) reflects the terminal where you ran it. If the command works there but CCCC can't find it:
    - If the agent or its profile sets `PATH`, make sure it includes the command's folder.
    - Otherwise, check how the CCCC daemon starts. Wait until it's safe to [interrupt running work](operations.md#what-a-daemon-restart-keeps). For a service, include that folder in the service's `PATH` and restart the service. See [Running under systemd](operations.md#running-under-systemd). For a manual launch, stop CCCC first, then start it from the terminal where the command works. Starting a new Web interface alone won't change a running daemon's `PATH`.
-3. Try: `cccc actor restart <actor_id>`
+3. If Claude Code reports `cannot be used with root/sudo privileges`, run CCCC as a normal user.
+   CCCC starts Claude Code with its permission prompts skipped, which
+   [Claude Code normally refuses to do as root](https://code.claude.com/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode).
+4. Try: `cccc actor restart <actor_id>`
 
 ## Messaging
 

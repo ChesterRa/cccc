@@ -877,7 +877,13 @@ export function SettingsModal({
                   />
                 )}
 
-                {activeTab === "guidance" && <GuidanceTab isDark={isDark} groupId={groupId} />}
+                {activeTab === "guidance" && (
+                  <GuidanceTab
+                    isDark={isDark}
+                    groupId={groupId}
+                    onBeforeLeaveChange={registerBeforeLeave}
+                  />
+                )}
 
                 {activeTab === "space" && (
                   <GroupSpaceTab

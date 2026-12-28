@@ -18,6 +18,8 @@ vi.mock("./modals/settings/VoiceSettingsTab", () => ({
     return <div data-voice-settings={props.section} />;
   },
 }));
+// The page the settings start on may show before the asked one; it reads its own texts.
+vi.mock("./modals/settings/GuidanceTab", () => ({ GuidanceTab: () => null }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../services/api", async (original) => ({
   ...(await original<typeof import("../services/api")>()),

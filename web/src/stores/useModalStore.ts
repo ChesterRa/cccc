@@ -50,6 +50,8 @@ interface ModalState {
   relayEventId: string | null;
   relaySource: RelaySource | null;
   contextTaskId: string | null;
+  /** The part of the context panel another page asked to see. */
+  contextPlace: "constraints" | "agentsMd" | null;
   groupConnectionsId: string | null;
   existingSessionsGroupId: string | null;
   /** The Group the capability center was opened for; "" opens it without one, null keeps it closed. */
@@ -60,7 +62,7 @@ interface ModalState {
   /** Mounted resource viewers register only while the selected slot is actually on screen. */
   visiblePresentationResources: Map<symbol, VisiblePresentationResource>;
   editingActor: Actor | null;
-  editingActorSection: "chatgpt" | null;
+  editingActorSection: "chatgpt" | "notes" | null;
   settingsTarget: {
     scope?: "group" | "global";
     tab?: string;
@@ -90,6 +92,7 @@ interface ModalState {
   setRelayModal: (eventId: string | null, groupId?: string, event?: LedgerEvent | null) => void;
   openContextTask: (taskId: string) => void;
   clearContextTask: () => void;
+  openContextPlace: (place: "constraints" | "agentsMd") => void;
   setGroupConnections: (groupId: string | null) => void;
   setCapabilityCenter: (groupId: string | null) => void;
   setPresentationViewer: (viewer: PresentationViewerState | null) => void;
@@ -100,7 +103,7 @@ interface ModalState {
   ) => void;
   markPresentationSlotAttention: (groupId: string, slotId: string) => void;
   clearPresentationSlotAttention: (groupId: string, slotId: string) => void;
-  openActorEditor: (actor: Actor, section?: "chatgpt") => void;
+  openActorEditor: (actor: Actor, section?: "chatgpt" | "notes") => void;
   // Update the open snapshot (e.g. avatar) or close without resetting its draft.
   setEditingActor: (actor: Actor | null) => void;
 }
@@ -152,6 +155,7 @@ export const useModalStore = create<ModalState>((set) => ({
   relayEventId: null,
   relaySource: null,
   contextTaskId: null,
+  contextPlace: null,
   groupConnectionsId: null,
   existingSessionsGroupId: null,
   capabilityCenterGroupId: null,
@@ -172,7 +176,7 @@ export const useModalStore = create<ModalState>((set) => ({
   closeModal: (name) =>
     set((state) => ({
       modals: { ...state.modals, [name]: false },
-      ...(name === "context" ? { contextTaskId: null } : {}),
+      ...(name === "context" ? { contextTaskId: null, contextPlace: null } : {}),
       ...(name === "settings" ? { settingsTarget: null } : {}),
       ...(name === "addActor" ? { existingSessionsGroupId: null } : {}),
     })),
@@ -216,6 +220,12 @@ export const useModalStore = create<ModalState>((set) => ({
       modals: { ...state.modals, context: true },
     })),
   clearContextTask: () => set({ contextTaskId: null }),
+  openContextPlace: (place) =>
+    set((state) => ({
+      contextPlace: place,
+      settingsTarget: null,
+      modals: { ...state.modals, settings: false, context: true },
+    })),
   setPresentationViewer: (viewer) =>
     set((state) => {
       if (!viewer) {

@@ -118,6 +118,7 @@ interface ContextModalProps {
   groupTitle?: string;
   context: GroupContext | null;
   initialTaskId?: string | null;
+  initialPlace?: "constraints" | "agentsMd" | null;
   onInitialTaskHandled?: () => void;
   onOpenContext: () => Promise<void>;
   onSyncContext: () => Promise<void>;
@@ -133,6 +134,7 @@ export function ContextModal({
   groupTitle,
   context,
   initialTaskId,
+  initialPlace,
   onInitialTaskHandled,
   onOpenContext,
   onSyncContext,
@@ -148,7 +150,8 @@ export function ContextModal({
 
   const ui = useMemo(() => createContextModalUi(isDark), [isDark]);
 
-  const [activeView, setActiveView] = useState<ContextModalView>("tasks");
+  const firstView: ContextModalView = initialPlace === "agentsMd" ? "instructions" : "tasks";
+  const [activeView, setActiveView] = useState<ContextModalView>(firstView);
   const navigationId = useId();
   const navigationRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -420,7 +423,7 @@ export function ContextModal({
     agentsMdReadSeqRef.current += 1;
     if (!isOpen || !groupId) return;
 
-    setActiveView("tasks");
+    setActiveView(firstView);
     setTaskFilter("all");
     setAssigneeFilter("__all__");
     setTaskQuery("");
@@ -445,14 +448,15 @@ export function ContextModal({
     setAgentsMdExpanded(false);
     setNotifyError("");
     setNotifyAgents(false);
-    setTasksView(loadTasksView(groupId));
+    // The constraints are above the board, not above the backlog.
+    setTasksView(initialPlace === "constraints" ? "board" : loadTasksView(groupId));
     setBacklogForm(null);
     setBacklogIntent(null);
     return () => {
       modalVisitRef.current = { groupId, isOpen };
       agentsMdReadSeqRef.current += 1;
     };
-  }, [groupId, isOpen]);
+  }, [firstView, groupId, initialPlace, isOpen]);
 
   useEffect(() => {
     if (!isOpen || !groupId) {
@@ -1798,6 +1802,7 @@ export function ContextModal({
                             ui={ui}
                             groupId={groupId}
                             readOnly={webReadOnly}
+                            startOpen={initialPlace === "constraints"}
                             loaded={briefRead}
                             brief={brief}
                             constraints={constraintEntries(context)}

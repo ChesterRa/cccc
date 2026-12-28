@@ -4197,6 +4197,13 @@ fn native_exact_history_tracks_rules_without_consuming_messages_or_admin_reads()
     );
     let id = sent["event"]["id"].as_str().expect("event ID");
     let store = GroupStore::new(fixture.home.clone()).expect("store");
+    let note = "Check every invoice before reporting.";
+    cccc_core::group_prompts::write_help(
+        &store,
+        &group.group_id,
+        &format!("## @actor: {}\n\n{note}\n", actor.id),
+    )
+    .expect("native member note");
     let path = store.ledger_path(&group.group_id).expect("ledger");
     let before = cccc_core::ledger::read_all(&path).expect("ledger");
     let read = |by: &str| {
@@ -4238,12 +4245,19 @@ fn native_exact_history_tracks_rules_without_consuming_messages_or_admin_reads()
     assert!(
         first["delivery_text"]
             .as_str()
+            .expect("startup")
+            .contains(note)
+    );
+    assert!(
+        first["delivery_text"]
+            .as_str()
             .expect("first own read")
             .contains("[CCCC] You are ")
     );
     let next = read(&actor.id);
     let next_text = next["delivery_text"].as_str().expect("second own read");
     assert!(next_text.starts_with("[CCCC] Receiving context:"));
+    assert!(!next_text.contains(note));
     assert!(!next_text.contains("[CCCC] You are "));
     assert!(next_text.contains(body));
     assert_eq!(next["messages"][0]["data"]["text"], body);

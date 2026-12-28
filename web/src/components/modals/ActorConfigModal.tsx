@@ -234,7 +234,7 @@ interface ActorConfigBaseProps {
 
 export interface EditActorConfigProps extends ActorConfigBaseProps {
   mode: "edit";
-  initialSection?: "chatgpt" | null;
+  initialSection?: "chatgpt" | "notes" | null;
   groupId: string;
   actorId: string;
   groupRole?: "foreman" | "peer" | string;
@@ -1235,6 +1235,7 @@ function EditActorConfigModal({
 }: EditActorConfigProps) {
   const { t } = useTranslation("actors");
   const conversationRef = useRef<HTMLDivElement>(null);
+  const notesRef = useRef<HTMLDivElement>(null);
   const sharedSettingsTriggerRef = useRef<HTMLElement | null>(null);
   const settingsOpen = useModalStore((state) => state.modals.settings);
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
@@ -1256,7 +1257,11 @@ function EditActorConfigModal({
   const suspended = sharedSettingsRequested && settingsOpen;
   const focusConversation = initialSection === "chatgpt" && isWebModelRuntime(savedRuntime);
   const { modalRef } = useModalA11y(isOpen && !suspended, closeEdit, {
-    initialFocusRef: focusConversation ? conversationRef : undefined,
+    initialFocusRef: focusConversation
+      ? conversationRef
+      : initialSection === "notes"
+        ? notesRef
+        : undefined,
   });
   useChatObscuringView(isOpen);
   useEffect(() => {
@@ -2713,6 +2718,7 @@ function EditActorConfigModal({
               <ActorNotesField
                 value={actorNotes}
                 onChange={onChangeActorNotes}
+                focusRef={notesRef}
                 disabled={actorNotesBusy || actorNotesError}
                 presetDisabled={actorNotesBusy || actorNotesError || busy === "actor-update"}
               >

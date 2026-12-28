@@ -311,6 +311,53 @@ describe("current member errors beside reply requests", () => {
     expect(currentReplyAttention("g", [sent], [paused]).size).toBe(0);
   });
 
+  it("says so when the saved conversation could not be reopened", () => {
+    const member: Actor = {
+      id: "builder",
+      created_at: error.created_at,
+      runtime: "claude",
+      enabled: true,
+      running: false,
+      runtime_session_status: "resume_failed",
+    };
+    const reason = (change: Partial<Actor>, receipt: object = {}) => {
+      const actor = { ...member, ...change };
+      const sent = {
+        ...request,
+        id: "first",
+        data: { text: "Check", message_mode: "send", to: ["builder"] },
+        _obligation_status: {
+          builder: {
+            ...pending,
+            reply_requested: false,
+            delivery_state: "failed",
+            waiting_reason: "not_submitted",
+            ...receipt,
+          },
+        },
+      } as LedgerEvent;
+      const terminals = { visible: [actor], open: () => {} };
+      return currentReplyAttention("g", [sent], [actor], terminals).get("first")?.confirmations?.[0]
+        .paused;
+    };
+    expect(reason({})).toBe("runtimeResumeFailedTitle");
+    expect(reason({}, { delivery_state: "", waiting_reason: undefined })).toBe(
+      "runtimeResumeFailedTitle",
+    );
+    // What may already have arrived is never called waiting.
+    for (const delivery_state of ["claimed", "accepted", "ambiguous", "withdrawn"])
+      expect(reason({}, { delivery_state })).toBeUndefined();
+    // Starting again helps none of these.
+    for (const change of [
+      { runtime_session_status: "usable" },
+      { runtime_session_refused_reason: "resume_workspace" },
+      { external_session_id: "claude:own" },
+      { enabled: false },
+      { running: true },
+    ])
+      expect(reason(change)).toBeUndefined();
+  });
+
   it("checks the current recipient and an older receipt after a restart", () => {
     const member: Actor = {
       id: "builder",

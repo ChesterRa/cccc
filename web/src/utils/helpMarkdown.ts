@@ -115,10 +115,21 @@ function parseTaggedSection(section: string): TaggedSection | null {
   return null;
 }
 
+/**
+ * A tag may head several blocks. Agents are shown all of them, so none may be dropped. A block
+ * written on its tag line can start with a level-2 heading. Further down it is indented, or it
+ * would end this block there and reach everyone.
+ */
+function joinBlocks(earlier: string | undefined, block: string): string {
+  if (!earlier || !block) return earlier || block;
+  return `${earlier}\n\n${H2_RE.test(block) ? " " : ""}${block}`;
+}
+
 export function parseHelpMarkdown(markdown: string): ParsedHelpMarkdown {
   const sections = splitSections(markdown);
   const commonSections: string[] = [];
-  const actorNotes: Record<string, string> = {};
+  // Without a prototype, so an Agent called "constructor" has no notes until it is given some.
+  const actorNotes: Record<string, string> = Object.create(null);
   const extraTaggedBlocks: string[] = [];
   let foreman = "";
   let peer = "";
@@ -133,19 +144,19 @@ export function parseHelpMarkdown(markdown: string): ParsedHelpMarkdown {
       continue;
     }
     if (tagged.kind === "role") {
-      if (tagged.key === "role:foreman") foreman = tagged.body;
-      else if (tagged.key === "role:peer") peer = tagged.body;
+      if (tagged.key === "role:foreman") foreman = joinBlocks(foreman, tagged.body);
+      else if (tagged.key === "role:peer") peer = joinBlocks(peer, tagged.body);
       else extraTaggedBlocks.push(tagged.raw);
       continue;
     }
     if (tagged.kind === "actor") {
       const actorId = tagged.key.slice("actor:".length);
-      if (actorId) actorNotes[actorId] = tagged.body;
+      if (actorId) actorNotes[actorId] = joinBlocks(actorNotes[actorId], tagged.body);
       else extraTaggedBlocks.push(tagged.raw);
       continue;
     }
     if (tagged.kind === "voice_secretary") {
-      voiceSecretary = tagged.body;
+      voiceSecretary = joinBlocks(voiceSecretary, tagged.body);
       continue;
     }
     extraTaggedBlocks.push(tagged.raw);
@@ -212,16 +223,15 @@ export function updateActorHelpNote(
   actorOrder?: string[],
 ): string {
   const parsed = parseHelpMarkdown(markdown);
-  const nextActorNotes = { ...parsed.actorNotes };
   const aid = String(actorId || "").trim();
-  if (aid) nextActorNotes[aid] = trimBlock(note);
-  if (aid && !nextActorNotes[aid]) delete nextActorNotes[aid];
+  if (aid) parsed.actorNotes[aid] = trimBlock(note);
+  if (aid && !parsed.actorNotes[aid]) delete parsed.actorNotes[aid];
   return buildHelpMarkdown({
     common: parsed.common,
     foreman: parsed.foreman,
     peer: parsed.peer,
     voiceSecretary: parsed.voiceSecretary,
-    actorNotes: nextActorNotes,
+    actorNotes: parsed.actorNotes,
     actorOrder,
     extraTaggedBlocks: parsed.extraTaggedBlocks,
   });

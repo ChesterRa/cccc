@@ -71,6 +71,8 @@ Vibe is available for members and Chet. Linux x86-64 validation used Vibe 3.1.5 
 - **TUI.** The default. CCCC starts `omp --yolo` in the member pane. CCCC skips OMP's first-run setup wizard, so sign in and choose a model beforehand. If OMP starts without a default model, messages wait. To receive them without restarting, use `/model` in the member's terminal to set an available model as the default, then close the picker.
 - **ACP.** CCCC runs `omp acp --yolo` with protocol 1. If OMP has no usable model, messages wait until you sign in or choose a model in OMP and start the member again. Chet accepts OMP in ACP mode.
 
+With OMP's default settings, pasting 100 lines or more at once can open a menu. In a terminal member, a message that long, counting the lines CCCC adds, can then stay in OMP's input box. If it is still there and has not been sent, press Enter once. To avoid the menu, open `/settings` in the member's terminal and set **Large Paste Menu** on the **Interaction** tab to **Off**. It takes effect at once. This is OMP's own setting, so it also applies when you paste into OMP yourself.
+
 CCCC adds its MCP server and these settings for each launch and does not change your own OMP configuration:
 
 - OMP's messaging between its own sessions is off for these launches, so members reach each other through CCCC.
@@ -652,6 +654,13 @@ conversation on the selected runtime. Switch from Codex to OpenCode and back,
 for example, and the agent returns to its Codex conversation. Each runtime
 keeps its own history. The agent can catch up on work done in the other
 runtime through Group messages.
+
+CCCC does not automatically resume conversations for DeepSeek, the `custom`
+runtime, or the native terminals of Amp, Antigravity, Auggie, Cline, Copilot,
+Devin, Droid, Kimi Code, Kiro, Mistral Vibe and Qoder. All of these terminals
+except Amp and Cline also offer **ACP** mode, where CCCC tries to reopen the
+saved conversation. Choose it when you add the agent: switching to ACP later
+does not bring the terminal's conversation along.
 
 Choose **New session** to start over on the selected runtime. Future restarts
 use that new conversation. This leaves the other runtimes' conversations and

@@ -1015,7 +1015,7 @@ pub(crate) fn mark_constraint_tools(op: &str, args: &mut Map<String, Value>) {
     if args.contains_key("_cccc_native_binding") {
         args.insert("_cccc_constraint_actions".into(), Value::Bool(true));
     } else if let Some(launch) =
-        cccc_core::home::context_var(cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV)
+        cccc_core::home::terminal_instance(cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV)
         && !launch.is_empty()
         && let (Some(group), Some(actor)) = (
             cccc_core::home::context_var("CCCC_GROUP_ID"),
@@ -1184,7 +1184,7 @@ fn bind_group_terminal_caller(
         args.insert(MEMBER_GENERATION_ARG.into(), Value::String(generation));
     }
     if actor != "user"
-        && let Some(instance) = cccc_core::home::context_var(MEMBER_INSTANCE_ENV)
+        && let Some(instance) = cccc_core::home::terminal_instance(MEMBER_INSTANCE_ENV)
     {
         args.insert(MEMBER_INSTANCE_ARG.into(), Value::String(instance));
     }

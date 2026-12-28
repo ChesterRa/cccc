@@ -161,6 +161,18 @@ describe("processLedgerEvent refused starts", () => {
     expect(refreshActors).toHaveBeenCalledTimes(1);
     processLedgerEvent("g_refused", delivery("resume_storage"), deps);
     expect(refreshActors).toHaveBeenCalledTimes(2);
+    // A conversation that could not be reopened is read the same way.
+    processLedgerEvent("g_refused", delivery("resume_paused"), deps);
+    expect(refreshActors).toHaveBeenCalledTimes(3);
+    const failed = { id: "peer", running: false, runtime_session_status: "resume_failed" };
+    const refused = { ...failed, runtime_session_refused_reason: "resume_settings" };
+    // The settings can be put back outside CCCC: a refusal still shown here is read once more.
+    useGroupStore.setState({ actors: [refused as Actor] });
+    processLedgerEvent("g_refused", delivery("resume_paused"), deps);
+    expect(refreshActors).toHaveBeenCalledTimes(4);
+    useGroupStore.setState({ actors: [failed as Actor] });
+    processLedgerEvent("g_refused", delivery("resume_paused"), deps);
+    expect(refreshActors).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -840,6 +852,7 @@ describe("member list reload after a ledger event", () => {
       reason_code: "resume_workspace",
       shown: { runtime_session_refused_reason: "resume_workspace" },
     },
+    { reason_code: "resume_paused", shown: { runtime_session_status: "resume_failed" } },
     { reason_code: "credential_rejected", shown: { runtime_manual_start_required: true } },
   ])(
     "does not settle for a read that left before the failure ($reason_code)",

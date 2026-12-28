@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
   fetchGroupPrompts: vi.fn(),
-  fetchActors: vi.fn(),
   updateGroupPrompt: vi.fn(),
   resetGroupPrompt: vi.fn(),
 }));
@@ -14,6 +13,10 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
   Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
 }));
+import { useGroupStore } from "../../../stores/useGroupStore";
+import { useModalStore } from "../../../stores/useModalStore";
+import { useUIStore } from "../../../stores/useUIStore";
+import type { Actor } from "../../../types";
 import { GuidanceTab } from "./GuidanceTab";
 
 const prompt = (kind: string, content: string, source: "home" | "builtin") => ({
@@ -36,9 +39,11 @@ beforeEach(() => {
       help: prompt("help", "Shared notes", "home"),
     },
   });
-  api.fetchActors.mockResolvedValue({
-    ok: true,
-    result: { actors: [{ id: "peer-1", title: "Peer One", role: "peer" }] },
+  useGroupStore.setState({
+    actors: [
+      { id: "lead-1", title: "Lead", role: "foreman" },
+      { id: "peer-1", title: "Peer One", role: "peer" },
+    ] as Actor[],
   });
   api.updateGroupPrompt.mockImplementation(
     async (_group: string, kind: string, content: string) => ({
@@ -55,15 +60,21 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await act(async () => root.unmount());
   host.remove();
+  useGroupStore.setState({ actors: [] });
+  useUIStore.setState({ webReadOnly: false });
+  useModalStore.setState(useModalStore.getInitialState(), true);
 });
 const mount = () => act(async () => root.render(<GuidanceTab isDark={false} groupId="g" />));
-const cards = () => [...host.querySelectorAll("[data-settings-card]")];
+// The two texts CCCC gives every agent, folded below the three places.
+const cards = () => [...host.querySelectorAll("details [data-settings-card]")];
 const button = (label: string, scope: ParentNode = host) =>
   [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!;
-const radio = (label: string) =>
-  [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
-    (b) => b.textContent === label,
+const place = (label: string) =>
+  [...host.querySelectorAll<HTMLElement>("[data-settings-row]")].find((row) =>
+    row.textContent?.includes(label),
   )!;
+const member = (name: string) =>
+  [...host.querySelectorAll("li")].find((row) => row.textContent?.includes(name))!;
 const type = async (textarea: HTMLTextAreaElement, value: string) =>
   act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
@@ -109,7 +120,9 @@ it("gives each prompt card its own actions and resets only a saved override", as
     vi.fn(() => false),
   );
   await act(async () => button("common:reset", helpCard).click());
-  expect(window.confirm).toHaveBeenCalledWith("automation.resetGuidanceConfirm");
+  expect(window.confirm).toHaveBeenCalledWith(
+    "automation.resetGuidanceConfirm\n\nguidance.resetRoles",
+  );
   expect(api.resetGroupPrompt).not.toHaveBeenCalled();
 });
 
@@ -147,105 +160,166 @@ it("copies the full displayed prompt path", async () => {
   expect(writeText).toHaveBeenCalledWith("/scope/preamble.md");
 });
 
-it("edits help by scope with one-tap choices and saves only the changed block", async () => {
+it("shows what each agent was told and opens that agent to change it", async () => {
+  const read = deferred<unknown>();
+  api.fetchGroupPrompts.mockReturnValueOnce(read.promise);
   await mount();
-  const helpCard = cards()[1];
-  expect(radio("guidance.structuredView").getAttribute("aria-checked")).toBe("true");
-  expect(radio("guidance.commonNotesTitle").getAttribute("aria-checked")).toBe("true");
-  expect(radio("Peer One")).toBeDefined();
-
-  await act(async () => radio("guidance.foremanNotesTitle").click());
-  expect(radio("guidance.foremanNotesTitle").getAttribute("aria-checked")).toBe("true");
-  const editor = helpCard.querySelectorAll("textarea")[0];
-  expect(editor.value).toBe("");
-  await type(editor, "Lead the work");
-  await act(async () => button("common:save", helpCard).click());
-  expect(api.updateGroupPrompt).toHaveBeenCalledWith(
-    "g",
-    "help",
-    expect.stringContaining("Lead the work"),
-    { editorMode: "structured", changedBlocks: ["role:foreman"] },
+  // Not read yet, so it says nothing about either of them.
+  expect(member("Lead").textContent).toBe("Leadcommon:edit");
+  const help = "Shared notes\n\n## @actor: peer-1\n\nCheck the record.\n";
+  await act(async () =>
+    read.resolve({
+      ok: true,
+      result: { preamble: prompt("preamble", "P", "builtin"), help: prompt("help", help, "home") },
+    }),
   );
+  expect(member("Lead").textContent).toBe("Leadguidance.notWrittencommon:edit");
+  expect(member("Peer One").textContent).toBe("Peer OneCheck the record.common:edit");
 
-  // Raw mode shows the whole file in one editor.
-  await act(async () => radio("guidance.rawView").click());
-  const raw = helpCard.querySelectorAll("textarea");
-  expect(raw).toHaveLength(1);
-  expect(raw[0].value).toContain("Shared notes");
-  expect(raw[0].value).toContain("Lead the work");
+  await act(async () => button("common:edit", member("Peer One")).click());
+  expect(useModalStore.getState().editingActor?.id).toBe("peer-1");
+  expect(useModalStore.getState().editingActorSection).toBe("notes");
+  expect(api.fetchGroupPrompts).toHaveBeenCalledTimes(1);
+
+  // The agent's own dialog saved another text; closing it shows that one.
+  api.fetchGroupPrompts.mockResolvedValue({
+    ok: true,
+    result: {
+      preamble: prompt("preamble", "P", "builtin"),
+      help: prompt("help", help.replace("Check the record.", "Only read."), "home"),
+    },
+  });
+  await act(async () => useModalStore.getState().setEditingActor(null));
+  expect(api.fetchGroupPrompts).toHaveBeenCalledTimes(2);
+  expect(member("Peer One").textContent).toContain("Only read.");
+  expect(cards()[1].querySelector("textarea")!.value).toContain("Only read.");
+  expect(api.updateGroupPrompt).not.toHaveBeenCalled();
 });
 
-it("keeps an edited scope that would end at a level-2 heading in place and unsaved", async () => {
+it("leaves the settings for the constraints and for AGENTS.md", async () => {
+  await mount();
+  for (const [label, wanted] of [
+    ["modals:context.constraints", "constraints"],
+    ["AGENTS.md", "agentsMd"],
+  ]) {
+    await act(async () => useModalStore.getState().openModal("settings"));
+    await act(async () => button("guidance.view", place(label)).click());
+    const { modals, contextPlace } = useModalStore.getState();
+    expect(modals.settings).toBe(false);
+    expect(modals.context).toBe(true);
+    expect(contextPlace).toBe(wanted);
+    // Opening the panel the usual way later starts from its own first view again.
+    await act(async () => useModalStore.getState().closeModal("context"));
+    expect(useModalStore.getState().contextPlace).toBeNull();
+  }
+});
+
+it("asks before leaving an unsaved text for one of the three places", async () => {
+  await mount();
+  await type(cards()[1].querySelector("textarea")!, "Unsaved help");
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  const keys = [
+    button("guidance.view", place("modals:context.constraints")),
+    button("common:edit", member("Lead")),
+    button("guidance.view", place("AGENTS.md")),
+  ];
+  for (const key of keys) await act(async () => key.click());
+  expect(confirm.mock.calls).toEqual(keys.map(() => ["modals:context.unsavedAnyConfirm"]));
+  expect(useModalStore.getState().editingActor).toBeNull();
+  expect(useModalStore.getState().modals.context).toBe(false);
+  expect(cards()[1].querySelector("textarea")!.value).toBe("Unsaved help");
+
+  confirm.mockReturnValue(true);
+  await act(async () => keys[1].click());
+  expect(useModalStore.getState().editingActor?.id).toBe("lead-1");
+});
+
+it("offers a read-only visitor no agent to edit", async () => {
+  useUIStore.setState({ webReadOnly: true });
+  await mount();
+  expect(member("Peer One").querySelector("button")).toBeNull();
+  expect(button("guidance.view", place("AGENTS.md"))).toBeDefined();
+});
+
+it("asks the way Reset does before an emptied text deletes the file", async () => {
   await mount();
   const helpCard = cards()[1];
-  const editor = () => helpCard.querySelectorAll("textarea")[0];
-  const reveal = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-  const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  await act(async () => radio("Peer One").click());
-  await type(editor(), "Check the record.\n## Next steps\nReport to the lead.");
-  expect(helpCard.textContent).toContain("actors:actorNotesSectionBreak");
-  await nextFrame();
-  expect(reveal).not.toHaveBeenCalled();
-
-  // Another scope does not lift the check on the edited one.
-  await act(async () => radio("guidance.commonNotesTitle").click());
-  expect(helpCard.textContent).not.toContain("actors:actorNotesSectionBreak");
+  await type(helpCard.querySelector("textarea")!, " \n");
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
   await act(async () => button("common:save", helpCard).click());
+  expect(confirm).toHaveBeenCalledWith("automation.resetGuidanceConfirm\n\nguidance.resetRoles");
   expect(api.updateGroupPrompt).not.toHaveBeenCalled();
-  expect(radio("Peer One").getAttribute("aria-checked")).toBe("true");
-  expect(editor().value).toContain("## Next steps");
-  await nextFrame();
-  const alert = helpCard.querySelector('[role="alert"]');
-  expect(alert?.nextElementSibling).toBe(editor());
-  expect(reveal.mock.contexts).toEqual([alert]);
+  expect(api.resetGroupPrompt).not.toHaveBeenCalled();
+  expect(helpCard.querySelector("textarea")!.value).toBe(" \n");
 
-  // Raw mode would show the block already split, so the switch waits for the fix.
-  await act(async () => radio("guidance.rawView").click());
-  expect(radio("guidance.structuredView").getAttribute("aria-checked")).toBe("true");
-  await nextFrame();
-  expect(reveal.mock.contexts).toEqual([alert, alert]);
-
-  await type(editor(), "Check the record.\n### Next steps\nReport to the lead.");
-  expect(helpCard.textContent).not.toContain("actors:actorNotesSectionBreak");
+  confirm.mockReturnValue(true);
+  api.resetGroupPrompt.mockResolvedValue({
+    ok: true,
+    result: prompt("help", "Built-in help", "builtin"),
+  });
   await act(async () => button("common:save", helpCard).click());
-  expect(api.updateGroupPrompt).toHaveBeenCalledWith(
-    "g",
-    "help",
-    expect.stringContaining("## @actor: peer-1\n\nCheck the record.\n### Next steps"),
-    { editorMode: "structured", changedBlocks: ["actor:peer-1"] },
+  expect(api.resetGroupPrompt).toHaveBeenCalledWith("g", "help");
+  expect(helpCard.querySelector("textarea")!.value).toBe("Built-in help");
+});
+
+it("takes no typing while the texts are read again, nor when they could not be read", async () => {
+  await mount();
+  const boxes = () => [...host.querySelectorAll("textarea")].map((box) => box.readOnly);
+  expect(boxes()).toEqual([false, false]);
+  const read = deferred<unknown>();
+  api.fetchGroupPrompts.mockReturnValueOnce(read.promise);
+  await act(async () =>
+    useModalStore.getState().openActorEditor(useGroupStore.getState().actors[0]),
   );
+  await act(async () => useModalStore.getState().setEditingActor(null));
+  expect(boxes()).toEqual([true, true]);
+  await act(async () => read.resolve({ ok: false, error: { message: "Not now" } }));
+  expect(host.querySelector('[role="alert"]')!.textContent).toBe("Not now");
+  expect(boxes()).toEqual([true, true]);
 });
 
-it("still checks a scope edited in structured view after a raw edit", async () => {
+it("asks before the settings go elsewhere with an unsaved text", async () => {
+  let guard = () => true;
+  await act(async () =>
+    root.render(
+      <GuidanceTab isDark={false} groupId="g" onBeforeLeaveChange={(next) => (guard = next)} />,
+    ),
+  );
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  expect(guard()).toBe(true);
+  expect(confirm).not.toHaveBeenCalled();
+  await type(cards()[0].querySelector("textarea")!, "Unsaved preamble");
+  expect(guard()).toBe(false);
+  expect(confirm).toHaveBeenCalledWith("modals:context.unsavedAnyConfirm");
+  await act(async () => root.render(null));
+  expect(guard()).toBe(true);
+});
+
+it("shows an agent whose ID is also a property name", async () => {
+  useGroupStore.setState({ actors: [{ id: "constructor", role: "peer" }] as Actor[] });
+  await mount();
+  expect(member("constructor").textContent).toBe("constructorguidance.notWrittencommon:edit");
+});
+
+it("saves the whole text as written", async () => {
   await mount();
   const helpCard = cards()[1];
-  await act(async () => radio("guidance.rawView").click());
-  await type(helpCard.querySelectorAll("textarea")[0], "Shared notes, revised");
-  await act(async () => radio("guidance.structuredView").click());
-  await act(async () => radio("Peer One").click());
-  await type(helpCard.querySelectorAll("textarea")[0], "Intro\n## Next steps");
+  const text = "Shared notes\n\n## @role: foreman\n\nLead.\n\n## @actor: peer-1\n\nCheck.\n";
+  await type(helpCard.querySelector("textarea")!, text);
   await act(async () => button("common:save", helpCard).click());
-  expect(api.updateGroupPrompt).not.toHaveBeenCalled();
-  expect(radio("Peer One").getAttribute("aria-checked")).toBe("true");
+  expect(api.updateGroupPrompt).toHaveBeenCalledWith("g", "help", text);
 });
 
-it("gives the expanded editor its own ids so its labels reach the dialog's controls", async () => {
+it("names the expanded editor and its text", async () => {
   await mount();
-  for (const index of [0, 1]) {
+  for (const [index, title] of ["guidance.preambleTitle", "guidance.helpTitle"].entries()) {
     await act(async () => button("guidance.expand", cards()[index]).click());
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
-    expect(ids.length).toBe(new Set(ids).size);
-    const references = [
-      ...[...dialog.querySelectorAll("label[for]")].map((label) => label.getAttribute("for")!),
-      ...[...dialog.querySelectorAll("[aria-labelledby]")].map(
-        (element) => element.getAttribute("aria-labelledby")!,
-      ),
-    ];
-    expect(references.length).toBeGreaterThan(0);
-    for (const id of references) {
-      expect(dialog.contains(document.getElementById(id))).toBe(true);
-    }
+    expect(dialog.getAttribute("aria-label")).toBe(title);
+    expect(dialog.querySelector("textarea")!.getAttribute("aria-label")).toBe(title);
     await act(async () => button("common:close", dialog).click());
   }
 });

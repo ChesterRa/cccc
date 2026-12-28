@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, type Ref, useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { hasSectionBreak } from "../../utils/helpMarkdown";
@@ -12,6 +12,8 @@ interface ActorNotesFieldProps {
   disabled?: boolean;
   /** Blocks filling in a preset; defaults to `disabled`. */
   presetDisabled?: boolean;
+  /** Where the dialog puts the focus when it was opened for these notes. */
+  focusRef?: Ref<HTMLDivElement>;
   /** Loading or error state shown under the text area. */
   children?: ReactNode;
 }
@@ -22,12 +24,19 @@ export function ActorNotesField({
   onChange,
   disabled = false,
   presetDisabled = disabled,
+  focusRef,
   children,
 }: ActorNotesFieldProps) {
   const { t } = useTranslation("actors");
   const fieldId = useId();
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2">
+    <div
+      ref={focusRef}
+      role="group"
+      tabIndex={-1}
+      aria-label={t("actorNotes")}
+      className="flex min-w-0 flex-1 scroll-mt-4 flex-col gap-2 outline-none"
+    >
       <RolePresetPicker
         label={
           <label
@@ -41,6 +50,7 @@ export function ActorNotesField({
         onChangeDraft={onChange}
         disabled={presetDisabled}
       />
+      <p className="text-xs text-[var(--color-text-muted)]">{t("actorNotesScope")}</p>
       <Textarea
         id={fieldId}
         className="min-h-[120px] flex-auto"

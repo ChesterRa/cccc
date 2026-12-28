@@ -3,6 +3,7 @@ import { RUNTIME_INFO, type RuntimeMode } from "../../types";
 import { SelectCombobox } from "../SelectCombobox";
 import { useGroupStore } from "../../stores";
 import { runtimeDetectionKey } from "../../utils/runtimeDetection";
+import { actorSupportsNewSession } from "../AgentTab.model";
 import { ANTIGRAVITY_ACP_LOGIN } from "../../utils/commandError";
 import { CommandWords } from "../CommandWords";
 
@@ -46,6 +47,11 @@ export function AcpRuntimeMode({
           },
         ]}
       />
+      {value !== "acp" && !actorSupportsNewSession(runtime, "default") && (
+        <p className="text-xs leading-5 text-[var(--color-text-muted)]">
+          {t("acpMode.terminalForgets")}
+        </p>
+      )}
       {value === "acp" && (
         <p className="text-xs leading-5 text-[var(--color-text-muted)]">
           {t(runtime === "antigravity" ? "antigravityMode.hint" : "acpMode.hint")}

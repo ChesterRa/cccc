@@ -23,7 +23,6 @@ vi.mock("../../../services/api", () => ({
       help: prompt("help", "Original help"),
     },
   })),
-  fetchActors: async () => ({ ok: true, result: { actors: [] } }),
   updateGroupPrompt: vi.fn(async (_group: string, kind: string, content: string) => ({
     ok: true,
     result: prompt(kind, content),

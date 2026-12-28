@@ -319,6 +319,7 @@
   "actorNotes": "エージェントノート",
   "actorNotesHint": "このエージェントの安定したガイダンスです。",
   "newActorNotesHint": "このエージェントの安定したガイダンスです。",
+  "actorNotesScope": "このエージェントだけに適用され、起動のたびに渡されます。",
   "actorNotesPlaceholder": "このエージェントだけの責務・境界・望ましい振る舞いを記述します……",
   "actorNotesSectionBreak": "見出し（##）を使うとこのセクションが終了します。見出しを ### に変更してから保存してください。",
   "rolePreset": "振る舞いプリセット",
@@ -469,6 +470,7 @@
   },
   "acpMode": {
     "label": "{{runtime}} モード",
+    "terminalForgets": "ターミナルモードで再起動すると、CCCC は会話を自動では引き継ぎません。続けたい場合は、最初から ACP を選んでください。",
     "hint": "ACP はローカル CLI のログインと独立した管理セッションを使います。ターミナルはなく、入力は現在のタスク終了後に実行されます。"
   },
   "selectRuntime": "未設定",

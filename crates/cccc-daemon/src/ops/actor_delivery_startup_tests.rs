@@ -325,6 +325,13 @@ while True:
     let mut preamble = String::new();
     let cancelled = AtomicBool::new(false);
     for cycle in 0..2 {
+        let note = format!("Check the release list for round {cycle}.");
+        cccc_core::group_prompts::write_help(
+            &store,
+            &group.group_id,
+            &format!("## @actor: agy\n\n{note}\n"),
+        )
+        .expect("current terminal member note");
         if cycle > 0 {
             std::fs::remove_file(temp.path().join("ready")).expect("clear fixture signal");
             std::fs::remove_file(temp.path().join("received")).expect("clear fixture input");
@@ -446,6 +453,8 @@ while True:
                 assert!(!messages[0].contains("MCP setup request"));
             }
             assert_eq!(messages[0].matches("[CCCC] You are agy").count(), 1);
+            assert_eq!(messages[0].matches(note.as_str()).count(), 1);
+            assert!(!messages[1].contains(&note));
             assert!(messages[0].contains("cccc_bootstrap"));
             assert!(messages[0].contains("FIRST_TASK"));
             assert!(messages[0].find("cccc_bootstrap") < messages[0].find("FIRST_TASK"));

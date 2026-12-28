@@ -17,7 +17,6 @@ vi.mock("../services/api", async (original) => ({
     ok: true,
     result: { web_access_session: { can_access_global_settings: true } },
   }),
-  fetchActors: async () => ({ ok: true, result: { actors: [] } }),
   fetchGroupPrompts: async () => ({
     ok: true,
     result: {
@@ -132,7 +131,7 @@ it.each([0, 1])(
     });
     expect(child.contains(document.activeElement)).toBe(true);
     const first = child.querySelector<HTMLButtonElement>("button")!;
-    const last = child.querySelector<HTMLTextAreaElement>("textarea")!;
+    const last = [...child.querySelectorAll<HTMLElement>("button, textarea")].at(-1)!;
     last.focus();
     await act(async () =>
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true })),

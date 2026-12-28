@@ -2,7 +2,7 @@
 // Extracted from useSSE.ts for better testability and separation of concerns
 
 import type { LedgerEvent, Actor, ChatMessageData } from "../types";
-import { resumeRefusalReason } from "./resumeRefusal";
+import { resumePaused, resumeRefusalReason } from "./resumeRefusal";
 
 // ============ Type Guards ============
 
@@ -382,6 +382,9 @@ export function memberStopShown(reasonCode: unknown): ((actor: Actor) => boolean
   // messages, so their reloads stop once the member shows that refusal.
   const refusal = resumeRefusalReason(reasonCode);
   if (refusal) return (actor) => actor.runtime_session_refused_reason === refusal;
+  // A conversation that could not be reopened holds back later messages the same way.
+  if (reasonCode === "resume_paused")
+    return (actor) => actor.running === false && resumePaused(actor);
   return MANUAL_START_REASON_CODES.has(String(reasonCode || "")) ? () => false : null;
 }
 

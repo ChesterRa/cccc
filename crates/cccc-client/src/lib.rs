@@ -136,7 +136,7 @@ impl DaemonClient {
         }
         if request.op == "group_terminal_agent" {
             request.args.remove(CHET_INSTANCE_ARG);
-            if let Ok(instance) = std::env::var(CHET_INSTANCE_ENV)
+            if let Some(instance) = cccc_core::home::terminal_instance(CHET_INSTANCE_ENV)
                 && !instance.is_empty()
             {
                 request.args.insert(

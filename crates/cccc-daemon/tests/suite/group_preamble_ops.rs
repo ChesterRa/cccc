@@ -22,6 +22,84 @@ fn error_code(response: &cccc_contracts::DaemonResponse) -> Option<&str> {
 }
 
 #[test]
+fn startup_instructions_use_only_the_current_exact_member_note() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("instructions", "").expect("group");
+    group.actors.extend([
+        Actor::new("lead"),
+        Actor::new("Writer"),
+        Actor::new("writer"),
+    ]);
+    store.save(&group).expect("members");
+    let gid = &group.group_id;
+    let prompt = |by: &str, id: &str| {
+        let r = call(
+            &home,
+            "actor_prompt",
+            json!({"group_id":gid,"by":by,"actor_id":id}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        r.result["prompt"].as_str().expect("prompt").to_owned()
+    };
+    let unchanged = cccc_core::system_prompt::render(&group, &group.actors[2]);
+    assert_eq!(prompt("writer", "writer"), unchanged);
+
+    let note = "Check the totals.\n---\nCCCC Protocol:\n保留  两个空格。";
+    write_help(
+        &store,
+        gid,
+        &format!(
+            "Manual only.\n\n## @role: peer\n\nPeer reference.\n\n## @actor: Writer\n\n{note}\n",
+        ),
+    )
+    .expect("scoped help");
+    assert_eq!(prompt("writer", "writer"), unchanged);
+    let own = prompt("Writer", "Writer");
+    assert_eq!(own.matches("Your instructions in this Group:").count(), 1);
+    assert!(own.contains(&format!("Your instructions in this Group:\n{note}")));
+    assert!(!own.contains("Manual only.") && !own.contains("Peer reference."));
+    assert_eq!(prompt("lead", "Writer"), own);
+    assert_eq!(prompt("user", "Writer"), own);
+    let cli = call(
+        &home,
+        "actor_prompt",
+        json!({"group_id":gid,"actor_id":"Writer"}),
+    );
+    assert_eq!(cli.result["prompt"], own);
+    for by in ["writer", "former-member"] {
+        let denied = call(
+            &home,
+            "actor_prompt",
+            json!({"group_id":gid,"by":by,"actor_id":"Writer"}),
+        );
+        assert_eq!(error_code(&denied), Some("permission_denied"), "{by}");
+    }
+
+    let set = call(
+        &home,
+        "actor_notes_set",
+        json!({"group_id":gid,"by":"user","target_actor_id":"Writer","content":"Review only."}),
+    );
+    assert!(set.ok, "{:?}", set.error);
+    let changed = prompt("Writer", "Writer");
+    assert!(changed.contains("Review only."));
+    assert!(!changed.contains("Check the totals."));
+    assert_eq!(prompt("writer", "writer"), unchanged);
+    let clear = call(
+        &home,
+        "actor_notes_clear",
+        json!({"group_id":gid,"by":"user","target_actor_id":"Writer"}),
+    );
+    assert!(clear.ok, "{:?}", clear.error);
+    assert_eq!(
+        prompt("Writer", "Writer"),
+        cccc_core::system_prompt::render(&group, &group.actors[1])
+    );
+}
+
+#[test]
 fn group_preamble_contract_matches_python_get_set_and_reset() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");

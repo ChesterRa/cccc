@@ -1,7 +1,9 @@
 use cccc_contracts::{Actor, ActorRole};
 
 use crate::actors::{effective_role, visible};
-use crate::group_prompts::{DEFAULT_PREAMBLE_BODY, read_preamble};
+use crate::group_prompts::{
+    DEFAULT_PREAMBLE_BODY, PromptFile, parse_help_markdown, read_help, read_preamble,
+};
 use crate::group_scope::{EffectiveScope, configured_scope};
 use crate::{GroupDoc, GroupStore, HomeLayout};
 
@@ -21,7 +23,7 @@ const STANDING_RULES_LEAD: &str = "These are CCCC's default working rules. Newer
 #[must_use]
 pub fn render(group: &GroupDoc, actor: &Actor) -> String {
     let scope = configured_scope(group, Some(actor));
-    render_with_body(group, actor, DEFAULT_PREAMBLE_BODY, scope.as_ref())
+    render_with_body(group, actor, None, DEFAULT_PREAMBLE_BODY, scope.as_ref())
 }
 
 #[must_use]
@@ -39,14 +41,18 @@ pub fn render_session_with_scope(
     actor: &Actor,
     scope: Option<&EffectiveScope>,
 ) -> String {
-    let custom = GroupStore::new(home.clone()).ok().and_then(|store| {
-        read_preamble(&store, &group.group_id)
-            .ok()
-            .and_then(|prompt| prompt.content)
-    });
+    let store = GroupStore::new(home.clone()).ok();
+    let read = |file: fn(&GroupStore, &str) -> std::io::Result<PromptFile>| {
+        file(store.as_ref()?, &group.group_id).ok()?.content
+    };
+    let custom = read(read_preamble);
+    let own = read(read_help)
+        .and_then(|help| parse_help_markdown(&help).actor_notes.remove(&actor.id))
+        .filter(|text| !text.trim().is_empty());
     render_with_body(
         group,
         actor,
+        own.as_deref(),
         custom
             .as_deref()
             .filter(|value| !value.trim().is_empty())
@@ -58,6 +64,7 @@ pub fn render_session_with_scope(
 fn render_with_body(
     group: &GroupDoc,
     actor: &Actor,
+    own: Option<&str>,
     body: &str,
     scope: Option<&EffectiveScope>,
 ) -> String {
@@ -84,6 +91,10 @@ fn render_with_body(
         format!("group_id: {}", group.group_id),
         format!("runtime: {runtime} ({runner})"),
     ];
+    // What the user wrote for this one member, word for word.
+    if let Some(own) = own {
+        lines.insert(1, format!("Your instructions in this Group:\n{own}\n"));
+    }
     if !group.topic.trim().is_empty() {
         lines.push(format!("topic: {}", group.topic.trim()));
     }

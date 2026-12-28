@@ -381,7 +381,7 @@ cccc im logs -f
 
 ```
 System Prompt (thin layer)
-├── Who you are: Actor ID, role
+├── Who you are: Actor ID, role, your instructions for this agent
 ├── Where you are: Working Group, Scope
 └── What you can do: MCP tool list + key reminders (see cccc_help)
 

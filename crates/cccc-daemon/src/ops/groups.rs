@@ -365,7 +365,7 @@ fn help_get(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }))
 }
 
-fn authorize_actor_notes(
+pub(super) fn authorize_actor_notes(
     group: &GroupDoc,
     by: &str,
     target_actor_id: &str,

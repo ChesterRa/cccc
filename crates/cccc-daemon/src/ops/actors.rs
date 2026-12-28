@@ -57,6 +57,9 @@ fn prompt(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .iter()
         .find(|actor| actor.id == actor_id)
         .ok_or_else(|| OpError::new("actor_not_found", format!("actor not found: {actor_id}")))?;
+    // The prompt carries this member's own notes, so the same readers may see it.
+    let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
+    super::groups::authorize_actor_notes(&group, &by, &actor_id, false)?;
     object(json!({
         "group_id":group.group_id,
         "actor_id":actor_id,

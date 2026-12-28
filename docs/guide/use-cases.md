@@ -39,10 +39,11 @@ Messages, tasks and files stay with the Group when you restart an agent or the c
 
 ## While you are away
 
-> I am out until six. Finish the import page and have it checked. Decide small things yourselves. Do
-> not push, publish or delete anything. If you need me, ask, and go on with what does not depend on
-> my answer. When I get back, give me a page I can open. Tell me who checked which version, what
-> changed since then and what still needs my decision.
+> I am out until six. Finish the import page. Ask the other agent to prepare test cases now and to
+> check the page once it is ready. Decide small things yourselves. Do not push, publish or delete
+> anything. If you need me, ask, and go on with what does not depend on my answer. When I get back,
+> give me a page I can open. Tell me who checked which version, what changed since then and what
+> still needs my decision.
 
 [Open CCCC on your phone](./getting-started/web#_6-open-cccc-from-your-phone), or bring the chat to
 [Telegram, Slack, Discord and others](./im-bridge/). The computer must stay on and awake.

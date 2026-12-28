@@ -279,6 +279,7 @@ export function AppModals({
   const existingSessionsGroupId = useModalStore((state) => state.existingSessionsGroupId);
   const openSettingsTarget = useModalStore((state) => state.openSettingsTarget);
   const contextTaskId = useModalStore((state) => state.contextTaskId);
+  const contextPlace = useModalStore((state) => state.contextPlace);
   const capabilityCenterGroupId = useModalStore((state) => state.capabilityCenterGroupId);
   const setCapabilityCenter = useModalStore((state) => state.setCapabilityCenter);
   // The capability center acts on the Group it opened for; another Group closes it.
@@ -1740,6 +1741,7 @@ export function AppModals({
               groupTitle={groupDoc?.group_id === selectedGroupId ? groupDoc.title : undefined}
               context={groupContext}
               initialTaskId={contextTaskId}
+              initialPlace={contextPlace}
               onInitialTaskHandled={clearContextTask}
               onOpenContext={() => openContextModalData(fetchContext, selectedGroupId)}
               onSyncContext={() => syncContextModalData(fetchContext, selectedGroupId)}

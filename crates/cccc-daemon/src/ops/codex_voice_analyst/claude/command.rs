@@ -644,6 +644,7 @@ fn merge_environment(
     for (key, value) in environment {
         target.insert(canonical_key(key).to_owned(), Value::String(value.clone()));
     }
+    target.retain(|k, _| !k.eq_ignore_ascii_case(cccc_core::home::CLAUDE_RESUME_ENV));
     Ok(())
 }
 
@@ -992,7 +993,7 @@ mod tests {
     fn merges_profile_environment_without_overwriting_other_settings() {
         let mut settings = serde_json::from_value::<Map<String, Value>>(json!({
             "model":"sonnet",
-            "env":{"EXISTING":"kept","TOKEN":"old"}
+            "env":{"EXISTING":"kept","TOKEN":"old","CCCC_CLAUDE_RESUME_INSTANCE":"user"}
         }))
         .expect("settings object");
         merge_environment(
@@ -1005,6 +1006,11 @@ mod tests {
         .expect("merge environment");
         assert_eq!(settings["model"], "sonnet");
         assert_eq!(settings["env"]["EXISTING"], "kept");
+        assert!(
+            settings["env"]
+                .get(cccc_core::home::CLAUDE_RESUME_ENV)
+                .is_none()
+        );
         assert_eq!(settings["env"]["TOKEN"], "private");
         assert_eq!(settings["env"]["EXTRA"], "value");
     }

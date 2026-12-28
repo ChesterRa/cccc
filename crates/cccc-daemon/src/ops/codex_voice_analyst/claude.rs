@@ -217,7 +217,7 @@ async fn launch_inner(
     }
     // Snapshot the previous job before any respawn can replace its metadata.
     let restore = requested_session_id
-        .map(|id| resume_binding::inspect(&prepared, cwd, id))
+        .map(|id| resume_binding::setup(&prepared, cwd, id, live_job.is_none()))
         .transpose()?;
     let skip_existing_transcript = matches!(
         restore,

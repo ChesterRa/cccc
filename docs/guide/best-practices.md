@@ -120,7 +120,7 @@ CCCC composes help from two layers:
 1. **Built-in contract**: the canonical message-delivery section always comes from `resources/cccc-help.md`.
 2. **Group overlay (CCCC_HOME)**: `CCCC_HOME/groups/<group_id>/prompts/CCCC_HELP.md` adds common, role, and agent guidance without replacing that canonical section.
 
-To customize local guidance, edit the group overlay (recommended: Web UI → Settings → Guidance).
+To customize local guidance, edit the group overlay (recommended: Web UI → Settings → Guidance → **How CCCC teaches agents to use it**). For what a single agent should always do, use its **Agent Notes** instead.
 
 You can also locate the file path from the Web UI (it shows the exact override path per group).
 
@@ -146,25 +146,30 @@ You can show different content to different roles using conditional markers:
 - Report blockers to foreman
 
 ## @actor: impl-agent
-### This Section Only Visible to impl-agent
+### For impl-agent Only
 - You handle the core implementation
 ```
 
 **Marker syntax:**
 - `## @role: foreman` - Only foreman sees this section
 - `## @role: peer` - Only peers see this section
-- `## @actor: <actor_id>` - Only the specific agent sees this section
+- `## @actor: <actor_id>` - Only that agent gets this section, in its help and with its first message. You and the lead can read it too
 - Sections without markers are the shared/common content visible to everyone
 
-In the Web structured Help editor, these untagged sections are surfaced as `Common Notes`, while the tagged blocks are surfaced as role sections and agent notes.
+The Web UI shows this text as a whole. An `## @actor:` section is the same text as that agent's **Agent Notes**.
 
 Use `###` for headings inside a role or agent note. A line starting with
 `## ` opens another section, even inside a code fence. Indent a literal
-example by one space. The structured editor keeps the draft and asks you to
-correct the line before saving or switching to raw Markdown. In raw Markdown
-you can still edit the entire document, including section boundaries.
+example by one space. The **Agent Notes** field keeps the draft and asks you to
+correct the line before saving. In the whole text you can edit everything,
+including section boundaries.
 
 #### How Agents Consume Help
+
+An agent's own notes, its `## @actor:` section, also come with the first message
+it gets when it starts (CCCC 0.4.95 and later). The common and role sections do
+not. Put a rule for everyone in this Group in its constraints, and a rule for
+the project in `AGENTS.md`, for the runtimes that read that file.
 
 Agents access help content through MCP tools:
 
@@ -273,10 +278,10 @@ For each task, define "done":
 - Documentation updated
 - Code reviewed
 
-### Use the Shared Brief and Tasks
+### Use the Shared Goal, Constraints and Tasks
 
-- **Brief**: Record the goal and the constraints every member must follow. Add a
-  current focus only when several pieces of work compete.
+- **Goal and constraints**: Record the goal and the constraints every member must
+  follow. Add a current focus only when several pieces of work compete.
 - **Tasks**: Track work that needs an owner, completion criteria or a durable
   handoff; read a task in full before replacing its notes or checklist.
 - **Decisions and handoffs**: Keep the reason, evidence and next owner where

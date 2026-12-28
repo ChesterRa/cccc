@@ -319,6 +319,7 @@
   "actorNotes": "Agent Notes",
   "actorNotesHint": "Stable guidance for this agent.",
   "newActorNotesHint": "Stable guidance for this agent.",
+  "actorNotesScope": "For this agent only. It gets this every time it starts.",
   "actorNotesPlaceholder": "Describe only this agent's local responsibilities, boundaries, and preferred behavior…",
   "actorNotesSectionBreak": "A level-2 heading (##) ends this section. Use a level-3 heading (###) and save again.",
   "rolePreset": "Behavior Preset",
@@ -469,6 +470,7 @@
   },
   "acpMode": {
     "label": "{{runtime}} mode",
+    "terminalForgets": "In the terminal, CCCC doesn't automatically reopen the conversation after a restart. To have it continue, choose ACP from the start.",
     "hint": "ACP uses the native CLI login and its own managed session. There is no terminal; inputs queue until the current task finishes."
   },
   "selectRuntime": "Not configured",

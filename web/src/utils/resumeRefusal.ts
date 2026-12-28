@@ -1,3 +1,4 @@
+import type { Actor } from "../types";
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** The daemon's error code when a member's saved conversation refuses a start. */
@@ -67,3 +68,11 @@ export function resumeRefusalErrorText(
     ? joinSentences(t("common:resumeRefused.stopped"), text)
     : text;
 }
+
+/**
+ * The saved conversation could not be reopened, and CCCC no longer retries it by itself. While
+ * changed settings refuse the start, starting again is not the way on.
+ */
+export const resumePaused = (actor: Actor) =>
+  actor.runtime_session_status === "resume_failed" &&
+  !resumeRefusalReason(actor.runtime_session_refused_reason);

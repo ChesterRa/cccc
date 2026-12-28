@@ -2939,6 +2939,13 @@ Read the effective group startup preamble. A non-empty group override replaces
 the built-in preamble body on the next preamble delivery; the fixed CCCC
 identity and protocol frame remains in place.
 
+A preamble delivery MUST also carry the receiving actor's own
+`## @actor: <actor_id>` text from `CCCC_HELP.md`, unchanged and directly after
+the identity line, when that text is not empty. It MUST NOT carry another
+actor's text, a role block or the common help. Without such a text the preamble
+is the same as before. `actor_prompt` returns this rendered text under the read
+permissions of `actor_notes_get`.
+
 A managed Claude Code or Codex Actor SHOULD also receive the fixed protocol
 rules as standing instructions when its provider session launches, because the
 provider can compact the first delivery away. This copy is optional and never
@@ -3064,7 +3071,10 @@ Result when listing:
 #### `actor_notes_set`
 
 Create or replace one existing actor's scoped note in the canonical group help
-document. Only `user` or the foreman may mutate actor notes. The daemon MUST
+document. The text joins the preamble of an actor that starts after the change. An
+actor that is already running may still get the text from its start; this
+operation does not notify it. Only `user` or the foreman may mutate actor notes.
+The daemon MUST
 preserve common, role, other-actor, Voice Secretary, and unknown tagged blocks,
 write atomically, and MUST NOT create a Context or actor-record copy.
 If a line of `content` starts a new section (`##` at the start of a line

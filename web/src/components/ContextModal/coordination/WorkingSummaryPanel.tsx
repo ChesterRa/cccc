@@ -26,6 +26,7 @@ interface WorkingSummaryPanelProps {
   ui: ContextModalUi;
   groupId: string;
   readOnly: boolean;
+  startOpen?: boolean;
   /** Whether the Group has been read: until then an empty brief is only an unknown one. */
   loaded: boolean;
   brief: CoordinationBrief | null;
@@ -51,6 +52,7 @@ export function WorkingSummaryPanel({
   ui,
   groupId,
   readOnly,
+  startOpen = false,
   loaded,
   brief,
   constraints,
@@ -65,7 +67,7 @@ export function WorkingSummaryPanel({
   onOpenMessage,
 }: WorkingSummaryPanelProps) {
   const { i18n } = useTranslation("modals");
-  const [summaryExpanded, setSummaryExpanded] = useState(false);
+  const [summaryExpanded, setSummaryExpanded] = useState(startOpen);
   // Null until the user folds or unfolds them: then the draft decides, so text typed before
   // another view was shown is not hidden on return.
   const [optionalChoice, setOptionalChoice] = useState<boolean | null>(null);
@@ -87,6 +89,15 @@ export function WorkingSummaryPanel({
   );
   const rows = useMemo(() => constraintRows(constraints, withdrawn), [constraints, withdrawn]);
   const hasSummary = Boolean(brief?.project_brief || rows.length);
+  // The key names what it hides. It always says constraints: whoever adds the first one, or
+  // takes back removing the last, looks for that word too.
+  const inside = [
+    tr("context.constraints", "Constraints"),
+    constraints.length,
+    brief?.project_brief && tr("context.projectBrief", "Project background"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const summarySection = (
     <section id={summaryId} hidden={!summaryOpen} className="min-w-0">
@@ -131,9 +142,7 @@ export function WorkingSummaryPanel({
                     disabled={syncBusy}
                     className={ui.buttonPrimaryClass}
                   >
-                    {syncBusy
-                      ? tr("context.saving", "Saving…")
-                      : tr("context.saveBrief", "Save brief")}
+                    {syncBusy ? tr("context.saving", "Saving…") : tr("context.saveBrief", "Save")}
                   </button>
                 </>
               ) : null}
@@ -253,18 +262,13 @@ export function WorkingSummaryPanel({
           ) : !hasSummary ? null : (
             <div className="mt-3 space-y-3">
               {rows.length ? (
-                <div>
-                  <div className={classNames("text-xs font-medium", ui.mutedTextClass)}>
-                    {tr("context.constraints", "Constraints")}
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    <ConstraintList
-                      groupId={groupId}
-                      rows={rows}
-                      readOnly={readOnly}
-                      onOpenMessage={onOpenMessage}
-                    />
-                  </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <ConstraintList
+                    groupId={groupId}
+                    rows={rows}
+                    readOnly={readOnly}
+                    onOpenMessage={onOpenMessage}
+                  />
                 </div>
               ) : null}
               {brief?.project_brief ? (
@@ -321,7 +325,7 @@ export function WorkingSummaryPanel({
             }}
             data-goal-summary-key
           >
-            {tr("context.brief", "Coordination brief")}
+            {inside}
             <ChevronDownIcon
               size={14}
               aria-hidden="true"
