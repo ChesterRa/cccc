@@ -981,6 +981,8 @@
     "skipped_one": "有 {{count}} 条记录无法显示。",
     "skipped_other": "有 {{count}} 条记录无法显示。",
     "writeFailed": "部分记录可能未保存。",
+    "backoff_one": "Chet 上一轮失败。还有 {{count}} 条工作组消息在等，{{time}} 再试。",
+    "backoff_other": "Chet 上一轮失败。还有 {{count}} 条工作组消息在等，{{time}} 再试。",
     "startUntrusted": "Claude Code 还没信任 Chet 的文件夹。请在运行 CCCC 的电脑上，用同一套账号和配置，在这里打开一次 Claude Code：\n{{workspace}}\n愿意信任就确认，退出，回来点「启动」（看得到的话）。等待中的工作组消息不用重发；没交给 Chet 的私聊，点那条的「再发送」。",
     "startTimeout": "Chet 启动超时。请检查所选运行时状态后重试。",
     "startFailed": "Chet 启动失败。请在运行 CCCC 的电脑上打开终端，运行一次所选运行时，确认它能正常打开并已登录，然后重试。",

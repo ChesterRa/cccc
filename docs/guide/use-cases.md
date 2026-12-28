@@ -63,7 +63,12 @@ For a whole night, or when you have more Groups than you can watch, do three thi
   that agent can stay stopped after the service is back. In each Group that has to keep going, open
   the Group's menu, choose **Automation**, tick **On** beside **standup** and press **Save**. By
   default, it reminds the lead agent every two hours and may use model credits. A paused, stopped or
-  idle Group does not get it.
+  idle Group does not get it. If you have many Groups, ask Chet to do this for you:
+
+  > I am leaving for the night. Turn on the stand-up in every Group that still has unfinished work.
+  > Leave the finished ones alone, and list the ones you turned on.
+
+  In the morning, ask it to turn off the ones it turned on.
 - **Keep the computer awake.** CCCC does not change its sleep settings. If you started CCCC in a
   terminal, leave it open. Closing it or losing the SSH session can stop CCCC. On a server,
   [run CCCC as a service that stays up after sign-out](./operations#start-at-sign-in).

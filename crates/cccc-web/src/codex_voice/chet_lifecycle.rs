@@ -184,6 +184,14 @@ impl CodexVoiceSessions {
     fn chet_lifecycle_status(&self, state: Option<&ManagedState>, paused: bool) -> Value {
         let mut status = self.chet_status_locked(state);
         status["manually_stopped"] = json!(paused);
+        let backoff = self
+            .chet_backoff
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        if let Some(backoff) = backoff.filter(|_| !paused) {
+            status["backoff"] = backoff;
+        }
         if let Some(owner) = state.and_then(|state| state.analyst.as_ref()) {
             status["runtime"] = json!(owner.launch_runtime.runtime);
             if owner.restart_required() {

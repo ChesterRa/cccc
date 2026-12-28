@@ -188,7 +188,10 @@ export function CodexVoiceAnalystModal({
     return window.matchMedia(VOICE_CONSOLE_SPLIT_MEDIA_QUERY).matches;
   });
   const analyst = controller.analyst;
-  const analystPhase = analyst ? t(`codexVoiceAnalystPhase.${analyst.phase}`) : "";
+  // After a failed turn the conversation may say that Chet tries again by itself. "Needs attention
+  // before it can continue" would contradict that.
+  const triesAgain = chet.status?.backoff && analyst?.phase === "needs_attention";
+  const analystPhase = analyst && !triesAgain ? t(`codexVoiceAnalystPhase.${analyst.phase}`) : "";
   // The status names the running Chet's Runtime; the session read stands in only while it is
   // the same session.
   const runningRuntime =

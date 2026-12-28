@@ -6,6 +6,13 @@ use cccc_daemon::experimental_codex_voice::{AcpAuthenticationRequired, HermesLau
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
+impl PreparedChet {
+    /// What this Chet reports from now on.
+    pub(crate) fn events(&self) -> tokio::sync::broadcast::Receiver<AnalystLifecycleEvent> {
+        self.analyst.analyst.subscribe_lifecycle()
+    }
+}
+
 impl CodexVoiceSessions {
     pub(crate) fn new() -> Self {
         Self::default()
@@ -928,6 +935,14 @@ impl CodexVoiceSessions {
 
     pub(crate) fn mark_chet_group_input_active(&self) {
         self.chet_group_input_active.store(true, Ordering::Release);
+    }
+
+    /// Shows how many Group messages wait until the next try, or that none do.
+    pub(crate) fn show_chet_backoff(&self, shown: Option<serde_json::Value>) {
+        *self
+            .chet_backoff
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = shown;
     }
 
     pub(crate) fn chet_group_input_active(&self) -> bool {

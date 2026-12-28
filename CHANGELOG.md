@@ -15,11 +15,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   trust it, and says which waiting messages you should not send again.
 - **User-related** also shows what Chet wrote in the Group, such as an answer it gave for you and
   why.
-- The use cases say what to prepare before you leave your Groups alone for a night, and what to ask
-  Chet and look at when you get back.
+- The use cases say what to prepare before you leave your Groups alone for a night, how to have Chet
+  turn on stand-ups where work is unfinished, and what to ask Chet and look at when you get back.
 
 ### Fixed
 
+- When Chet's turn for a Group message fails, for example at a usage limit, the other Group messages
+  now wait instead of failing one after another. Chet tries one of them after a minute, then at
+  longer intervals of up to half an hour, and goes on once it completes any turn. Its panel shows
+  how many wait and when it tries again. The message that failed is not sent to Chet again.
+- Turning unattended mode off while messages to you were waiting for Chet no longer delays an
+  agent's own message to Chet in the same Group, which could take up to half a minute longer.
 - After Claude Code retired Chet's idle session, CCCC could send private text or a Group message to
   the old session for about ten seconds. CCCC now checks the session before handing over those
   messages. If an update kept the old Chet running on Claude Code, let its work and any call finish,

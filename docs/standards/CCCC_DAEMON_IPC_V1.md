@@ -976,7 +976,12 @@ cannot be read or confirmed reject startup with `chet_settings_unavailable`.
 
 Status includes the required boolean `manually_stopped`, the actual nullable
 owner `generation`, and `owner_busy`. A missing generation while the owner
-is busy does not confirm that the process has stopped. `chet_start_failed`
+is busy does not confirm that the process has stopped. While Group messages
+wait because the Runtime reported that Chet's turn for the last one failed,
+status also has `"backoff":{"waiting":16,"next_try_at":"2026-12-28T03:10:00Z"}`
+(example). The failed input MUST NOT be submitted again. `backoff` is absent
+when no message waits, while one is tried and when Chet is stopped. It does
+not outlive the Web process. `chet_start_failed`
 can supply the same classified `details.start_problem` as status. If Stop
 cannot confirm retirement, `chet_stop_failed` preserves the pause and the
 same owner for retry. An interrupted HTTP caller does not cancel an admitted
@@ -1384,7 +1389,8 @@ answer a `request_reply` for the user through `reply` with `answer`. Only
 `request_reply` creates a reply obligation; Chet may also reply to an ordinary
 `send`.
 
-The Web host selects one waiting Group input at a time. It MUST preserve
+The Web host selects one waiting Group input at a time. The following
+order applies outside a pause after a failed Group turn. It MUST preserve
 each Group's enqueue order. When the queue includes unattended
 copies, it gives priority to Groups with a queued request still open for
 the user or a queued message addressed directly to Chet. It selects the
@@ -1394,9 +1400,18 @@ selections, it takes the oldest ordinary Group input if another Group
 without priority is waiting. With only direct messages to Chet, queue
 order is unchanged.
 
+During such a pause, a Group message from the user to Chet does not wait
+for the next try. It may overtake waiting member messages, including in the
+same Group. The user's own messages keep their order, and one that fails
+before the next try is due does not move that try. When a try is due, only
+the first waiting input of each Group is eligible. An ordinary copy goes
+first, then an open request, then a member's message to Chet.
+
 Recheck each Group's queued requests against its own ledger at selection time
 using the same closure rules as `user_reply_requests`. A reply or cancellation removes the
-request's priority and leaves its copy in the queue. Only inputs already
+request's priority and leaves its copy in the queue. A copy that unattended
+mode no longer covers leaves the queue before a selection, and nothing in its
+Group waits for it. Only inputs already
 in the bounded dispatch queue compete for the next turn. A registered
 input that did not fit can join on a later sweep. Selection does not
 interrupt a running turn, change private input precedence or extend a

@@ -221,6 +221,8 @@ pub(crate) struct CodexVoiceSessions {
     chet_admission_epoch: Arc<AtomicU64>,
     /// A recognized reason the last Chet start failed, shown until Chet runs.
     chet_start_problem: Arc<StdMutex<Option<serde_json::Value>>>,
+    /// How many Group messages wait after Chet's turn failed, and until when.
+    chet_backoff: Arc<StdMutex<Option<serde_json::Value>>>,
     process_recovery: Option<crate::VoiceProcessRecovery>,
 }
 

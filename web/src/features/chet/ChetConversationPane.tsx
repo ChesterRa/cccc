@@ -7,6 +7,7 @@ import type { ProcessRecoveryOwner } from "../../services/api/processRecovery";
 import type { CodexVoiceSessionController } from "../codexVoice/useCodexVoiceSessionController";
 import { useVoiceViewedChetResults } from "../codexVoice/useVoiceViewedMessages";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
+import { formatMessageTimestamp } from "../../utils/time";
 import { ChetComposer } from "./ChetComposer";
 import { ChetLifecycleNote, ChetStopWorkButton } from "./ChetLifecycleKey";
 import { chetLifecycleNoteKey, chetPause } from "./chetLifecycle";
@@ -92,8 +93,15 @@ export function ChetConversationPane({
     if (!freshStartToken || !window.confirm(t("chet.newSessionStartConfirm"))) return;
     void chet.startNewChet(freshStartToken);
   };
+  const backoff = chet.status?.backoff;
   const notices = [
     startNotice(chet.status?.start_problem),
+    backoff
+      ? t("chet.backoff", {
+          count: backoff.waiting,
+          time: formatMessageTimestamp(backoff.next_try_at),
+        })
+      : "",
     activityError,
     freshStartToken ? t("chet.resumeRefused") : "",
     chet.status?.history_write_failed ? t("chet.writeFailed") : "",

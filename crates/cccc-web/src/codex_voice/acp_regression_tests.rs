@@ -1793,6 +1793,192 @@ async fn chet_reads_the_group_with_a_question_first() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_failed_group_turn_the_others_wait_until_chet_completes_one() {
+    if isolated_child(
+        "codex_voice::acp_regression_tests::after_a_failed_group_turn_the_others_wait_until_chet_completes_one",
+    ) {
+        return;
+    }
+    let fixture = ChetHttpFixture::new().await;
+    cccc_core::settings::update(&fixture.home, |global| {
+        global.unattended = cccc_contracts::chet::UnattendedSettings {
+            enabled: true,
+            since: Some(cccc_contracts::utc_now()),
+        };
+        Ok(())
+    })
+    .expect("unattended mode");
+    let call = async |op: &str, args: Value| {
+        let request = chet_daemon_request(op, args);
+        let response = fixture.client.call(&request).await.expect("daemon");
+        assert!(response.ok, "{op}: {:?}", response.error);
+        Value::Object(response.result)
+    };
+    // Each in its own Group. A message brings along what its Group said before,
+    // so the word that makes the fixture fail would fail the next one too.
+    let new_group = async |title: &str| {
+        let created = call("group_create", json!({"by":"user","title":title})).await;
+        let id = created["group"]["group_id"]
+            .as_str()
+            .or(created["group_id"].as_str());
+        let id = id.expect("Group ID").to_owned();
+        let member = json!({"by":"user","group_id":id,"actor_id":"ann","runtime":"custom"});
+        call("actor_add", member).await;
+        id
+    };
+    let say = async |group: &str, by: &str, to: &str, mode: &str, text: &str| {
+        let message = json!({"by":by,"group_id":group,"to":[to],"message_mode":mode,"text":text});
+        let sent = call("send", message).await;
+        sent["event"]["id"].as_str().expect("event ID").to_owned()
+    };
+    let ask = async |by: &str, to: &str, mode: &str, text: &str| {
+        say(&new_group(text).await, by, to, mode, text).await
+    };
+    let send = async |text: &str| ask("ann", "user", "send", text).await;
+    let ended = async |event: &str| {
+        fixture
+            .wait_for(fixture.group_input(event).await, "result")
+            .await;
+    };
+    let private = async |text: &str| {
+        let id = uuid::Uuid::new_v4();
+        let body = json!({"id":id,"request":{"text":text,"context":null}});
+        let (status, _) = fixture.request("POST", "/api/v1/chet/inputs", body).await;
+        assert!(status.is_success());
+        fixture.wait_for(id, "result").await;
+    };
+    let read = || {
+        let prompts = fixture.group_prompts();
+        let ids = prompts.iter().map(|body| body["event_id"].as_str());
+        ids.map(|id| id.expect("event ID").to_owned())
+            .collect::<Vec<_>>()
+    };
+    let backoff = async || {
+        let (_, status) = fixture
+            .request("GET", "/api/v1/chet/status", json!(null))
+            .await;
+        status["result"]["backoff"].clone()
+    };
+    let waits = async |count: usize| {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let shown = backoff().await;
+                if shown["waiting"] == count {
+                    let next = shown["next_try_at"].as_str().expect("time");
+                    let next = chrono::DateTime::parse_from_rfc3339(next).expect("RFC 3339");
+                    break next.signed_duration_since(chrono::Utc::now()).num_seconds();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("status shows the wait")
+    };
+    // Only the first pause is short enough to end by itself here.
+    let short = Duration::from_secs(3);
+    let long = Duration::from_secs(600);
+    crate::chet_group_input::spawn_with_pauses(
+        fixture.state.clone(),
+        Duration::from_millis(100),
+        [short, long, 2 * long, 2 * long, 2 * long],
+    );
+
+    let refused = send("FAIL_AFTER_RECEIPT one").await;
+    ended(&refused).await;
+    let question = ask("ann", "user", "request_reply", "Blue or green?").await;
+    let risked = send("FAIL_AFTER_RECEIPT two").await;
+    let report = send("All checks pass.").await;
+    assert!(waits(3).await <= 3);
+    assert_eq!(read(), [refused.as_str()], "the others wait");
+    ended(&risked).await;
+    assert!(waits(2).await > 60, "the second pause is longer");
+
+    // A private message is not held back, and its failure changes nothing.
+    private("FAIL_AFTER_RECEIPT private").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    waits(2).await;
+    assert_eq!(
+        read(),
+        [refused.as_str(), &risked],
+        "an ordinary message is tried before the older question"
+    );
+
+    // Chet completes a turn, so the rest go on at once in the usual order.
+    private("Are you back?").await;
+    ended(&question).await;
+    ended(&report).await;
+    assert_eq!(read(), [refused.as_str(), &risked, &question, &report]);
+    assert!(backoff().await.is_null());
+
+    // Turned off, unattended mode gives up the copies that wait, but not a request to Chet.
+    let unattended = async |enabled: bool| {
+        cccc_core::settings::update(&fixture.home, |global| {
+            global.unattended.enabled = enabled;
+            global.unattended.since = enabled.then(cccc_contracts::utc_now);
+            Ok(())
+        })
+        .expect("unattended mode");
+    };
+    let fails = send("FAIL_AFTER_RECEIPT again").await;
+    ended(&fails).await;
+    let tried = send("FAIL_AFTER_RECEIPT and again").await;
+    ended(&tried).await;
+    let shared = new_group("What is left?").await;
+    let request = say(&shared, "ann", "@chet", "send", "What is left?").await;
+    let given_up = say(&shared, "ann", "user", "send", "Nobody needs this now.").await;
+    assert!(waits(2).await > 60);
+    unattended(false).await;
+    fixture
+        .wait_for(fixture.group_input(&given_up).await, "not_started")
+        .await;
+    assert!(waits(1).await > 60, "the request still waits");
+    assert_eq!(read()[4..], [fails.clone(), tried.clone()]);
+    unattended(true).await;
+
+    // What the user asks from a Group does not wait. A failure leaves the next try where it is.
+    let due = backoff().await["next_try_at"].clone();
+    let early = ask("user", "@chet", "send", "FAIL_AFTER_RECEIPT early").await;
+    ended(&early).await;
+    waits(1).await;
+    assert_eq!(backoff().await["next_try_at"], due);
+    // It goes before the others of its Group, also after a copy there was given up, and an
+    // answer ends the pause. Chet still sees what a member told the user before.
+    let half = say(&shared, "ann", "user", "send", "Half of it is done.").await;
+    waits(2).await;
+    let asked = say(&shared, "user", "@chet", "send", "And now?").await;
+    ended(&half).await;
+    assert_eq!(read()[6..], [early, asked.clone(), request, half.clone()]);
+    let prompts = fixture.group_prompts();
+    let prompt = prompts.iter().find(|body| body["event_id"] == asked);
+    let seen = prompt.expect("asked")["visible_history"].as_array();
+    assert!(seen.is_some_and(|seen| seen.iter().any(|message| message["id"] == half)));
+    let done = read().len();
+
+    // It starts from the first pause again, and a restarted Chet from none.
+    let third = send("FAIL_AFTER_RECEIPT three").await;
+    ended(&third).await;
+    let fourth = send("FAIL_AFTER_RECEIPT four").await;
+    assert!(waits(1).await <= 3);
+    ended(&fourth).await;
+    let after = send("After the restart.").await;
+    assert!(waits(1).await > 60);
+    let (stopped, _) = fixture
+        .request("POST", "/api/v1/chet/stop", json!(null))
+        .await;
+    assert!(stopped.is_success());
+    assert!(backoff().await.is_null(), "a stopped Chet tries nothing");
+    let (started, _) = fixture
+        .request("POST", "/api/v1/chet/start", json!(null))
+        .await;
+    assert!(started.is_success());
+    ended(&after).await;
+    assert_eq!(read()[done..], [third, fourth, after]);
+    assert!(backoff().await.is_null());
+    let _ = fixture.state.shutdown.send(());
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chet_pending_group_sources_reconcile_after_restart() {
     if isolated_child(
         "codex_voice::acp_regression_tests::chet_pending_group_sources_reconcile_after_restart",

@@ -170,6 +170,11 @@ export type ChetStatus = {
   history_write_failed: boolean;
   /** A recognized reason the last Chet start failed; null while Chet runs or none is known. */
   start_problem: ChetStartProblem | null;
+  /**
+   * Present while Group messages wait because Chet's turn for the last one failed: how many wait,
+   * and when Chet tries one of them.
+   */
+  backoff?: { waiting: number; next_try_at: string };
   /** The owner was busy, so only `preparing` is known; nothing else may be inferred. */
   owner_busy: boolean;
   /**
@@ -387,6 +392,16 @@ export async function fetchChetInput(
   };
 }
 
+function chetBackoff(value: unknown): ChetStatus["backoff"] {
+  return isObject(value) &&
+    typeof value.waiting === "number" &&
+    value.waiting > 0 &&
+    isString(value.next_try_at) &&
+    !Number.isNaN(Date.parse(value.next_try_at))
+    ? { waiting: value.waiting, next_try_at: value.next_try_at }
+    : undefined;
+}
+
 function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
   if (!response.ok) return response;
   const value = response.result;
@@ -402,6 +417,7 @@ function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
   ) {
     return invalid("Chet status response is malformed");
   }
+  const backoff = chetBackoff(value.backoff);
   return {
     ok: true,
     result: {
@@ -411,6 +427,7 @@ function chetStatus(response: ApiResponse<unknown>): ApiResponse<ChetStatus> {
       working: value.working,
       history_write_failed: value.history_write_failed,
       start_problem: startProblem(value.start_problem) ?? null,
+      ...(backoff ? { backoff } : {}),
       owner_busy: value.owner_busy === true,
       manually_stopped: value.manually_stopped,
       ...(isString(value.runtime) && value.runtime ? { runtime: value.runtime } : {}),

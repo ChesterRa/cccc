@@ -874,6 +874,15 @@ it("offers a new session only for a session that refuses to resume while nothing
     );
     return buttonByText("chet.newSessionStart");
   };
+  // While Group messages wait after a failed turn, it says how many and when Chet tries again.
+  const at = new Date();
+  at.setHours(3, 10, 0, 0);
+  const running = { ...status, generation: "g", start_problem: null, fresh_start_token: undefined };
+  show({ status: { ...running, backoff: { waiting: 16, next_try_at: at.toISOString() } } });
+  const strip = () => host.querySelector('[role="status"]')?.textContent;
+  expect(strip()).toBe('chet.backoff:{"count":16,"time":"03:10"}');
+  show({ status: running });
+  expect(strip()).toBeUndefined();
   // Nothing to offer without the host's token, or while a session, a call or a change holds Chet.
   expect(show({ status: { ...status, fresh_start_token: undefined } })).toBeUndefined();
   expect(show({ status: { ...status, generation: "g" } })).toBeUndefined();

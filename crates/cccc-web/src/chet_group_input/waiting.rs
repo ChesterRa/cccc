@@ -4,6 +4,7 @@
 //! long a question waits. A Group with a question goes first, but within a Group
 //! nothing is overtaken: an earlier message can withdraw what a later one asks.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
@@ -15,14 +16,23 @@ pub(super) const CAPACITY: usize = 1024;
 /// that does not gets one.
 const MAX_ASKING_IN_A_ROW: usize = 3;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Kind {
-    /// Addressed to Chet.
+    /// The user's own request to Chet.
+    User,
+    /// An agent's request to Chet.
     Direct,
     /// A copy of a message that asks the user for an answer.
     Question,
     /// A copy of any other message to the user.
     Message,
+}
+
+impl Kind {
+    /// Whether it is a copy of a message to the user.
+    fn is_copy(self) -> bool {
+        matches!(self, Self::Question | Self::Message)
+    }
 }
 
 pub(super) struct Entry<T> {
@@ -66,6 +76,15 @@ impl<T> Waiting<T> {
         self.entries.is_empty()
     }
 
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether any message here is a copy of one to the user.
+    pub fn has_copies(&self) -> bool {
+        self.entries.iter().any(|entry| entry.kind.is_copy())
+    }
+
     pub fn is_full(&self) -> bool {
         self.entries.len() >= CAPACITY
     }
@@ -95,7 +114,7 @@ impl<T> Waiting<T> {
     /// Takes the message to hand over next.
     pub fn next(&mut self) -> Option<T> {
         // Without copies to put in order, requests to Chet stay as they came.
-        if self.entries.iter().all(|entry| entry.kind == Kind::Direct) {
+        if !self.has_copies() {
             self.asking_in_a_row = 0;
             return (!self.entries.is_empty()).then(|| self.entries.remove(0).work);
         }
@@ -135,6 +154,49 @@ impl<T> Waiting<T> {
         };
         Some(self.entries.remove(index).work)
     }
+
+    /// Takes the message to try while Chet's turns fail. One that fails is not
+    /// handed over again, so it is an ordinary copy if a Group can offer one,
+    /// then a question, which stays open for the user, then a request to Chet.
+    pub fn next_trial(&mut self) -> Option<T> {
+        let mut offered = HashSet::new();
+        let (index, _) = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| offered.insert(entry.group_id.as_str()))
+            .min_by_key(|(index, entry)| (Reverse(entry.kind), entry.at, *index))?;
+        let group = &self.entries[index].group_id;
+        let asks = |entry: &Entry<T>| entry.group_id == *group && entry.kind != Kind::Message;
+        // It counts as a turn of its Group, as in `next`.
+        self.asking_in_a_row = if self.entries.iter().any(asks) {
+            self.asking_in_a_row + 1
+        } else {
+            0
+        };
+        Some(self.entries.remove(index).work)
+    }
+
+    /// Takes out the copies that unattended mode no longer covers. Nothing waits
+    /// for them, so they leave from behind others as well.
+    pub fn withdraw(&mut self, covered: impl Fn(DateTime<Utc>) -> bool) -> Vec<T> {
+        let withdrawn = |entry: &mut Entry<T>| entry.kind.is_copy() && !covered(entry.at);
+        let entries = self.entries.extract_if(.., withdrawn);
+        entries.map(|entry| entry.work).collect()
+    }
+
+    /// Whether the user asked Chet something from a Group.
+    pub fn user_asks(&self) -> bool {
+        self.entries.iter().any(|entry| entry.kind == Kind::User)
+    }
+
+    /// Takes what the user asked, even from behind others of its Group. Chet
+    /// gets the Group's latest messages with it.
+    pub fn next_from_user(&mut self) -> Option<T> {
+        let own = |entry: &Entry<T>| entry.kind == Kind::User;
+        let index = self.entries.iter().position(own)?;
+        Some(self.entries.remove(index).work)
+    }
 }
 
 #[cfg(test)]
@@ -142,7 +204,8 @@ mod tests {
     use super::*;
 
     /// Messages in the order they arrive: `A4` is Group A's message sent in
-    /// second 4, `A4?` a question and `A4!` a request to Chet.
+    /// second 4, `A4?` a question, `A4!` an agent's request to Chet and `A4@`
+    /// the user's.
     fn waiting(words: &str) -> Waiting<String> {
         let mut waiting = Waiting::default();
         add(&mut waiting, words);
@@ -151,13 +214,14 @@ mod tests {
 
     fn add(waiting: &mut Waiting<String>, words: &str) {
         for word in words.split_whitespace() {
-            let name = word.trim_end_matches(['?', '!']);
+            let name = word.trim_end_matches(['?', '!', '@']);
             waiting.push(Entry {
                 group_id: name[..1].into(),
                 event_id: name.into(),
                 kind: match &word[name.len()..] {
                     "?" => Kind::Question,
                     "!" => Kind::Direct,
+                    "@" => Kind::User,
                     _ => Kind::Message,
                 },
                 at: DateTime::from_timestamp(name[1..].parse().expect("second"), 0).expect("time"),
@@ -264,6 +328,66 @@ mod tests {
         check("A9 A3? B5?", "", "A9 A3 B5");
         check("B5? A5?", "", "B5 A5");
         check("A5 B5", "", "A5 B5");
+    }
+
+    #[test]
+    fn a_trial_risks_an_ordinary_message_first_and_overtakes_nothing_in_its_group() {
+        // Each Group offers only its first. C's question waits behind C4.
+        let mut waiting = waiting("A3? B1! C4 C2? D5 E6?");
+        let tried = std::iter::from_fn(|| waiting.next_trial());
+        assert_eq!(tried.collect::<Vec<_>>().join(" "), "C4 D5 C2 A3 E6 B1");
+    }
+
+    #[test]
+    fn a_trial_counts_as_a_turn_of_its_group() {
+        // E does not ask, so its trial is the turn that was due.
+        let mut waiting = waiting("A1? B2? C3? D4? E5 F6");
+        for expected in ["A1", "B2", "C3"] {
+            assert_eq!(waiting.next().as_deref(), Some(expected));
+        }
+        assert_eq!(waiting.next_trial().as_deref(), Some("E5"));
+        assert_eq!(waiting.next().as_deref(), Some("D4"));
+    }
+
+    #[test]
+    fn a_trial_of_a_question_does_not_postpone_a_group_that_does_not_ask() {
+        let mut waiting = waiting("A1? B2? C3? D4? E5? F6?");
+        assert_eq!(waiting.next().as_deref(), Some("A1"));
+        assert_eq!(waiting.next().as_deref(), Some("B2"));
+        assert_eq!(waiting.next_trial().as_deref(), Some("C3"));
+        add(&mut waiting, "G7");
+        assert_eq!(read(&mut waiting, ""), "G7 D4 E5 F6");
+    }
+
+    #[test]
+    fn copies_no_longer_covered_leave_the_requests_to_chet_behind() {
+        let mut waiting = waiting("A1! A2 B3? A4! C5 C6? A7@");
+        // The mode was turned on again in second 5.
+        let since = DateTime::from_timestamp(5, 0).expect("time");
+        assert_eq!(waiting.withdraw(|sent| sent >= since), ["A2", "B3"]);
+        assert!(waiting.has_copies());
+        assert_eq!(waiting.withdraw(|_| false), ["C5", "C6"]);
+        assert!(!waiting.has_copies());
+        assert_eq!(read(&mut waiting, ""), "A1 A4 A7");
+    }
+
+    #[test]
+    fn what_the_user_asks_waits_behind_nobody() {
+        let mut waiting = waiting("A1 A2@ B3! A4@ C5?");
+        assert!(waiting.user_asks());
+        assert_eq!(waiting.next_from_user().as_deref(), Some("A2"));
+        assert_eq!(waiting.next_from_user().as_deref(), Some("A4"));
+        assert!(!waiting.user_asks());
+        assert_eq!(read(&mut waiting, ""), "B3 C5 A1");
+    }
+
+    #[test]
+    fn a_question_that_was_answered_is_tried_like_an_ordinary_message() {
+        let mut waiting = waiting("A1? B2? C3?");
+        waiting.settle("B", &HashSet::new());
+        assert_eq!(waiting.next_trial().as_deref(), Some("B2"));
+        // Once Chet completes a turn, the usual order goes on.
+        assert_eq!(read(&mut waiting, ""), "A1 C3");
     }
 
     #[test]

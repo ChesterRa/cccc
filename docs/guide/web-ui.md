@@ -1032,6 +1032,15 @@ Answering or cancelling a request while it waits removes its priority. The copy 
 the queue. A question cannot interrupt a turn in progress. If the queue fills up, CCCC
 checks again later for messages that did not fit.
 
+If Chet's turn for a Group message fails, for example at a usage limit, CCCC does not send
+that message to Chet again. Any question Chet has already answered stays answered. You can
+still answer an open question yourself. The other Group messages wait. Chet tries one of them
+after a minute; while its turns keep failing, the wait grows to 5, 10, 20 and then 30 minutes.
+It takes an ordinary message first if a Group has one to offer, because each try can fail too.
+What you ask Chet yourself does not wait, whether in its own conversation or from a Group. The
+others go on as soon as Chet completes any turn, such as a reply to you. Chet's conversation
+shows how many wait and when it tries again.
+
 A copy can also tell Chet the Group's goal, current focus and up to five of the sender's
 open tasks. The date on the brief shows when someone last changed any part of it. These
 details help Chet spot work that has drifted from the goal. They do not give it permission

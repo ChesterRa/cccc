@@ -296,6 +296,31 @@ it("requires the stop flag, since a missing one would read as a running Chet", a
   expect((await fetchChetStatus()).ok).toBe(false);
 });
 
+it("reads how many Group messages wait for the next try, and shows nothing it can't read", async () => {
+  const running = {
+    generation: "g",
+    preparing: [],
+    queued: [],
+    working: [],
+    history_write_failed: false,
+    manually_stopped: false,
+  };
+  const backoff = { waiting: 16, next_try_at: "2026-12-27T18:10:00Z" };
+  for (const [sent, read] of [
+    [backoff, backoff],
+    [undefined, undefined],
+    [null, undefined],
+    [{ ...backoff, waiting: 0 }, undefined],
+    [{ ...backoff, next_try_at: "soon" }, undefined],
+    [{ waiting: 16 }, undefined],
+  ]) {
+    respond({ ok: true, result: { ...running, backoff: sent } });
+    const status = await fetchChetStatus();
+    expect(status.ok).toBe(true);
+    expect(status.ok && status.result.backoff).toEqual(read);
+  }
+});
+
 it("starts and stops Chet with a bodiless POST and reads the status it answers", async () => {
   const status = {
     generation: null,

@@ -48,6 +48,48 @@ describe("CodexVoiceAnalystModal", () => {
     expect(markup(false, true)).toContain('data-chet-head="working"');
   });
 
+  it("does not ask for attention first while Chet is about to try again by itself", () => {
+    const status = {
+      generation: "analyst-1",
+      preparing: [],
+      queued: [],
+      working: [],
+      history_write_failed: false,
+      start_problem: null,
+      owner_busy: false,
+      manually_stopped: false,
+    };
+    const backoff = { waiting: 16, next_try_at: "2026-12-27T18:10:00Z" };
+    const markup = (waits: boolean, phase: "needs_attention" | "working" = "needs_attention") =>
+      renderToStaticMarkup(
+        <CodexVoiceAnalystModal
+          {...chetPanelSettingsProps()}
+          chet={chetConversationStub({
+            lifecycle: "running",
+            status: waits ? { ...status, backoff } : status,
+          })}
+          isOpen
+          isDark={false}
+          isSmallScreen={false}
+          controller={controller({
+            analyst: {
+              ...readyAnalyst,
+              runtime: "claude",
+              phase,
+              last_error: phase === "working" ? "" : "Credit balance is too low",
+            },
+          })}
+          onClose={vi.fn()}
+        />,
+      );
+    expect(markup(false)).toContain("codexVoiceAnalystPhase.needs_attention");
+    expect(markup(true)).not.toContain("codexVoiceAnalystPhase.needs_attention");
+    expect(markup(true)).toContain("chet.backoff");
+    expect(markup(true)).toContain("Credit balance is too low");
+    // Group messages wait, but Chet may be busy with what the user just asked.
+    expect(markup(true, "working")).toContain("codexVoiceAnalystPhase.working");
+  });
+
   it("names a missing Antigravity CLI with the shared missing-runtime text", () => {
     const html = renderToStaticMarkup(
       <CodexVoiceAnalystModal

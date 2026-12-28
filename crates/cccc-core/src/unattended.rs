@@ -33,17 +33,15 @@ pub fn copies_fact(
     by: &str,
     has_copy_shape: bool,
 ) -> bool {
-    let Some(since) = settings
-        .since
-        .as_deref()
-        .filter(|_| settings.enabled)
-        .and_then(parse)
-    else {
-        return false;
-    };
     has_copy_shape
-        && parse(ts).is_some_and(|event_ts| event_ts >= since)
+        && parse(ts).is_some_and(|sent| covers(settings, sent))
         && actors::find(group, by).is_some_and(|actor| actor.internal_kind.is_none())
+}
+
+/// Whether the mode is on and was last turned on before a message sent then.
+pub fn covers(settings: &UnattendedSettings, sent: DateTime<Utc>) -> bool {
+    let since = settings.since.as_deref().filter(|_| settings.enabled);
+    since.and_then(parse).is_some_and(|since| sent >= since)
 }
 
 /// Whether this message has the form of a copy, whatever the mode and the

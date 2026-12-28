@@ -22,9 +22,11 @@ use crate::AppState;
 use crate::codex_voice::ChetSubmitError;
 use cccc_daemon::experimental_codex_voice::{CodexVoiceAnalyst, GroupWaitDeadline};
 
+mod backoff;
 mod goal;
 mod waiting;
 
+use backoff::Backoff;
 use waiting::{Entry, Kind, Waiting};
 
 type SourceKey = (String, String, String);
@@ -112,12 +114,18 @@ const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 const GROUP_WAIT: Duration = Duration::from_secs(600);
 /// Pause between attempts to record an expiry the daemon did not confirm.
 const EXPIRY_RETRY: Duration = Duration::from_secs(5);
+/// How long the end of a turn may arrive after its input is no longer in flight.
+const LATE_TURN_END: Duration = Duration::from_secs(3);
 
 pub(crate) fn spawn(state: AppState) {
     spawn_with_interval(state, SWEEP_INTERVAL);
 }
 
 pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
+    spawn_with_pauses(state, every, backoff::PAUSES);
+}
+
+pub(crate) fn spawn_with_pauses(state: AppState, every: Duration, pauses: [Duration; 5]) {
     let mut shutdown = state.shutdown.subscribe();
     tokio::spawn(async move {
         let Some(_owner) = take_owner(&state.home, &mut shutdown).await else {
@@ -138,17 +146,18 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
         };
         state.codex_voice.mark_chet_group_input_active();
         let (work_tx, mut work_rx) = mpsc::channel::<Work>(waiting::CAPACITY);
-        let (done_tx, mut done_rx) = mpsc::channel::<(SourceKey, bool)>(128);
+        let (done_tx, mut done_rx) = mpsc::channel::<(SourceKey, Done)>(128);
         let worker_state = state.clone();
         let mut worker_shutdown = state.shutdown.subscribe();
         tokio::spawn(async move {
             // A failed dispatch also holds back work already queued behind it.
             let mut held = HashMap::<String, u64>::new();
             let mut waiting = Waiting::default();
+            let mut backoff = None::<Backoff>;
             loop {
                 let work = tokio::select! {
                     _ = worker_shutdown.recv() => return,
-                    work = next_work(&worker_state.home, &mut waiting, &mut work_rx) => match work {
+                    work = next_work(&worker_state, &mut waiting, &mut work_rx, &done_tx, &mut backoff) => match work {
                         Some(work) => work,
                         None => return,
                     },
@@ -161,7 +170,19 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
                 } else {
                     held.remove(&group_id);
                     match dispatch(&worker_state, work, &mut worker_shutdown).await {
-                        Ok(attempted) => attempted,
+                        Ok(Handover::Pending) => false,
+                        Ok(Handover::Attempted) => true,
+                        Ok(Handover::Completed) => {
+                            backoff = None;
+                            true
+                        }
+                        Ok(Handover::Failed(events)) => {
+                            // What the user asked before the next try was due does not move it.
+                            if backoff.as_ref().is_none_or(Backoff::is_due) {
+                                backoff = Some(Backoff::after(backoff.as_ref(), events, &pauses));
+                            }
+                            true
+                        }
                         Err(error) => {
                             tracing::warn!(%error, "Chet Group input remains pending");
                             false
@@ -171,7 +192,12 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
                 if !attempted {
                     held.insert(group_id, pass);
                 }
-                if done_tx.send((key, attempted)).await.is_err() {
+                let done = if attempted {
+                    Done::Attempted
+                } else {
+                    Done::Pending
+                };
+                if done_tx.send((key, done)).await.is_err() {
                     return;
                 }
             }
@@ -255,12 +281,12 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
                 _ = shutdown.recv() => return,
                 _ = retry.tick() => rescan = true,
                 report = done_rx.recv() => match report {
-                    Some((key, attempted)) => if let Some(entry) = known.get_mut(&key) {
+                    Some((key, done)) => if let Some(entry) = known.get_mut(&key) {
                         entry.queued = false;
-                        entry.attempted |= attempted;
+                        entry.attempted |= matches!(done, Done::Attempted);
                         if entry.attempted {
                             entry.wait = None;
-                        } else {
+                        } else if matches!(done, Done::Pending) {
                             order.pause(&key.0);
                         }
                     },
@@ -289,20 +315,100 @@ pub(crate) fn spawn_with_interval(state: AppState, every: Duration) {
 /// Waits for a message, takes in the others that have arrived by then, and
 /// returns the one to hand over next. None when no more can come.
 async fn next_work(
-    home: &HomeLayout,
+    state: &AppState,
     waiting: &mut Waiting<Work>,
     work_rx: &mut mpsc::Receiver<Work>,
+    done_tx: &mpsc::Sender<(SourceKey, Done)>,
+    backoff: &mut Option<Backoff>,
 ) -> Option<Work> {
-    if waiting.is_empty() {
-        waiting.push(entry(work_rx.recv().await?));
+    loop {
+        let waited = match backoff {
+            Some(backoff) => Some(wait_out(state, waiting, work_rx, done_tx, backoff).await?),
+            None => None,
+        };
+        if let Some(WaitedOut::Recovered) = waited {
+            *backoff = None;
+        }
+        if waiting.is_empty() {
+            waiting.push(entry(work_rx.recv().await?));
+        }
+        while !waiting.is_full()
+            && let Ok(work) = work_rx.try_recv()
+        {
+            waiting.push(entry(work));
+        }
+        withdraw(state, waiting, done_tx).await?;
+        settle_questions(&state.home, waiting).await;
+        let next = match waited {
+            Some(WaitedOut::UserAsks) => waiting.next_from_user(),
+            Some(WaitedOut::Due) => waiting.next_trial(),
+            Some(WaitedOut::Recovered) | None => waiting.next(),
+        };
+        // Everything may have been withdrawn.
+        if next.is_some() {
+            return next;
+        }
     }
-    while !waiting.is_full()
-        && let Ok(work) = work_rx.try_recv()
+}
+
+/// Takes out the copies that unattended mode no longer covers. Handed over, each
+/// would be turned away and hold up what follows it in its Group.
+async fn withdraw(
+    state: &AppState,
+    waiting: &mut Waiting<Work>,
+    done_tx: &mpsc::Sender<(SourceKey, Done)>,
+) -> Option<()> {
+    if waiting.has_copies()
+        && let Ok(settings) = unattended::load(&state.home)
     {
-        waiting.push(entry(work));
+        for work in waiting.withdraw(|sent| unattended::covers(&settings, sent)) {
+            done_tx.send((work.key, Done::Withdrawn)).await.ok()?;
+        }
     }
-    settle_questions(home, waiting).await;
-    waiting.next()
+    Some(())
+}
+
+/// Why messages no longer wait after a failed turn.
+enum WaitedOut {
+    /// The user is there and asked Chet something from a Group, which does not
+    /// wait, as in Chet's own conversation.
+    UserAsks,
+    /// The next try is due, and there is a message to try.
+    Due,
+    /// Chet completed a turn, or another Chet took over.
+    Recovered,
+}
+
+/// Takes in messages without handing one over until there is a reason to go on.
+async fn wait_out(
+    state: &AppState,
+    waiting: &mut Waiting<Work>,
+    work_rx: &mut mpsc::Receiver<Work>,
+    done_tx: &mpsc::Sender<(SourceKey, Done)>,
+    backoff: &mut Backoff,
+) -> Option<WaitedOut> {
+    let over = loop {
+        if waiting.user_asks() {
+            break WaitedOut::UserAsks;
+        }
+        withdraw(state, waiting, done_tx).await?;
+        let due = backoff.is_due();
+        if due && !waiting.is_empty() {
+            break WaitedOut::Due;
+        }
+        let shown = !due && !waiting.is_empty();
+        state.codex_voice.show_chet_backoff(
+            shown.then(|| json!({"waiting":waiting.len(),"next_try_at":backoff.shown_time()})),
+        );
+        let look_again = backoff.look_again_at();
+        tokio::select! {
+            () = backoff.recovered() => break WaitedOut::Recovered,
+            work = work_rx.recv(), if !waiting.is_full() => waiting.push(entry(work?)),
+            () = tokio::time::sleep_until(look_again), if !due => {},
+        }
+    };
+    state.codex_voice.show_chet_backoff(None);
+    Some(over)
 }
 
 /// Looks up which waiting questions nobody has answered or withdrawn. A Group
@@ -333,7 +439,10 @@ fn entry(work: Work) -> Entry<Work> {
         group_id: work.input.group_id.clone(),
         event_id: work.input.event_id.clone(),
         kind: if addressed_to_chet(&work.event) {
-            Kind::Direct
+            match work.input.sender {
+                GroupInputSender::User => Kind::User,
+                GroupInputSender::Actor { .. } => Kind::Direct,
+            }
         } else if user_requests::is_request(&work.event) {
             Kind::Question
         } else {
@@ -904,11 +1013,34 @@ async fn register_event(
     Ok(())
 }
 
+/// What the worker did with a message.
+enum Done {
+    /// Never hand it over again.
+    Attempted,
+    /// Hand it over again in a later sweep, before anything after it in its Group.
+    Pending,
+    /// Unattended mode no longer covers this copy. The next sweep records that,
+    /// and nothing in its Group waits for it.
+    Withdrawn,
+}
+
+/// How handing a message to Chet went.
+enum Handover {
+    /// Not attempted. A later sweep hands it over again.
+    Pending,
+    /// Attempted or settled, so never again. How Chet's turn ended is unknown.
+    Attempted,
+    /// Attempted, and Chet completed its turn.
+    Completed,
+    /// Attempted, and Chet's turn failed. What that Chet does next is in the events.
+    Failed(backoff::Events),
+}
+
 async fn dispatch(
     state: &AppState,
     work: Work,
     shutdown: &mut broadcast::Receiver<()>,
-) -> Result<bool> {
+) -> Result<Handover> {
     let Work {
         id,
         input,
@@ -918,10 +1050,10 @@ async fn dispatch(
     } = work;
     if wait.expired() {
         record_wait_expiry(&state.client, id, &input.group_id).await?;
-        return Ok(true);
+        return Ok(Handover::Attempted);
     }
     if crate::codex_voice::chet_lifecycle::manually_stopped(&state.home)? {
-        return Ok(false);
+        return Ok(Handover::Pending);
     }
     // Revalidation on an existing reference detects a removed/recreated source
     // before a pending input is passed to the Runtime.
@@ -941,7 +1073,7 @@ async fn dispatch(
         .await
         .map_err(|_| anyhow::anyhow!("Chet Runtime is unavailable"))?
     else {
-        return Ok(false);
+        return Ok(Handover::Pending);
     };
     // Recheck after the potentially slow Runtime launch, then hold this same
     // owner through the irreversible claim and the actual admission attempt.
@@ -959,9 +1091,11 @@ async fn dispatch(
     .await?;
     match claim.get("registration").and_then(Value::as_str) {
         Some("inserted") => {}
-        Some("existing") => return Ok(true),
+        Some("existing") => return Ok(Handover::Attempted),
         _ => bail!("Chet Group input claim is unconfirmed"),
     }
+    // A provider that refuses at once ends the turn before the submission returns.
+    let mut events = prepared.events();
     let preparation = state.codex_voice.track_chet_preparation(id);
     match state
         .codex_voice
@@ -978,16 +1112,22 @@ async fn dispatch(
                 // the expiry is recorded, and the next one starts after that.
                 if !owner.is_managed() && owner.group_wait_expired(&correlation).await {
                     settle_wait_expiry(state, &owner, &correlation, id, &input).await;
-                    break;
+                    return Ok(Handover::Attempted);
                 }
                 if !owner.in_flight(&correlation).await {
                     break;
                 }
                 tokio::select! {
-                    _ = shutdown.recv() => break,
+                    _ = shutdown.recv() => return Ok(Handover::Attempted),
                     _ = tokio::time::sleep(Duration::from_millis(250)) => {},
                 }
             }
+            let turn = backoff::turn_of(&mut events, &correlation);
+            return Ok(match tokio::time::timeout(LATE_TURN_END, turn).await {
+                Ok(Some(true)) => Handover::Completed,
+                Ok(Some(false)) => Handover::Failed(events),
+                Ok(None) | Err(_) => Handover::Attempted,
+            });
         }
         Err(ChetSubmitError::NotStarted) => {
             drop(preparation);
@@ -1008,7 +1148,7 @@ async fn dispatch(
             tracing::warn!("Chet Group input delivery was not confirmed");
         }
     }
-    Ok(true)
+    Ok(Handover::Attempted)
 }
 
 async fn prompt_for(state: &AppState, input: &GroupInput, event: &Event) -> Result<TextRequest> {
