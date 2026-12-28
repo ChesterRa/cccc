@@ -225,6 +225,8 @@ fn context_action(
     }
     let op_name = match (namespace, action_name.as_str()) {
         ("coordination", "update_brief" | "brief") => "coordination.brief.update",
+        ("coordination", "keep") => "coordination.constraint.keep",
+        ("coordination", "drop") => "coordination.constraint.drop",
         ("agent_state", "update" | "clear") => {
             if action_name == "update" {
                 "agent_state.update"
@@ -991,6 +993,14 @@ mod tests {
                 ),
                 ("cccc_coordination", json!({"action":"update_brief"})),
                 (
+                    "cccc_coordination",
+                    json!({"action":"keep","text":"Use A","event_id":"source","constraints_rev":0}),
+                ),
+                (
+                    "cccc_coordination",
+                    json!({"action":"drop","constraint_id":"id","event_id":"source"}),
+                ),
+                (
                     "cccc_agent_state",
                     json!({"action":"update","actor_id":"peer"}),
                 ),
@@ -1017,6 +1027,18 @@ mod tests {
                     continue;
                 }
                 assert_eq!(op, "context_sync");
+                if tool == "cccc_coordination" && input["action"] != "update_brief" {
+                    let mut expected = input.clone();
+                    expected
+                        .as_object_mut()
+                        .expect("operation")
+                        .remove("action");
+                    expected["op"] = json!(format!(
+                        "coordination.constraint.{}",
+                        input["action"].as_str().expect("action")
+                    ));
+                    assert_eq!(request["ops"], json!([expected]));
+                }
                 for change in request["ops"].as_array().expect("operations") {
                     for field in caller.keys() {
                         assert!(change.get(field).is_none(), "{tool} leaked {field}");

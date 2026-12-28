@@ -73,6 +73,7 @@ function deferred<T>() {
 const emptyContext: GroupContext = {
   version: "v1",
   coordination: {
+    constraints_rev: 0,
     brief: {
       objective: "",
       current_focus: "",
@@ -377,6 +378,7 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
     const context: GroupContext = {
       ...emptyContext,
       coordination: {
+        constraints_rev: 1,
         ...emptyContext.coordination,
         brief: {
           objective: "Current objective",
@@ -415,6 +417,7 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
     await renderModal("g_a", true, {
       ...context,
       coordination: {
+        constraints_rev: 1,
         ...context.coordination,
         brief: {
           objective: "Current objective",

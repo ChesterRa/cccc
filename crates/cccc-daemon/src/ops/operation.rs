@@ -34,6 +34,22 @@ impl Operation {
 
     pub(crate) fn execute(&self, home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         validate_bindings(home, request)?;
+        if cccc_core::context::observes_constraint_tools(&request.op)
+            && let Some(hint) = request.args.get("_cccc_constraint_actions")
+        {
+            // Never pass a process or launch identifier into a projection.
+            // Only an exact native read needs the boolean on this request.
+            let mut clean = request.clone();
+            if request.op != "message_history"
+                || !request.args.contains_key("_cccc_native_binding")
+                || hint != true
+            {
+                clean.args.remove("_cccc_constraint_actions");
+            }
+            let result = (self.handler)(home, &clean)?;
+            super::team_rules::observe_tools(home, request, hint);
+            return Ok(result);
+        }
         (self.handler)(home, request)
     }
 }

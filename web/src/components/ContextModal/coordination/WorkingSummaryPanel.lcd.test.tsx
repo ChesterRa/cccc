@@ -2,10 +2,14 @@
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { constraintEntries } from "../../../features/constraints/entries";
 import { createContextModalUi } from "../ui";
 import { WorkingSummaryPanel } from "./WorkingSummaryPanel";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const constraintsOf = (constraints: string[]) =>
+  constraintEntries({ coordination: { brief: { constraints } } });
 
 let host: HTMLDivElement;
 let root: Root;
@@ -18,6 +22,10 @@ beforeEach(() => {
   props = {
     tr: (key, fallback) => fallback || key,
     ui: createContextModalUi(false),
+    groupId: "g_demo",
+    readOnly: false,
+    loaded: true,
+    constraints: constraintsOf(["Preserve runtime history"]),
     brief: {
       objective: "Ship the maintenance release",
       current_focus: "Review the layout",

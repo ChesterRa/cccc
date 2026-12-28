@@ -394,6 +394,7 @@
     "commitments": "コミットメント",
     "constraints": "制約",
     "constraintsPlaceholder": "1 行に 1 件。例：注文する前に確認する",
+    "constraintsChanged": "制約がたった今変更されたため、保存していません。書いた内容をコピーし、キャンセルしてからもう一度編集してください。",
     "createTask": "タスクを作成",
     "createdAt": "作成日時",
     "details": "詳細",

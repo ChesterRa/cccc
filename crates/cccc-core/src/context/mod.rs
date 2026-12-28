@@ -1,5 +1,6 @@
 mod agent_state_apply;
 mod apply;
+mod constraints;
 mod migration;
 mod model;
 mod store;
@@ -9,6 +10,11 @@ mod task_revision;
 mod yaml_files;
 mod yaml_storage;
 
+pub(crate) use constraints::without_constraint_sources;
+pub use constraints::{
+    ConstraintState, is_constraint_write, is_direct_user_message, is_single_constraint,
+    observes_constraint_tools,
+};
 pub use model::{ContextDoc, ContextSyncResult, SyncMode};
 pub use store::ContextStore;
 pub use task_apply::task_is_unexecuted;

@@ -36,7 +36,7 @@ pub(super) fn project(
             json!({
                 "version": version,
                 "tasks_version": format!("tasksv:{}", document.tasks_revision),
-                "coordination": coordination(&document.coordination, &document.tasks, false),
+                "coordination": coordination(&document, false),
                 "agent_states": agent_states(document.agent_states),
             })
         }
@@ -51,7 +51,7 @@ pub(super) fn project(
             json!({
                 "version": version,
                 "tasks_version": format!("tasksv:{}", document.tasks_revision),
-                "coordination": {"brief": brief(&document.coordination)},
+                "coordination": brief(&document),
                 "agent_states": [],
                 "tasks_summary": task_summary(&document.tasks, &attention),
                 "attention": attention,
@@ -69,11 +69,11 @@ fn project_resolved(mut document: ContextDoc, version: String, detail: &str) -> 
     if detail == "overview" {
         return context_overview::project(document, version);
     }
+    let full = detail == "full";
+    let coordination = coordination(&document, full);
     let tasks = document.tasks;
     let tasks_version = format!("tasksv:{}", document.tasks_revision);
-    let full = detail == "full";
     let attention = attention(&tasks, full);
-    let coordination = coordination(&document.coordination, &tasks, full);
     let mut result = Map::from_iter([
         ("version".into(), Value::String(version)),
         ("tasks_version".into(), Value::String(tasks_version)),
@@ -197,21 +197,27 @@ fn clip_longest_text(task: &mut Map<String, Value>, over: usize) -> bool {
     true
 }
 
-fn brief(source: &Map<String, Value>) -> Value {
-    source.get("brief").cloned().unwrap_or_else(|| json!({}))
+fn brief(document: &ContextDoc) -> Map<String, Value> {
+    let mut result = Map::new();
+    result.insert(
+        "brief".into(),
+        document
+            .coordination
+            .get("brief")
+            .cloned()
+            .unwrap_or_else(|| json!({})),
+    );
+    document.constraints.project(&mut result);
+    result
 }
 
-fn coordination(
-    source: &Map<String, Value>,
-    tasks: &[Map<String, Value>],
-    full: bool,
-) -> Map<String, Value> {
-    let mut result = Map::new();
-    result.insert("brief".into(), brief(source));
+fn coordination(document: &ContextDoc, full: bool) -> Map<String, Value> {
+    let mut result = brief(document);
     result.insert(
         "tasks".into(),
         Value::Array(
-            tasks
+            document
+                .tasks
                 .iter()
                 .map(|task| {
                     if full {

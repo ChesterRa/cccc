@@ -164,6 +164,27 @@
   left: 0;
 }
 
+/* Room between the finger-high keys of two constraints; see the same rule in lcd.css. */
+@media (pointer: coarse) {
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-constraint] {
+    padding-block: 8px;
+  }
+}
+
+/* The way out of each and when it was said follow the words, never louder than they are. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-goal-constraint]
+  [data-constraint-key]:not(:hover, [aria-disabled="true"]) {
+  color: var(--lcd-dim);
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-constraint] [data-constraint-day] {
+  margin-left: 1.5ch;
+  color: var(--lcd-muted);
+  white-space: nowrap;
+}
+
 /* A long link or identifier wraps instead of widening the modal: a phone reads
    the open summary here. */
 :root[data-ui-style="lcd"] [data-lcd-scope] :is([data-goal-brief], [data-goal-constraint]) {

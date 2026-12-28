@@ -41,6 +41,10 @@ it("updates timestamps in the summary, Inbox and headless trace when the UI lang
                 (fallback || key).replace("{{time}}", String(values?.time || ""))
               }
               ui={createContextModalUi(false)}
+              groupId="g_demo"
+              readOnly={false}
+              loaded
+              constraints={[]}
               brief={{ objective: "A", project_brief: "Current summary", updated_at: at }}
               tasksSummary={{}}
               attentionCounts={{ blocked: 0, waitingUser: 0, pendingHandoffs: 0 }}

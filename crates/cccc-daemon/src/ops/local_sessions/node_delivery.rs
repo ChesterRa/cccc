@@ -59,6 +59,7 @@ pub(super) fn receive(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             &delivery.source_id,
             &delivery.text,
             &AtomicBool::new(false),
+            None,
         )
     } else {
         transport::submit(

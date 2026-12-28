@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { formatElapsed, formatTime } from "./time";
+import { formatCalendarDay, formatElapsed, formatTime } from "./time";
 
 afterEach(() => vi.useRealTimers());
 
@@ -36,6 +36,19 @@ it("localizes older dates while preserving invalid and missing values", () => {
   expect(formatTime(previousYear, "ja")).toBe("2025年10月3日");
   expect(formatTime(undefined, "zh")).toBe("—");
   expect(formatTime("not-a-date", "ja")).toBe("not-a-date");
+});
+
+it("names a day however recent it is, and stays empty when the day is unknown", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 9, 30, 12, 0, 0));
+  const today = new Date(2026, 9, 30, 9, 0, 0).toISOString();
+  expect(formatCalendarDay(today, "en")).toBe("Oct 30");
+  expect(formatCalendarDay(today, "zh")).toBe("10月30日");
+  expect(formatCalendarDay(new Date(2025, 9, 3, 12, 0, 0).toISOString(), "ja")).toBe(
+    "2025年10月3日",
+  );
+  expect(formatCalendarDay(undefined, "en")).toBe("");
+  expect(formatCalendarDay("not-a-date", "en")).toBe("");
 });
 
 it("uses the device's current time zone for older dates even after it changes", () => {

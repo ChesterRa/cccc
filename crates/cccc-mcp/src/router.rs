@@ -246,7 +246,7 @@ async fn call_scoped(
             });
         }
         _ => {
-            let (op, args) = match mapping::daemon_call(name, arguments.clone()) {
+            let (op, mut args) = match mapping::daemon_call(name, arguments.clone()) {
                 Ok(mapped) => mapped,
                 Err(error) if error.starts_with("tool is not a daemon operation:") => {
                     let mut dynamic = Map::new();
@@ -285,6 +285,26 @@ async fn call_scoped(
                 }
                 Err(error) => return Err(error.into()),
             };
+            if op == "context_sync" {
+                args.remove("_cccc_constraint_generation");
+                if context.is_none()
+                    && args
+                        .get("ops")
+                        .and_then(Value::as_array)
+                        .is_some_and(|ops| {
+                            ops.iter()
+                                .filter_map(Value::as_object)
+                                .any(cccc_core::context::is_single_constraint)
+                        })
+                {
+                    bind_constraint_writer(
+                        &mut args,
+                        cccc_core::home::context_var("CCCC_GROUP_ID").as_deref(),
+                        cccc_core::home::context_var("CCCC_ACTOR_ID").as_deref(),
+                        cccc_core::home::context_var("CCCC_ACTOR_GENERATION"),
+                    )?;
+                }
+            }
             let mut result = if file_question {
                 // Keep the normal Send routing checks and top-level event receipt.
                 crate::local_tools::send_question_files(home, client, &op, args).await?
@@ -983,11 +1003,41 @@ async fn postprocess_actor_notes(
     );
 }
 
+/// A session that survives a daemon update might not list its tools again.
+/// Ordinary reads from the same MCP can confirm its support again. The
+/// launch marker is for rendering only and never grants authority.
+pub(crate) fn mark_constraint_tools(op: &str, args: &mut Map<String, Value>) {
+    args.remove("_cccc_constraint_actions");
+    if !cccc_core::context::observes_constraint_tools(op) || args.contains_key("_cccc_web_binding")
+    {
+        return;
+    }
+    if args.contains_key("_cccc_native_binding") {
+        args.insert("_cccc_constraint_actions".into(), Value::Bool(true));
+    } else if let Some(launch) =
+        cccc_core::home::context_var(cccc_contracts::group_terminal::MEMBER_INSTANCE_ENV)
+        && !launch.is_empty()
+        && let (Some(group), Some(actor)) = (
+            cccc_core::home::context_var("CCCC_GROUP_ID"),
+            cccc_core::home::context_var("CCCC_ACTOR_ID"),
+        )
+        && args.get("group_id").and_then(Value::as_str) == Some(&group)
+        && args.get("by").and_then(Value::as_str) == Some(&actor)
+        && !matches!(actor.as_str(), "user" | "system" | "")
+    {
+        args.insert(
+            "_cccc_constraint_actions".into(),
+            json!({"launch":launch,"pid":std::process::id()}),
+        );
+    }
+}
+
 pub(crate) async fn daemon(
     client: &DaemonClient,
     op: &str,
-    args: Map<String, Value>,
+    mut args: Map<String, Value>,
 ) -> Result<Map<String, Value>, ToolCallError> {
+    mark_constraint_tools(op, &mut args);
     let response = client
         .call(&DaemonRequest {
             v: 1,
@@ -1015,6 +1065,33 @@ fn add_runtime_context(home: &HomeLayout, args: &mut Map<String, Value>) {
     let actor =
         cccc_core::home::context_var("CCCC_ACTOR_ID").filter(|value| !value.trim().is_empty());
     apply_actor_context(args, actor.as_deref());
+}
+
+// A local stdio member can have a namesake with a different role in another
+// Group. Bind both convenience calls and raw batches to the launch, after
+// mapping. Native and Web bindings are checked under the daemon's permit.
+fn bind_constraint_writer(
+    args: &mut Map<String, Value>,
+    group: Option<&str>,
+    actor: Option<&str>,
+    generation: Option<String>,
+) -> Result<(), ToolCallError> {
+    if group
+        .is_none_or(|id| id.is_empty() || args.get("group_id").and_then(Value::as_str) != Some(id))
+        || actor.is_none_or(|id| {
+            matches!(id.trim(), "" | "user" | "system")
+                || args.get("by").and_then(Value::as_str) != Some(id.trim())
+        })
+    {
+        return Err(
+            "permission_denied: This tool requires a local participant in the selected Group."
+                .into(),
+        );
+    }
+    if let Some(generation) = generation {
+        args.insert("_cccc_constraint_generation".into(), generation.into());
+    }
+    Ok(())
 }
 
 fn runtime_group_id(home: &HomeLayout, configured: Option<String>) -> Option<String> {
@@ -1277,6 +1354,7 @@ fn current_mcp_identity() -> Value {
 /// Diagnostic metadata describes this request's native MCP, not Actor authority.
 fn apply_mcp_identity(name: &str, arguments: &mut Map<String, Value>, native: bool) {
     arguments.remove("_cccc_mcp_identity");
+    arguments.remove("_cccc_constraint_actions");
     if native
         && name == "cccc_message_history"
         && arguments

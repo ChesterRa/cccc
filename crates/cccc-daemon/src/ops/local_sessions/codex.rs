@@ -229,6 +229,7 @@ pub(super) fn submit(
     source_id: &str,
     text: &str,
     cancelled: &AtomicBool,
+    reminder: Option<&str>,
 ) -> Outcome {
     let session = match ready_session(home, source_id) {
         Ok(session) => session,
@@ -237,6 +238,17 @@ pub(super) fn submit(
     if cancelled.load(Ordering::Acquire) {
         return Outcome::Unavailable;
     }
+    let decorated;
+    let text = if reminder == Some(session.revision.as_str()) {
+        decorated = format!("{text}\n\n{}", super::super::team_rules::RECORD_PREFERENCE);
+        if queue_command(&session, &decorated).is_ok() {
+            decorated.as_str()
+        } else {
+            text
+        }
+    } else {
+        text
+    };
     let mut command = match queue_command(&session, text) {
         Ok(command) => command,
         Err(super::PreflightError::Unavailable) => return Outcome::Unavailable,

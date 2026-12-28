@@ -2,10 +2,14 @@
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { constraintEntries } from "../../../features/constraints/entries";
 import { createContextModalUi } from "../ui";
 import { WorkingSummaryPanel } from "./WorkingSummaryPanel";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const constraintsOf = (constraints: string[]) =>
+  constraintEntries({ coordination: { brief: { constraints } } });
 
 let host: HTMLDivElement;
 let root: Root;
@@ -18,6 +22,10 @@ beforeEach(() => {
   props = {
     tr: (key, fallback) => fallback || key,
     ui: createContextModalUi(false),
+    groupId: "g_demo",
+    readOnly: false,
+    loaded: true,
+    constraints: constraintsOf(["Preserve runtime history"]),
     brief: {
       objective: "Ship the maintenance release",
       current_focus: "Review the layout",
@@ -115,6 +123,7 @@ it("marks a missing objective instead of repeating the brief's name", () => {
 
 it("offers editing for an empty collapsed summary without becoming navigation", () => {
   props.brief = null;
+  props.constraints = [];
   props.tasksSummary = {};
   props.attentionCounts = { blocked: 0, waitingUser: 0, pendingHandoffs: 0 };
   render();
@@ -129,6 +138,7 @@ it("offers editing for an empty collapsed summary without becoming navigation", 
 it("puts the goal and constraints first and folds the optional fields until they hold text", () => {
   props.editingBrief = true;
   props.brief = { objective: "Open on time", constraints: ["Ask before ordering"] };
+  props.constraints = constraintsOf(["Ask before ordering"]);
   props.briefDraft = { ...props.briefDraft, currentFocus: "", projectBrief: "" };
   render();
   const optional = () => host.querySelector("details")!;

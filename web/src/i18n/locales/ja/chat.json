@@ -1340,6 +1340,19 @@
     "install": "Skill、MCP ツールパック、能力、URL、リポジトリ、ローカルパスをインストールまたは有効化します。",
     "selfEvolution": "チームの協働を振り返り、改善案を最大 3 件提案します。採否はあなたが決めます。"
   },
+  "constraints": {
+    "recorded": "制約に追加しました：{{text}}",
+    "replaces": "（{{date}}の制約を置き換え）",
+    "replacesEarlier": "（以前の制約を置き換え）",
+    "drop": "制約から外す",
+    "removed": "制約から外しました：{{text}}",
+    "undo": "元に戻す",
+    "dropFailed": "外せませんでした。まだ有効です：{{reason}}",
+    "undoFailed": "元に戻せませんでした：{{reason}}",
+    "changedMeanwhile": "制約がたった今変更されました。現在の内容を確認し、それでも戻す場合はもう一度「元に戻す」を押してください。",
+    "unknown": "接続が切れたため、反映されたかどうか分かりません。つながったら、もう一度ここを確認してください。",
+    "from": "{{date}}のメッセージを表示"
+  },
   "taskView": {
     "viewing": "表示中のタスク",
     "count_one": "{{count}} 件のメッセージ",

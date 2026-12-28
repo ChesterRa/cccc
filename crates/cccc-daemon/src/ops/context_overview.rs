@@ -1,17 +1,9 @@
 use cccc_core::context::ContextDoc;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 pub(super) fn project(document: ContextDoc, version: String) -> Value {
     let tasks_version = format!("tasksv:{}", document.tasks_revision);
-    let mut coordination = Map::new();
-    coordination.insert(
-        "brief".into(),
-        document
-            .coordination
-            .get("brief")
-            .cloned()
-            .unwrap_or_else(|| json!({})),
-    );
+    let coordination = super::brief(&document);
     json!({
         "version":version,
         "tasks_version":tasks_version,

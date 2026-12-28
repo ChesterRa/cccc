@@ -102,7 +102,9 @@ fn apply_one(
     by: &str,
 ) -> io::Result<()> {
     match name {
-        "coordination.brief.update" => update_brief(document, operation, by),
+        "coordination.brief.update"
+        | "coordination.constraint.keep"
+        | "coordination.constraint.drop" => update_brief(document, operation, by),
         "task.update" => super::task_apply::update(document, operation),
         "task.move" => super::task_apply::move_task(document, operation),
         "task.restore" => super::task_apply::restore(document, operation),
@@ -115,23 +117,32 @@ fn apply_one(
 }
 
 fn update_brief(doc: &mut ContextDoc, op: &Map<String, Value>, by: &str) -> io::Result<()> {
+    let now = utc_now();
     let brief = doc.coordination.entry("brief").or_insert_with(|| json!({}));
     let target = brief
         .as_object_mut()
         .ok_or_else(|| io::Error::other("invalid brief"))?;
-    for key in [
-        "objective",
-        "current_focus",
-        "constraints",
-        "project_brief",
-        "project_brief_stale",
-    ] {
-        if let Some(value) = op.get(key) {
-            target.insert(key.into(), value.clone());
+    if super::is_constraint_write(op) {
+        let writer = op
+            .get("_constraint_writer")
+            .and_then(Value::as_str)
+            .unwrap_or(by);
+        doc.constraints.apply(target, op, writer, &now)?;
+    }
+    if !super::is_single_constraint(op) {
+        for key in [
+            "objective",
+            "current_focus",
+            "project_brief",
+            "project_brief_stale",
+        ] {
+            if let Some(value) = op.get(key) {
+                target.insert(key.into(), value.clone());
+            }
         }
     }
     target.insert("updated_by".into(), Value::String(by.into()));
-    target.insert("updated_at".into(), Value::String(utc_now()));
+    target.insert("updated_at".into(), Value::String(now));
     Ok(())
 }
 

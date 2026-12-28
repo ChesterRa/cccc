@@ -1046,26 +1046,34 @@ it("shows a task as gone when its deletion finds it already gone", async () => {
   expect(editor().taskGone).toBe(true);
 });
 
+const showBrief = async (brief: CoordinationBrief, constraints_rev = 0) =>
+  act(async () =>
+    root.render(modal(undefined, { coordination: { brief, constraints_rev } } as GroupContext)),
+  );
+const clickText = async (text: string) =>
+  act(async () =>
+    [...host.ownerDocument.querySelectorAll("button")]
+      .find((button) => button.textContent === text)
+      ?.click(),
+  );
+const briefField = (label: string) => {
+  const field = [...host.ownerDocument.querySelectorAll("label")]
+    .find((row) => row.textContent?.startsWith(label))
+    ?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
+  if (!field) throw new Error(`no field ${label}`);
+  return field;
+};
+const typeInto = async (label: string, value: string) =>
+  act(async () => {
+    const field = briefField(label);
+    const prototype = Object.getPrototypeOf(field) as object;
+    Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
 it("saves only the brief fields the user changed, so a rule added meanwhile stays", async () => {
   vi.mocked(updateCoordinationBrief).mockReset().mockResolvedValue({ ok: true, result: {} });
-  const show = async (brief: CoordinationBrief) =>
-    act(async () => root.render(modal(undefined, { coordination: { brief } } as GroupContext)));
-  const click = async (text: string) =>
-    act(async () =>
-      [...host.ownerDocument.querySelectorAll("button")]
-        .find((button) => button.textContent === text)
-        ?.click(),
-    );
-  const type = async (label: string, value: string) =>
-    act(async () => {
-      const field = [...host.ownerDocument.querySelectorAll("label")]
-        .find((row) => row.textContent?.startsWith(label))
-        ?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
-      if (!field) throw new Error(`no field ${label}`);
-      const prototype = Object.getPrototypeOf(field) as object;
-      Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+  const [show, click, type] = [showBrief, clickText, typeInto];
   root = createRoot(host);
   await show({ objective: "Open on time", constraints: ["Ask before ordering"] });
   await click("Edit");
@@ -1073,13 +1081,81 @@ it("saves only the brief fields the user changed, so a rule added meanwhile stay
   // The foreman adds a rule while the form is open.
   await show({ objective: "Open on time", constraints: ["Ask before ordering", "Cash only"] });
   await click("Save brief");
-  expect(updateCoordinationBrief).toHaveBeenCalledWith("g_subtasks", {
-    objective: "Open on Friday",
-  });
+  expect(updateCoordinationBrief).toHaveBeenCalledWith(
+    "g_subtasks",
+    { objective: "Open on Friday" },
+    0,
+  );
 
   // Nothing changed: the form closes without writing.
   await click("Edit");
   await click("Save brief");
   expect(updateCoordinationBrief).toHaveBeenCalledOnce();
   expect(host.ownerDocument.body.textContent).not.toContain("Save brief");
+});
+
+it("saves the constraints against the list the edit began with, and keeps the text when it moved on", async () => {
+  vi.mocked(updateCoordinationBrief)
+    .mockReset()
+    .mockResolvedValueOnce({
+      ok: false,
+      error: { code: "version_conflict", message: "The constraints have changed" },
+    });
+  mocks.syncContext.mockClear();
+  root = createRoot(host);
+  await showBrief({ constraints: ["Ask before\nordering"] }, 4);
+  await clickText("Edit");
+  await typeInto("Constraints", "Ask before ordering\nCash only");
+  // The lead records one while the form is open.
+  await showBrief({ constraints: ["Ask before\nordering", "No Sundays"] }, 5);
+  await clickText("Save brief");
+  expect(updateCoordinationBrief).toHaveBeenCalledWith(
+    "g_subtasks",
+    { constraints: ["Ask before\nordering", "Cash only"] },
+    4,
+  );
+  expect(alerts()).toEqual([
+    "The constraints have just changed, so nothing was saved. Copy what you wrote, cancel, then edit again.",
+  ]);
+  expect(mocks.syncContext).toHaveBeenCalledOnce();
+  expect(briefField("Constraints").value).toBe("Ask before ordering\nCash only");
+
+  // Editing again begins from the current list.
+  vi.mocked(updateCoordinationBrief).mockResolvedValue({ ok: true, result: {} });
+  await clickText("Cancel");
+  await clickText("Edit");
+  expect(briefField("Constraints").value).toBe("Ask before ordering\nNo Sundays");
+  await typeInto("Constraints", "Ask before ordering\nNo Sundays\nCash only");
+  await clickText("Save brief");
+  expect(updateCoordinationBrief).toHaveBeenLastCalledWith(
+    "g_subtasks",
+    { constraints: ["Ask before\nordering", "No Sundays", "Cash only"] },
+    5,
+  );
+});
+
+it("does not take a brief it has not read for an empty one", async () => {
+  vi.mocked(updateCoordinationBrief).mockReset().mockResolvedValue({ ok: true, result: {} });
+  root = createRoot(host);
+  const edit = () =>
+    [...host.ownerDocument.querySelectorAll("button")].find((key) => key.textContent === "Edit")!;
+  // Nothing yet, or an answer with nothing in it.
+  for (const context of [null, { coordination: { brief: null } }]) {
+    await act(async () => root.render(modal(undefined, context as GroupContext | null)));
+    expect(edit().disabled).toBe(true);
+    await clickText("Edit");
+    expect(host.ownerDocument.querySelector("textarea")).toBeNull();
+  }
+
+  // The Group arrives: the edit begins from what is there.
+  await showBrief({ constraints: ["Ask before ordering", "No Sundays"] }, 2);
+  await clickText("Edit");
+  expect(briefField("Constraints").value).toBe("Ask before ordering\nNo Sundays");
+  await typeInto("Constraints", "Ask before ordering\nNo Sundays\nCash only");
+  await clickText("Save brief");
+  expect(updateCoordinationBrief).toHaveBeenCalledWith(
+    "g_subtasks",
+    { constraints: ["Ask before ordering", "No Sundays", "Cash only"] },
+    2,
+  );
 });

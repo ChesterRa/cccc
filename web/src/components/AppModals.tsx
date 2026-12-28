@@ -1743,6 +1743,7 @@ export function AppModals({
               onInitialTaskHandled={clearContextTask}
               onOpenContext={() => openContextModalData(fetchContext, selectedGroupId)}
               onSyncContext={() => syncContextModalData(fetchContext, selectedGroupId)}
+              onOpenMessage={(eventId) => void handleOpenPresentationMessageContext(eventId)}
               isDark={isDark}
             />
           </Suspense>

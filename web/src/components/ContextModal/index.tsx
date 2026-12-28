@@ -56,6 +56,7 @@ import { ModalFrame } from "../modals/ModalFrame";
 import { settingsDialogBodyClass, settingsDialogPanelClass } from "../modals/settings/types";
 import { AgentsView } from "./agents/AgentsView";
 import { AgentsMdPanel } from "./coordination/AgentsMdPanel";
+import { constraintEntries } from "../../features/constraints/entries";
 import { WorkingSummaryPanel } from "./coordination/WorkingSummaryPanel";
 import { TaskBoard } from "./coordination/TaskBoard";
 import { TaskDetailLayout } from "./coordination/TaskDetailLayout";
@@ -120,6 +121,8 @@ interface ContextModalProps {
   onInitialTaskHandled?: () => void;
   onOpenContext: () => Promise<void>;
   onSyncContext: () => Promise<void>;
+  /** Shows a message in this Group's conversation. */
+  onOpenMessage?: (eventId: string) => void;
   isDark: boolean;
 }
 
@@ -133,6 +136,7 @@ export function ContextModal({
   onInitialTaskHandled,
   onOpenContext,
   onSyncContext,
+  onOpenMessage,
   isDark,
 }: ContextModalProps) {
   const { t } = useTranslation("modals");
@@ -157,6 +161,9 @@ export function ContextModal({
   const [briefDraft, setBriefDraft] = useState<BriefDraft>(briefToDraft(null));
   // What the form showed when editing began.
   const [briefStart, setBriefStart] = useState<BriefDraft>(briefDraft);
+  // The constraints it began from, as stored, and their revision: a save must not overwrite
+  // what was recorded meanwhile, nor change the ones the user left alone.
+  const [startConstraints, setStartConstraints] = useState<{ list?: string[]; rev?: number }>({});
   const [taskEditorMode, setTaskEditorMode] = useState<"none" | "create" | "edit">("none");
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const selectedTaskIdRef = useRef(selectedTaskId);
@@ -260,6 +267,8 @@ export function ContextModal({
   });
 
   const brief = context?.coordination?.brief || null;
+  // Every read names the list's revision; an empty answer, such as a proxy's, does not.
+  const briefRead = context?.coordination?.constraints_rev !== undefined;
   const agents = useMemo(
     () =>
       Array.isArray(context?.agent_states)
@@ -1084,7 +1093,7 @@ export function ContextModal({
 
   const handleSaveBrief = useCallback(async () => {
     if (!groupId) return;
-    const changes = briefChanges(briefStart, briefDraft);
+    const changes = briefChanges(briefStart, briefDraft, startConstraints.list);
     if (!Object.keys(changes).length) {
       setEditingBrief(false);
       return;
@@ -1094,7 +1103,18 @@ export function ContextModal({
     setSyncBusy(true);
     setSyncError("");
     try {
-      const resp = await updateCoordinationBrief(groupId, changes);
+      const resp = await updateCoordinationBrief(groupId, changes, startConstraints.rev);
+      if (!resp.ok && resp.error.code === "version_conflict") {
+        await onSyncContext();
+        if (isCurrent())
+          setSyncError(
+            tr(
+              "context.constraintsChanged",
+              "The constraints have just changed, so nothing was saved. Copy what you wrote, cancel, then edit again.",
+            ),
+          );
+        return;
+      }
       const nextResp = await applyContextWriteback(resp);
       if (!nextResp.ok) {
         if (isCurrent()) {
@@ -1110,7 +1130,7 @@ export function ContextModal({
     } finally {
       if (isCurrent()) setSyncBusy(false);
     }
-  }, [applyContextWriteback, briefDraft, briefStart, groupId, tr]);
+  }, [applyContextWriteback, briefDraft, briefStart, groupId, onSyncContext, startConstraints, tr]);
 
   const handleSaveTask = useCallback(async () => {
     if (!groupId || !taskDraft) return;
@@ -1529,18 +1549,30 @@ export function ContextModal({
   }, [agentsMd?.path, groupId, notifyAgents, notifyMessage, agentsMdText, tr]);
 
   const startBriefEdit = useCallback(() => {
+    // What has not been read yet is not an empty brief, and must not be saved over the real one.
+    if (!briefRead) return;
     if (!editingBrief) {
       const start = briefToDraft(brief);
       setBriefStart(start);
+      setStartConstraints({
+        list: brief?.constraints,
+        rev: context?.coordination?.constraints_rev,
+      });
       setBriefDraft(start);
     }
     setEditingBrief(true);
-  }, [brief, editingBrief]);
+  }, [brief, briefRead, context, editingBrief]);
 
   const cancelBriefEdit = useCallback(() => {
     setEditingBrief(false);
     setBriefDraft(briefToDraft(brief));
   }, [brief]);
+
+  // The guarded close asks about unsaved edits; the message shows only once it closed.
+  const openMessage = (eventId: string) => {
+    handleModalClose();
+    if (!useModalStore.getState().modals.context) onOpenMessage?.(eventId);
+  };
 
   const agentsMdPanel = (
     <AgentsMdPanel
@@ -1764,7 +1796,11 @@ export function ContextModal({
                           <WorkingSummaryPanel
                             tr={tr}
                             ui={ui}
+                            groupId={groupId}
+                            readOnly={webReadOnly}
+                            loaded={briefRead}
                             brief={brief}
+                            constraints={constraintEntries(context)}
                             tasksSummary={tasksSummary}
                             attentionCounts={attentionCounts}
                             unassignedCount={unassignedCount}
@@ -1776,6 +1812,7 @@ export function ContextModal({
                             onCancelBriefEdit={cancelBriefEdit}
                             onSaveBrief={() => void handleSaveBrief()}
                             onBriefDraftChange={(updater) => setBriefDraft((prev) => updater(prev))}
+                            onOpenMessage={openMessage}
                           />
 
                           <TaskBoard

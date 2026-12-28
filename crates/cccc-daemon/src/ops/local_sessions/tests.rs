@@ -557,6 +557,72 @@ fn native_delivery_tells_once_about_team_rules_changed_after_the_session_joined(
 }
 
 #[test]
+fn a_native_foreman_gets_the_preference_line_only_after_a_capable_bootstrap() {
+    let fixture = Fixture::with_runtime(LocalSessionRuntime::Pi);
+    let group = fixture.conversation();
+    let actor = &group.actors[0];
+    let receiver = fixture.attach();
+    let send = |receiver: &store::Receiver| {
+        let sent = fixture.call(
+            "message_send",
+            json!({"group_id":group.group_id,"by":"user",
+            "to":[actor.id],"text":"Keep this convention","message_mode":"send"}),
+        );
+        let offer = offered(&fixture.home, receiver);
+        transport::acknowledge(
+            &fixture.home,
+            receiver,
+            &offer.handoff_id,
+            transport::Outcome::Accepted,
+        )
+        .expect("accept");
+        fixture.wait_state(
+            &group,
+            sent["event"]["id"].as_str().expect("ID"),
+            "accepted",
+        );
+        offer
+            .text
+            .contains(crate::ops::team_rules::RECORD_PREFERENCE)
+    };
+    let binding = cccc_contracts::local_session::LocalSessionBinding {
+        group_id: group.group_id.clone(),
+        actor_id: actor.id.clone(),
+        actor_generation: cccc_core::actors::generation_identity(actor),
+        source_id: fixture.source.source_id.clone(),
+        session_revision: fixture.source.revision.clone(),
+    };
+    let mut args = json!({"group_id":group.group_id,"by":actor.id,"actor_id":actor.id,
+        "detail":"summary","read_for":"bootstrap","_cccc_native_binding":binding});
+    assert!(!send(&receiver));
+    args["_cccc_constraint_actions"] = json!(true);
+    fixture.call("context_get", args.clone());
+    assert!(send(&receiver));
+    args.as_object_mut()
+        .expect("params")
+        .remove("_cccc_constraint_actions");
+    fixture.call("context_get", args);
+    assert!(
+        send(&receiver),
+        "a read without the flag must not erase earlier evidence"
+    );
+    // Refreshing the same conversation on the same host preserves its revision.
+    let mut next = fixture.source.clone();
+    next.revision = "refresh".into();
+    let mut next = native::write(&fixture.home, next).expect("same conversation");
+    assert_eq!(next.revision, receiver.revision);
+    assert!(send(&receiver));
+
+    next.native_session_id = "second-conversation".into();
+    next.revision = "second-revision".into();
+    let next = native::write(&fixture.home, next).expect("new session");
+    assert_ne!(next.revision, receiver.revision);
+    let new_receiver = fixture.attach();
+    assert_eq!(new_receiver.revision, next.revision);
+    assert!(!send(&new_receiver));
+}
+
+#[test]
 fn team_rules_record_starts_at_join_and_survives_a_directory_change_of_the_same_registration() {
     let fixture = Fixture::new();
     let group = fixture.conversation();
@@ -1148,26 +1214,45 @@ fn claude_compact_notification_recovers_full_message_and_instructions_without_re
     assert!(handoff.text.contains(id));
     assert!(handoff.text.contains("cccc_message_history("));
     assert!(!handoff.text.contains("CUSTOM_NATIVE_INSTRUCTIONS"));
-    let read = fixture.call(
-        "message_history",
-        json!({"group_id":group.group_id,"actor_id":actor.id,"by":actor.id,"event_id":id}),
+    let reminder = crate::ops::team_rules::RECORD_PREFERENCE;
+    assert!(!handoff.text.contains(reminder));
+    let lookup = |by: &str| {
+        let mut query = json!({"group_id":group.group_id,"actor_id":actor.id,"by":by,"event_id":id,
+            "_cccc_constraint_actions":true});
+        if by == actor.id {
+            query["_cccc_native_binding"] =
+                json!(cccc_contracts::local_session::LocalSessionBinding {
+                    group_id: group.group_id.clone(),
+                    actor_id: actor.id.clone(),
+                    actor_generation: cccc_core::actors::generation_identity(actor),
+                    source_id: fixture.source.source_id.clone(),
+                    session_revision: fixture.source.revision.clone(),
+                });
+        }
+        fixture.call("message_history", query)
+    };
+    assert!(
+        !lookup("user")["delivery_text"]
+            .as_str()
+            .expect("admin read")
+            .contains(reminder)
     );
+    let read = lookup(actor.id.as_str());
     assert_eq!(read["messages"][0]["data"]["text"], body);
     let delivery = read["delivery_text"].as_str().expect("full delivery");
     assert!(delivery.contains(&body));
     assert!(delivery.contains("CUSTOM_NATIVE_INSTRUCTIONS"));
     assert!(delivery.contains(&format!("You are {} (foreman)", actor.id)));
     assert!(delivery.contains("cccc_message_reply"));
-    let repeated = fixture.call(
-        "message_history",
-        json!({"group_id":group.group_id,"actor_id":actor.id,"by":actor.id,"event_id":id}),
-    );
+    assert!(delivery.contains(reminder));
+    let repeated = lookup(actor.id.as_str());
     let repeated = repeated["delivery_text"]
         .as_str()
         .expect("message remains readable");
     assert!(repeated.starts_with("[CCCC] Receiving context:"));
     assert!(repeated.contains(&body));
     assert!(!repeated.contains("CUSTOM_NATIVE_INSTRUCTIONS"));
+    assert!(!repeated.contains(reminder));
     fixture.wait_state(&group, id, "claimed");
     transport::acknowledge(
         &fixture.home,
@@ -1177,6 +1262,12 @@ fn claude_compact_notification_recovers_full_message_and_instructions_without_re
     )
     .expect("accept");
     fixture.wait_state(&group, id, "accepted");
+    assert!(
+        !lookup(actor.id.as_str())["delivery_text"]
+            .as_str()
+            .expect("later read")
+            .contains(reminder)
+    );
     assert!(
         transport::next(&fixture.home, &receiver)
             .expect("no replay")

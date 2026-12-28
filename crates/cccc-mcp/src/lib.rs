@@ -538,9 +538,11 @@ async fn visible_tools_with_context(
     let (Some(group_id), Some(actor_id)) = (group_id, actor_id) else {
         return core_tools(catalog);
     };
-    let response = client
-        .call(&capability_catalog_request(&group_id, &actor_id))
-        .await;
+    let mut request = capability_catalog_request(&group_id, &actor_id);
+    if context.is_none() {
+        router::mark_constraint_tools(&request.op, &mut request.args);
+    }
+    let response = client.call(&request).await;
     let Ok(response) = response else {
         return actor_fallback_tools(home, catalog, &group_id, &actor_id);
     };

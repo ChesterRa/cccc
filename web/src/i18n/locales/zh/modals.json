@@ -394,6 +394,7 @@
     "commitments": "承诺事项",
     "constraints": "约束",
     "constraintsPlaceholder": "每行一条，例如：先问我再下单",
+    "constraintsChanged": "约束刚刚被改过，所以没有保存。先复制你写的，取消后重新打开再改。",
     "createTask": "创建任务",
     "createdAt": "创建于",
     "details": "详情",

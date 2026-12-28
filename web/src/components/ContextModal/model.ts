@@ -255,6 +255,26 @@ export function parseLines(text: string): string[] {
     .filter(Boolean);
 }
 
+/** A stored constraint as its one line in the editor, whatever line breaks it was saved with. */
+function constraintLine(text: string): string {
+  return text.replace(/\s*\n\s*/g, " ").trim();
+}
+
+/**
+ * The list to save for the edited lines. A line the user left alone goes back exactly as it is
+ * stored, so it keeps its date and the message it came from.
+ */
+export function constraintsToSave(
+  text: string,
+  stored: readonly string[] | null | undefined,
+): string[] {
+  const left = [...(stored ?? [])];
+  return parseLines(text).map((line) => {
+    const at = left.findIndex((item) => constraintLine(item) === line);
+    return at < 0 ? line : left.splice(at, 1)[0];
+  });
+}
+
 /**
  * An id no item in `items` has, in the `item-N` form agents also use: one
  * past the highest N, or the lowest free N once that is past what a number
@@ -302,7 +322,7 @@ export function briefToDraft(brief: CoordinationBrief | null | undefined): Brief
   return {
     objective: String(brief?.objective || ""),
     currentFocus: String(brief?.current_focus || ""),
-    constraints: listToText(brief?.constraints),
+    constraints: listToText(brief?.constraints?.map(constraintLine).filter(Boolean)),
     projectBrief: String(brief?.project_brief || ""),
     projectBriefStale: !!brief?.project_brief_stale,
   };
@@ -609,15 +629,21 @@ export function noteTimestamp(note: { at?: string | null }, language: string | u
 
 /**
  * The brief fields that differ between the draft editing began with and the one to save. Only
- * these are written: an agent may have changed the others while the form was open.
+ * these are written: an agent may have changed the others while the form was open. `stored` is
+ * the list the editing began with, as it was stored.
  */
-export function briefChanges(start: BriefDraft, draft: BriefDraft): CoordinationBrief {
+export function briefChanges(
+  start: BriefDraft,
+  draft: BriefDraft,
+  stored?: readonly string[] | null,
+): CoordinationBrief {
   const changes: CoordinationBrief = {};
   if (start.objective !== draft.objective) changes.objective = draft.objective;
   if (start.currentFocus !== draft.currentFocus) changes.current_focus = draft.currentFocus;
-  const constraints = parseLines(draft.constraints);
-  if (JSON.stringify(parseLines(start.constraints)) !== JSON.stringify(constraints))
-    changes.constraints = constraints;
+  if (
+    JSON.stringify(parseLines(start.constraints)) !== JSON.stringify(parseLines(draft.constraints))
+  )
+    changes.constraints = constraintsToSave(draft.constraints, stored);
   if (start.projectBrief !== draft.projectBrief) changes.project_brief = draft.projectBrief;
   if (start.projectBriefStale !== draft.projectBriefStale)
     changes.project_brief_stale = draft.projectBriefStale;

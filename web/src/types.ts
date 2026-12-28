@@ -882,6 +882,16 @@ export type CoordinationBrief = {
   updated_at?: string | null;
 };
 
+/** What the daemon knows about one entry of `CoordinationBrief.constraints`, in the same order. */
+export type ConstraintMeta = {
+  id: string;
+  recorded_by?: string;
+  recorded_at?: string;
+  /** When the user sent the message it was recorded from. */
+  source_at?: string;
+  replaces?: { id: string; date?: string };
+};
+
 export type GroupTasksSummary = {
   total: number;
   done: number;
@@ -974,7 +984,15 @@ export type ContextDetailLevel = "overview" | "summary" | "full";
 export type GroupContext = {
   version?: string;
   tasks_version?: string;
-  coordination?: { brief?: CoordinationBrief | null; tasks?: Task[] };
+  coordination?: {
+    brief?: CoordinationBrief | null;
+    tasks?: Task[];
+    /** Advances with every change to the constraints. Absent from an older CCCC. */
+    constraints_rev?: number;
+    constraint_meta?: ConstraintMeta[];
+    /** Constraint ID to the user's message it came from, only where this page may show it. */
+    constraint_sources?: Record<string, string>;
+  };
   agent_states?: AgentState[];
   actors_runtime?: ActorRuntimeState[];
   attention?: ContextAttention | null;

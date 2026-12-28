@@ -38,6 +38,7 @@ pub fn routes() -> Router<AppState> {
 
 async fn context_get(
     State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
     Path(group_id): Path<String>,
     Query(query): Query<ContextQuery>,
 ) -> ApiResult {
@@ -49,7 +50,7 @@ async fn context_get(
             json!({"detail":detail}),
         ));
     }
-    call(
+    let mut response = call(
         &state,
         "context_get",
         object(json!({
@@ -58,7 +59,104 @@ async fn context_get(
             "fresh":strict_bool(query.fresh.as_deref(), "fresh")?,
         })),
     )
-    .await
+    .await?;
+    let coordination = &mut response.0["result"]["coordination"];
+    if !state.web_mode.is_read_only()
+        && principal.allows(&group_id)
+        && coordination["constraint_meta"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|row| row["source_at"].is_string()))
+        && let Some(revision) = coordination["constraints_rev"].as_u64()
+    {
+        // A Context IPC caller cannot request this join, even by claiming
+        // to be the user. Check the current Web principal at the last read.
+        let home = state.home.clone();
+        if let Ok(Ok(sources)) = tokio::task::spawn_blocking(move || {
+            constraint_sources(&home, &principal, &group_id, revision)
+        })
+        .await
+            && !sources.is_empty()
+        {
+            coordination["constraint_sources"] = Value::Object(sources);
+        }
+    }
+    Ok(response)
+}
+
+fn constraint_sources(
+    home: &cccc_core::HomeLayout,
+    principal: &Principal,
+    group_id: &str,
+    revision: u64,
+) -> std::io::Result<serde_json::Map<String, Value>> {
+    let current = cccc_core::context::ContextStore::new(home.clone())?.load_overview(group_id)?;
+    if current.constraints.revision() != revision || current.constraints.sources().is_empty() {
+        return Ok(Default::default());
+    }
+    let path = cccc_core::GroupStore::new(home.clone())?.ledger_path(group_id)?;
+    let links = cccc_core::ledger::inspect(&path, |events, positions| {
+        current
+            .constraints
+            .sources()
+            .iter()
+            .filter_map(|(id, source)| {
+                let event = events.get(*positions.get(source)?)?;
+                (event.group_id == group_id && cccc_core::context::is_direct_user_message(event))
+                    .then(|| (id.clone(), json!(source)))
+            })
+            .collect()
+    })?;
+    if principal.current(home)?.is_some_and(|p| p.allows(group_id)) {
+        Ok(links)
+    } else {
+        Ok(Default::default())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn source_links_require_the_viewers_current_access_and_the_same_list() {
+    let temp = tempfile::tempdir().expect("temporary home");
+    let home = cccc_core::HomeLayout::from_path(temp.path()).expect("home");
+    let groups = cccc_core::GroupStore::new(home.clone()).expect("groups");
+    let group = groups.create("Source links", "").expect("group").group_id;
+    let mut source = cccc_contracts::Event::new("chat.message", &group);
+    source.by = "user".into();
+    let path = groups.ledger_path(&group).expect("ledger");
+    cccc_core::ledger::append(&path, &source).expect("source");
+    let ctx = cccc_core::context::ContextStore::new(home.clone()).expect("context");
+    let op = object(
+        json!({"op":"coordination.constraint.keep","text":"A","event_id":source.id,
+        "_source_at":source.ts,"constraints_rev":0}),
+    );
+    ctx.sync(&group, &[op], None, "user", false)
+        .expect("fixture");
+    let mut principal = Principal {
+        user_id: "local".into(),
+        allowed_groups: vec![],
+        is_admin: true,
+        raw_token: String::new(),
+    };
+    let links = constraint_sources(&home, &principal, &group, 1).expect("authorized");
+    assert_eq!(links.values().collect::<Vec<_>>(), vec![&json!(source.id)]);
+    assert!(
+        constraint_sources(&home, &principal, &group, 0)
+            .expect("stale")
+            .is_empty()
+    );
+    principal.is_admin = false;
+    assert!(
+        constraint_sources(&home, &principal, &group, 1)
+            .expect("other group")
+            .is_empty()
+    );
+    principal.allowed_groups.push(group.clone());
+    principal.raw_token = "expired".into();
+    assert!(
+        constraint_sources(&home, &principal, &group, 1)
+            .expect("invalid token")
+            .is_empty()
+    );
 }
 
 #[derive(Default, serde::Deserialize)]

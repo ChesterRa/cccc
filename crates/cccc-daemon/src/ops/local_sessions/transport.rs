@@ -54,10 +54,25 @@ fn queues() -> &'static Mutex<HashMap<Key, Queue>> {
     QUEUES.get_or_init(Mutex::default)
 }
 
-pub(super) fn submit(home: &HomeLayout, mut handoff: Handoff, cancelled: &AtomicBool) -> Outcome {
+pub(super) fn submit(home: &HomeLayout, handoff: Handoff, cancelled: &AtomicBool) -> Outcome {
+    submit_with_reminder(home, handoff, cancelled, None)
+}
+
+pub(super) fn submit_with_reminder(
+    home: &HomeLayout,
+    mut handoff: Handoff,
+    cancelled: &AtomicBool,
+    reminder: Option<&str>,
+) -> Outcome {
     let Some(binding) = store::by_source(home, &handoff.source_id).ok().flatten() else {
         return Outcome::Unavailable;
     };
+    if reminder == Some(binding.revision.as_str()) {
+        handoff.text.push_str("\n\n");
+        handoff
+            .text
+            .push_str(super::super::team_rules::RECORD_PREFERENCE);
+    }
     handoff.native_session_id = binding.native_session_id;
     handoff.handoff_id = uuid::Uuid::new_v4().to_string();
     let key = (home.root().to_owned(), handoff.source_id.clone());

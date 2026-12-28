@@ -15,6 +15,9 @@ pub struct ContextDoc {
     pub updated_at: String,
     #[serde(default)]
     pub coordination: Map<String, Value>,
+    /// Persisted alongside the brief. Only its public projection belongs in a response.
+    #[serde(skip)]
+    pub constraints: super::ConstraintState,
     #[serde(default)]
     pub tasks: Vec<Map<String, Value>>,
     #[serde(default)]
@@ -53,6 +56,7 @@ impl Default for ContextDoc {
             task_id_high_water: 0,
             updated_at: utc_now(),
             coordination: Map::new(),
+            constraints: super::ConstraintState::default(),
             tasks: Vec::new(),
             agent_states: BTreeMap::new(),
             meta: Map::new(),

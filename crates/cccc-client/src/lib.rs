@@ -125,6 +125,7 @@ impl DaemonClient {
                 | "connect_send"
                 | "connect_send_files"
                 | "message_upload_preflight"
+                | "context_sync"
                 | "group_terminal_agent"
         ) && let Some(origin) = origin.filter(|value| !value.is_empty())
         {

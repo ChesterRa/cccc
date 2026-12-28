@@ -1950,6 +1950,26 @@ page.
 The daemon keeps your quick replies for each signed-in user: browsers and phones signed in as the
 same user see the same replies, and a browser on this computer that is not signed in has its own.
 
+### Preferences the Group keeps
+
+When you tell the lead how you want something done from now on, even as a question, it is asked to
+record that in the Group's constraints before it replies. A line under your message then shows the
+words it recorded, for example **Added to constraints: No Chinese in release notes**. If that is
+not what you meant, select **Remove**; **Undo** stays there until you leave the Group. When you
+change your mind, the new one takes the place of the old one, and the line names the day the old
+one was from.
+
+The lead is asked to leave out proposals you are still weighing, one-off requests and anything you
+only put on hold. This covers what you write in CCCC yourself, not messages that come in through an
+IM bridge, a voice call or another Group. It can miss something or get it wrong, so go by the line
+under your message, not by the reply. Every agent in the Group can read the constraints, and [Project
+Context](#project-context) lists them with their days. An agent that kept running through the
+update that brought this still has its earlier CCCC tools, and is not asked to record anything
+until it loads the new ones. When its work is finished, **Relaunch** an agent that CCCC runs. For a
+session of your own, follow
+[Upgrade an existing integration](local-sessions.md#upgrade-an-existing-integration), then check
+that its `cccc_coordination` tool offers `keep`.
+
 ## Project Context
 
 Open **Project Context** from the clipboard button in the Group header. The
@@ -1966,7 +1986,10 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   use Edit directly. The disclosure stays open while editing. The form puts the
   goal and constraints first; current focus and project background are optional,
   and start folded when both are empty and the background isn't marked out of
-  date. After you change the constraints,
+  date. Each constraint shows the day you said it, or the day it was recorded,
+  when CCCC knows it; a day you can select opens your message. **Remove** withdraws
+  one at once, and **Undo** stays in its place until you leave the Group. After
+  you change the constraints,
   terminal, managed and ACP agents that CCCC starts and sessions you opened on
   this computer get one line with a later message, telling them to read the
   current ones. It does not stop work in progress.

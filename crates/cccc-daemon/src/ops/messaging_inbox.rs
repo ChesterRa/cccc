@@ -279,6 +279,20 @@ fn history_event(
         && let Some(text) = delivery_text.as_mut()
     {
         let own_read = request.args.get("by").and_then(Value::as_str) == Some(actor_id);
+        if own_read
+            && event_id == event.id
+            && actor.runtime == cccc_contracts::ActorRuntime::Claude
+            && super::team_rules::preference_applies(group, actor, batch)
+            && super::team_rules::take_read(home, &group.group_id, actor, &event.id)
+            && request
+                .args
+                .get("_cccc_constraint_actions")
+                .and_then(Value::as_bool)
+                == Some(true)
+        {
+            text.push_str("\n\n");
+            text.push_str(super::team_rules::RECORD_PREFERENCE);
+        }
         let notice = own_read
             .then(|| {
                 super::mcp_identity_notice::for_read(

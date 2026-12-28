@@ -394,6 +394,7 @@
     "commitments": "Commitments",
     "constraints": "Constraints",
     "constraintsPlaceholder": "One per line, for example: Ask me before ordering",
+    "constraintsChanged": "The constraints have just changed, so nothing was saved. Copy what you wrote, cancel, then edit again.",
     "createTask": "Create task",
     "createdAt": "Created",
     "details": "Details",

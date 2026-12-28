@@ -91,6 +91,7 @@ Rules:
   objective?: string
   current_focus?: string
   constraints?: string[]
+  constraints_rev?: number
   project_brief?: string
   project_brief_stale?: boolean
 }
@@ -99,7 +100,19 @@ Rules:
 Permission: `foreman` or `user`.
 
 Notes:
-- Partial patch: only provided fields are updated. A provided `constraints` replaces the whole list.
+- Only provided fields change. Supplying `constraints`, including `[]`, replaces
+  the entire list. Supply the `constraints_rev` of the edited list to reject
+  intervening changes. An older writer can still replace the list without
+  this guard and overwrite intervening changes. Editing other fields alone
+  needs no list revision.
+- An unchanged list preserves every entry and its provenance. Reordering or
+  retaining an unchanged entry preserves its ID, dates and source. Match entire
+  strings exactly, matching equal occurrences in their previous order. A new
+  string gets a fresh ID and a recording time. Never attach an old source to a
+  different string by matching its position. Use the single-entry operation to
+  replace a specific occurrence or give it a source.
+- The existing notification compares the ordered text before and after the
+  whole batch. Metadata changes alone do not trigger a notification.
 - A committed change to `constraints` is announced to running local native sessions and
   daemon-launched PTY, managed and ACP members on their next delivery
   that has room for it, as a pointer to the current rules (see "Team-rules notice" in
@@ -118,6 +131,85 @@ Notes:
 Coordination notes (`coordination.note.add`, stored as `recent_decisions` and
 `recent_handoffs`) were removed; the op is rejected as unknown. Notes an older
 context file already holds stay in that file unchanged and are never returned.
+
+#### `coordination.constraint.keep` and `coordination.constraint.drop`
+
+```ts
+type KeepConstraint = {
+  op: "coordination.constraint.keep"
+  text: string
+  event_id?: string
+} & (
+  | { constraints_rev: number, replaces?: never }
+  | { replaces: string, constraints_rev?: never }
+)
+
+type DropConstraint = {
+  op: "coordination.constraint.drop"
+  constraint_id: string
+  event_id?: string
+}
+```
+
+These operations require an explicit `by` identifying the user or the Group's
+current foreman. Peers, system writers and Chet cannot perform either action.
+Whole-list callers keep their existing access under the local IPC trust
+boundary. When a whole-list edit carries a verified Chet origin, the
+service is the writer of new entries. It cannot attach a source message
+or mark a removal as a personal withdrawal.
+
+- To add, append one nonblank requirement using the current list revision.
+  To replace, supply the current ID in `replaces` and keep that position. The
+  replacement gets a fresh ID and refers to its immediate predecessor. A drop
+  removes only the indicated current ID. It never reinstates a predecessor.
+- A foreman MUST supply the full `event_id` of the user's instruction for
+  each keep or drop. The daemon checks the target Group, direct user
+  authorship, addressing to this foreman and visibility in this Actor generation.
+  A member present at reset or import may use messages after that boundary.
+  Subsequent removal and re-creation start a new Actor generation.
+  Where an older Group has no recorded join, the same history available
+  through an exact message read applies, subject to the import boundary.
+  A local member's stdio MCP binds single-entry edits to its launch Group,
+  Actor and, when available, generation, including raw Context batches.
+  Exclude forwarded and cross-Group copies, imported history and assistant
+  answers. A message may settle more than one requirement. Its existence
+  alone does not establish consent to share its contents.
+- A direct user edit or removal needs no message. A user restoring an entry
+  may reference their own still-available direct message in this Group. Restore
+  by adding with the revision returned by the removal, even when the prior
+  entry had no source. Assign a fresh ID. A stale undo MUST NOT overwrite
+  intervening changes.
+- A single-entry replacement or removal, or a user edit removing a
+  sourced entry from the whole list, retires its source for future
+  foreman `keep` operations in this Group. The same message cannot authorize another addition or
+  replacement by a foreman, even after a fresh read or daemon restart.
+  Other active entries from that message remain intact. The user can still
+  undo the removal. This check matches a source ID. It cannot recognize
+  equivalent wording in a different message or an unsourced whole-list edit.
+- Persist only the retired source ID for this check, in the same private
+  state and the same write as the removal. A dry run or rejected edit MUST
+  NOT retire a source. Never include retired IDs in public projections,
+  ledger changes, error details or Group copies.
+- Share only the lasting requirement the user authorized this Group to know.
+  A clear preference can be phrased as a question. Open proposals, temporary
+  holds and one-time permissions stay with their work. A summary grants no
+  wider authority. The daemon checks provenance and permissions. The caller
+  remains responsible for scope and meaning.
+- IDs are opaque and never reused within the Group. `constraints_rev` is a
+  nonnegative integer, initially zero. Each operation changing the list or
+  replacing an entry advances it under the Context lock, even when the last
+  entry is removed. Other Context edits leave it unchanged. Validate against
+  the in-memory result of earlier operations in the same batch.
+- Keep the entries, revision, per-entry metadata and private source mapping
+  together in the same atomic Context file write. A read MUST NOT write IDs
+  or dates to disk. Existing strings remain addressable and keep unknown
+  provenance until explicitly changed. Only the daemon derives authors,
+  dates and predecessor metadata.
+- Reject malformed or missing guards with `invalid_args`, a stale revision
+  or noncurrent target with `version_conflict`, and an unauthorized writer
+  with `permission_denied`. Return `event_not_found` for an ineligible
+  or unavailable source, including a retired source on a foreman keep.
+  Reject the entire batch before writing any payload.
 
 ### 3.2 Tasks
 
@@ -450,7 +542,8 @@ Rules:
 
 Rules:
 - If `if_version` is provided and does not match the current context version hash, the entire batch MUST be rejected with error code `version_conflict`.
-- If `if_version` is omitted, no version check is performed.
+- Omitting `if_version` skips the whole-Context check only. Constraint guards
+  in §3.1 and task guards in §3.2 still apply.
 
 ## 5. Dry Run
 
@@ -459,6 +552,15 @@ If `context_sync.args.dry_run == true`, the daemon MUST NOT persist changes and 
 ## 6. Result Notes
 
 `context_sync` returns `changes: Array<{ index, op, detail }>` where `detail` is intended for logs/UI. SDKs SHOULD NOT parse `detail` as a stable machine contract.
+
+A successful non-dry-run batch writing constraints returns the final
+`constraints_rev` at the top level, including after removal of the last entry.
+The `context.sync` event is a refresh signal. Its changes and details
+MUST NOT expose source IDs or private message text. Constraint errors also
+omit private content and source IDs. A dry run returns no
+committed revision and sends no change notice. After an I/O error or an
+uncertain response, reload before deciding what happened. Never refresh the
+guard on an earlier request and replay it without a new decision.
 
 A `task.create` entry also carries `task_id`: the task the operation created or,
 for a replayed `client_request_id`, the existing task, with `replayed: true`.

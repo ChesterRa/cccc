@@ -9,7 +9,7 @@ use crate::ToolCallError;
 use crate::router::daemon;
 
 const RECOVERY_TOKEN_BUDGET: usize = 1_100;
-const PRIORITY_CONSTRAINTS: usize = 6;
+const CONSTRAINT_ALLOWANCE: usize = 2 * 1024;
 const STALE_AFTER_SECONDS: i64 = 20 * 60;
 const MAX_LISTED_SKILLS: usize = 8;
 const MAX_RECOMMENDED_ENTRIES: usize = 24;
@@ -469,37 +469,97 @@ fn build_recovery_pack(context: &Map<String, Value>, actor_id: &str, now: DateTi
         },
         "context_hygiene": hygiene,
     });
-    fit_constraints(pack, brief.and_then(|value| value.get("constraints")))
+    fit_constraints(
+        pack,
+        brief.and_then(|value| value.get("constraints")),
+        coordination.and_then(|value| value.get("constraint_meta")),
+    )
 }
 
-/// Standing rules outrank the rest of the pack, which is trimmed to keep them.
-/// Rules that still do not fit leave whole, behind an explicit omission notice:
-/// never turn a partial constraint into an apparently complete instruction.
-fn fit_constraints(pack: Value, constraints: Option<&Value>) -> Value {
-    let packed = fit_priority_constraints(pack, constraints);
-    // Spend only spare room on the rest. Never drop a task or an agent
-    // note just to replace the omission notice.
-    if array_len(constraints) > PRIORITY_CONSTRAINTS {
-        let mut complete = packed.clone();
-        set_constraints(&mut complete, full_constraints(constraints, usize::MAX));
-        if estimate_tokens(&complete) <= RECOVERY_TOKEN_BUDGET {
-            return complete;
-        }
-    }
-    packed
-}
-
-fn fit_priority_constraints(mut pack: Value, constraints: Option<&Value>) -> Value {
-    for count in (1..=PRIORITY_CONSTRAINTS).rev() {
-        let mut candidate = pack.clone();
-        set_constraints(&mut candidate, full_constraints(constraints, count));
-        shrink_recovery_pack(&mut candidate);
-        if estimate_tokens(&candidate) <= RECOVERY_TOKEN_BUDGET {
-            return candidate;
-        }
-    }
-    set_constraints(&mut pack, full_constraints(constraints, 0));
+/// Budget the work and Actor state first. Give constraints their own space
+/// plus whatever those previews left unused. Measure serialized bytes,
+/// including escapes, dates, the explanation and any omission notice.
+fn fit_constraints(
+    mut pack: Value,
+    constraints: Option<&Value>,
+    metadata: Option<&Value>,
+) -> Value {
     shrink_recovery_pack(&mut pack);
+    let budget =
+        CONSTRAINT_ALLOWANCE + (RECOVERY_TOKEN_BUDGET * 4).saturating_sub(pack.to_string().len());
+    let dates = metadata.and_then(Value::as_array);
+    let rules = constraints
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, value)| {
+            let text = value.as_str()?.trim();
+            let date = dates.and_then(|m| m.get(i)).and_then(|m| {
+                m["source_at"]
+                    .as_str()
+                    .or_else(|| m["recorded_at"].as_str())
+            });
+            (!text.is_empty()).then_some((text, date))
+        })
+        .collect::<Vec<_>>();
+    if rules.is_empty() {
+        pack["coordination_brief"]["constraints"] = json!([]);
+        return pack;
+    }
+    let block = |count: usize| {
+        let (mut texts, dates): (Vec<_>, Vec<_>) = rules[..count].iter().copied().unzip();
+        let left = rules.len() - count;
+        let notice;
+        if left != 0 {
+            notice = format!(
+                "({left} constraints omitted; read the full list via cccc_context_get before acting)"
+            );
+            texts.push(&notice);
+        }
+        let mut fields = json!({
+            "constraints":texts,
+            "constraint_guidance":crate::context_projection::CONSTRAINT_GUIDANCE,
+        });
+        if dates.iter().any(Option::is_some) {
+            fields["constraint_dates"] = json!(dates);
+        }
+        fields
+    };
+    // Bound the input to each serialization, even with a very large first rule.
+    let mut remaining = budget;
+    let mut hi = rules
+        .iter()
+        .take_while(|(text, _)| {
+            if let Some(spare) = remaining.checked_sub(text.len()) {
+                remaining = spare;
+                true
+            } else {
+                false
+            }
+        })
+        .count();
+    // Dropping the omission notice can make the complete list smaller.
+    // All incomplete prefixes grow monotonically.
+    let mut lo = 0;
+    if hi == rules.len() && block(hi).to_string().len() <= budget {
+        lo = hi;
+    } else {
+        hi = hi.min(rules.len() - 1);
+        while lo < hi {
+            let mid = (lo + hi).div_ceil(2);
+            if block(mid).to_string().len() <= budget {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+    }
+    if let (Some(brief), Value::Object(fields)) =
+        (pack["coordination_brief"].as_object_mut(), block(lo))
+    {
+        brief.extend(fields);
+    }
     pack
 }
 
@@ -1029,30 +1089,6 @@ fn trimmed_value(value: Option<&Value>, max_chars: usize) -> Value {
     ))
 }
 
-fn set_constraints(pack: &mut Value, items: Vec<Value>) {
-    pack["coordination_brief"]["constraints"] = Value::Array(items);
-}
-
-fn full_constraints(value: Option<&Value>, max_items: usize) -> Vec<Value> {
-    let mut items = value
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| {
-            let text = string_value(Some(item)).unwrap_or_default();
-            (!text.is_empty()).then_some(Value::String(text))
-        })
-        .collect::<Vec<_>>();
-    if items.len() > max_items {
-        let extra = items.len() - max_items;
-        items.truncate(max_items);
-        items.push(Value::String(format!(
-            "({extra} constraints omitted; read the full list via cccc_context_get before acting)"
-        )));
-    }
-    items
-}
-
 fn trimmed_list(value: Option<&Value>, max_items: usize, max_chars: usize) -> Vec<Value> {
     value
         .and_then(Value::as_array)
@@ -1250,11 +1286,11 @@ mod tests {
 
     #[test]
     fn extra_rules_must_not_displace_a_task_or_a_note() {
-        let mut pack = json!({"coordination_brief": {}, "tasks":{"attention":[
+        let pack = json!({"coordination_brief": {}, "tasks":{"attention":[
             {"id":"T1"}, {"id":"T2","notes":"x".repeat(2_000)}
         ]}});
-        let rules = json!(["a", "b", "c", "d", "e", "f", "y".repeat(2_500), "h"]);
-        let result = fit_constraints(pack.clone(), Some(&rules));
+        let rules = json!(["a", "b", "c", "d", "e", "f", "y".repeat(5_000), "h"]);
+        let result = fit_constraints(pack.clone(), Some(&rules), None);
         assert_eq!(result["tasks"], pack["tasks"]);
         let shown = &result["coordination_brief"]["constraints"];
         assert_eq!(
@@ -1262,18 +1298,20 @@ mod tests {
             "(2 constraints omitted; read the full list via cccc_context_get before acting)"
         );
         assert!(estimate_tokens(&result) <= RECOVERY_TOKEN_BUDGET);
-        set_constraints(&mut pack, full_constraints(Some(&rules), usize::MAX));
-        assert!(estimate_tokens(&pack) > RECOVERY_TOKEN_BUDGET);
+        assert!(rules.to_string().len() > RECOVERY_TOKEN_BUDGET * 4);
     }
 
     #[test]
-    fn standing_rules_outrank_the_rest_of_the_pack() {
+    fn a_busy_actor_keeps_tasks_and_gets_more_than_six_rules() {
         let rules = json!([
             "Only the user pushes",
             "Relay messages sent only to the foreman",
             "Do not restart the user's services",
             "GitHub actions are the user's",
             "A parked task stays parked",
+            "Review together",
+            "Do not interrupt the session",
+            "Keep this eighth one",
         ]);
         // Many small attention rows sit just under the budget, as for a busy agent. Trimming
         // only for the omission notice would free too little for any rule.
@@ -1286,10 +1324,39 @@ mod tests {
                 .push(row.clone());
         }
 
-        let pack = fit_constraints(pack, Some(&rules));
+        let before = pack["tasks"].clone();
+        let meta = json!([{},{"source_at":"2026-12-28T09:10:00Z","recorded_at":"2026-12-28T10:00:00Z"},
+                          {"recorded_at":"2026-12-28T11:00:00Z"}]);
+        let pack = fit_constraints(pack, Some(&rules), Some(&meta));
+        assert_eq!(pack["tasks"], before);
+        let brief = &pack["coordination_brief"];
+        assert_eq!(brief["constraints"], rules);
+        assert_eq!(
+            brief["constraint_dates"],
+            json!([
+                null,
+                "2026-12-28T09:10:00Z",
+                "2026-12-28T11:00:00Z",
+                null,
+                null,
+                null,
+                null,
+                null
+            ])
+        );
+        assert_eq!(
+            brief["constraint_guidance"],
+            crate::context_projection::CONSTRAINT_GUIDANCE
+        );
+        assert!(brief.to_string().len() <= CONSTRAINT_ALLOWANCE);
+    }
 
+    #[test]
+    fn a_light_pack_can_still_carry_one_rule_longer_than_the_allowance() {
+        let rules = json!(["x".repeat(2180)]);
+        let pack = fit_constraints(json!({"coordination_brief":{}}), Some(&rules), None);
         assert_eq!(pack["coordination_brief"]["constraints"], rules);
-        assert!(estimate_tokens(&pack) <= RECOVERY_TOKEN_BUDGET);
+        assert!(pack["coordination_brief"].get("constraint_dates").is_none());
     }
 
     #[test]
@@ -1301,7 +1368,7 @@ mod tests {
             context.get_mut("coordination").expect("valid test fixture")["brief"]["updated_at"] =
                 json!("2026-08-07T10:43:13Z");
             let pack = build_recovery_pack(&context, "peer1", Utc::now());
-            assert!(estimate_tokens(&pack) <= RECOVERY_TOKEN_BUDGET);
+            assert!(estimate_tokens(&pack) <= RECOVERY_TOKEN_BUDGET + CONSTRAINT_ALLOWANCE / 4);
             assert_eq!(
                 pack["coordination_brief"]["updated_at"],
                 "2026-08-07T10:43:13Z"
@@ -1714,12 +1781,9 @@ mod tests {
         assert_eq!(tasks["attention"][0]["id"], "T10");
         assert_eq!(tasks["attention"][1]["id"], "T9");
 
-        // Long rules and task notes leave room for only one step in the preview.
-        context["coordination"]["brief"]["constraints"] = json!(vec![
-            "保留接手人的原始说明。"
-                .repeat(14);
-            PRIORITY_CONSTRAINTS
-        ]);
+        // Long rules must not displace a step in the preview.
+        context["coordination"]["brief"]["constraints"] =
+            json!(vec!["保留接手人的原始说明。".repeat(14); 6]);
         for task in context["coordination"]["tasks"]
             .as_array_mut()
             .expect("tasks")
@@ -1727,12 +1791,15 @@ mod tests {
             task["notes"] = json!("按记录核对。".repeat(40));
         }
         let tight = build_recovery_pack(&context, "writer", Utc::now());
-        assert!(estimate_tokens(&tight) <= RECOVERY_TOKEN_BUDGET);
+        assert!(estimate_tokens(&tight) <= RECOVERY_TOKEN_BUDGET + CONSTRAINT_ALLOWANCE / 4);
+        context["coordination"]["brief"]["constraints"] = json!([]);
+        let without = build_recovery_pack(&context, "writer", Utc::now());
+        assert_eq!(tight["tasks"], without["tasks"]);
         let first = &tight["tasks"]["assigned_active"][0];
         assert_eq!(first["id"], "T6");
         assert_eq!(
-            first["checklist"],
-            json!([{"text":"review","status":"in_progress"}])
+            first["checklist"][0],
+            json!({"text":"review","status":"in_progress"})
         );
         assert_eq!(tight["tasks"]["attention"][0]["id"], "T10");
 

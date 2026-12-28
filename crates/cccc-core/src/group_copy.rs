@@ -115,6 +115,7 @@ pub fn export(store: &GroupStore, group_id: &str) -> io::Result<(Vec<u8>, Manife
     let members = group.actors.clone();
     scrub_group(&mut group);
     let mut files = collect_files(&store.group_dir(group_id)?)?;
+    strip_local_constraint_links(&mut files)?;
     // The Group file and its ledger are read separately, without the daemon's
     // locks. A member changed in between, by a runtime switch or otherwise,
     // would leave a copy whose members do not match its history.
@@ -246,6 +247,7 @@ pub fn import(
     }
     sanitize_import_profiles(store, &mut group)?;
     let mut files = package.files;
+    strip_local_constraint_links(&mut files)?;
     let identity_changes = source_group_id != final_group_id || old_scope != group.active_scope_key;
     // Outer ZIP entries have already been expanded into memory. Charge each
     // nested gzip member's decoded bytes to that same total as well.
@@ -586,6 +588,15 @@ fn collect_dir(
     Ok(())
 }
 
+fn strip_local_constraint_links(files: &mut HashMap<String, Vec<u8>>) -> io::Result<()> {
+    for (name, bytes) in files {
+        if unicase::eq(name.as_str(), "context/context.yaml") {
+            crate::context::without_constraint_sources(bytes)?;
+        }
+    }
+    Ok(())
+}
+
 fn excluded(relative: &str, _is_dir: bool) -> bool {
     // Sensitive names are ASCII. Unicode case folding also catches aliases on
     // case-insensitive filesystems without rejecting unrelated Unicode names.
@@ -632,7 +643,7 @@ fn excluded(relative: &str, _is_dir: bool) -> bool {
         || name.ends_with(".tmp")
         // Atomic writes of group.yaml and Group state use .tmp-prefixed files.
         // They can contain unredacted credentials while a copy is collected.
-        || (parts.len() == 1 || parts.len() == 2 && parts[0] == "state")
+        || (parts.len() == 1 || parts.len() == 2 && matches!(parts[0], "state" | "context"))
             && name.starts_with(".tmp")
         || parts.iter().any(|part| part.starts_with(".deleting-"))
         || [
@@ -1572,6 +1583,44 @@ mod tests {
                 .expect("original pins")
                 .as_slice(),
             pins
+        );
+    }
+
+    #[test]
+    fn copies_preserve_constraint_ids_but_never_source_links_or_withdrawals() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = crate::HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let store = GroupStore::new(home).expect("store");
+        let group = store.create("copy", "").expect("group");
+        let source = store
+            .group_dir(&group.group_id)
+            .expect("source")
+            .join("context");
+        fs::create_dir_all(&source).expect("context dir");
+        let fixture = br#"{"coordination":{"brief":{"constraints":["English"]}},"constraint_state":{"revision":2,"entries":[{"id":"active"}],"sources":{"active":"original"},"retired":["withdrawn"]}}"#;
+        fs::write(source.join("context.yaml"), fixture).expect("context");
+        fs::write(source.join(".tmp-test"), fixture).expect("in-flight write");
+        let check = |content: &[u8]| {
+            let value: serde_json::Value = serde_yaml::from_slice(content).expect("context");
+            let state = &value["constraint_state"];
+            assert_eq!(state["entries"][0]["id"], "active");
+            assert_eq!(state["revision"], 2);
+            assert!(state.get("sources").is_none());
+            assert!(state.get("retired").is_none());
+            assert_eq!(value["coordination"]["brief"]["constraints"][0], "English");
+        };
+        let (bytes, _, _) = export(&store, &group.group_id).expect("export");
+        let package = read_package(&bytes).expect("package");
+        check(&package.files["context/context.yaml"]);
+        assert!(!package.files.contains_key("context/.tmp-test"));
+        let injected =
+            package_with_extra_file(&store, &group.group_id, "context/context.yaml", fixture);
+        let imported = import(&store, &injected, "", "").expect("import");
+        let target = store.group_dir(&imported.group_id).expect("copied group");
+        check(&fs::read(target.join("context/context.yaml")).expect("copied context"));
+        assert_eq!(
+            fs::read(source.join("context.yaml")).expect("original"),
+            fixture
         );
     }
 

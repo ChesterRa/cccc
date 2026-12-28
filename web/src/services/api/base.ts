@@ -2,6 +2,7 @@ import type {
   AgentState,
   ActorRuntimeState,
   BacklogSource,
+  ConstraintMeta,
   ContextDetailLevel,
   GroupContext,
   GroupPresentation,
@@ -605,6 +606,43 @@ function normalizeBoardEntries(value: unknown): TaskBoardEntry[] | undefined {
   return items.filter((item): item is string | Task => item !== null);
 }
 
+function normalizeConstraintMeta(value: unknown): ConstraintMeta[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const entries: ConstraintMeta[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const id = asString(record?.id).trim();
+    // One unreadable entry would move every later one to the wrong constraint.
+    if (!record || !id) return undefined;
+    const replaced = asRecord(record.replaces);
+    entries.push({
+      id,
+      recorded_by: asOptionalString(record.recorded_by) ?? undefined,
+      recorded_at: asOptionalString(record.recorded_at) ?? undefined,
+      source_at: asOptionalString(record.source_at) ?? undefined,
+      ...(replaced
+        ? {
+            replaces: {
+              id: asString(replaced.id),
+              date: asOptionalString(replaced.date) ?? undefined,
+            },
+          }
+        : {}),
+    });
+  }
+  return entries;
+}
+
+function normalizeConstraintSources(value: unknown): Record<string, string> | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  return Object.fromEntries(
+    Object.entries(record).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1],
+    ),
+  );
+}
+
 export function normalizeContext(raw: unknown): GroupContext {
   const record = asRecord(raw) ?? {};
   const coordination = asRecord(record.coordination) ?? {};
@@ -635,7 +673,11 @@ export function normalizeContext(raw: unknown): GroupContext {
         ? {
             objective: asString(briefRecord.objective),
             current_focus: asString(briefRecord.current_focus),
-            constraints: asStringArray(briefRecord.constraints),
+            // As stored, one for one: their details go by position, and saving the list back
+            // keeps an entry's origin only while its words are exactly the same.
+            constraints: Array.isArray(briefRecord.constraints)
+              ? briefRecord.constraints.map(asString)
+              : [],
             project_brief: asString(briefRecord.project_brief),
             project_brief_stale: !!briefRecord.project_brief_stale,
             updated_by: asOptionalString(briefRecord.updated_by),
@@ -643,6 +685,10 @@ export function normalizeContext(raw: unknown): GroupContext {
           }
         : null,
       tasks,
+      constraints_rev:
+        typeof coordination.constraints_rev === "number" ? coordination.constraints_rev : undefined,
+      constraint_meta: normalizeConstraintMeta(coordination.constraint_meta),
+      constraint_sources: normalizeConstraintSources(coordination.constraint_sources),
     },
     agent_states: agentStates,
     actors_runtime: actorsRuntime,

@@ -1220,6 +1220,82 @@
   overflow-wrap: anywhere;
 }
 
+/* What the lead recorded from your message for the whole Group, under it on your side. The
+   message keeps its own width there, so a longer line below does not pull it to the left. */
+:root[data-ui-style="lcd"] .lcd-row:has([data-message-constraints]) .lcd-row-content {
+  width: fit-content;
+  margin-left: auto;
+}
+
+:root[data-ui-style="lcd"] [data-message-constraints] {
+  margin-top: 0.5rem;
+  color: var(--lcd-dim);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+:root[data-ui-style="lcd"] [data-constraint-line] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 1.5ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui-style="lcd"] [data-message-constraints] [data-constraint-line] {
+  justify-content: flex-end;
+}
+
+/* The same underlined key as .lcd-row-jump. */
+:root[data-ui-style="lcd"] :is([data-constraint-key], button[data-constraint-day]) {
+  color: var(--lcd-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  white-space: nowrap;
+}
+
+:root[data-ui-style="lcd"]
+  :is([data-constraint-key], button[data-constraint-day]):hover:not([aria-disabled="true"]) {
+  background: var(--lcd-sel-bg);
+  color: var(--lcd-sel-fg);
+}
+
+:root[data-ui-style="lcd"] [data-constraint-key][aria-disabled="true"] {
+  color: var(--lcd-muted);
+}
+
+:root[data-ui-style="lcd"] [data-constraint-problem] {
+  flex-basis: 100%;
+  color: var(--lcd-danger);
+}
+
+:root[data-ui-style="lcd"] [data-message-constraints] [data-constraint-problem] {
+  text-align: right;
+}
+
+/* A finger needs more height than one line has. The key takes it from the space around it, and
+   two lines leave that much room between their keys. */
+@media (pointer: coarse) {
+  :root[data-ui-style="lcd"] :is([data-constraint-key], button[data-constraint-day]) {
+    min-height: 36px;
+    margin-block: -8px;
+    text-align: start;
+  }
+
+  :root[data-ui-style="lcd"] [data-message-constraints] {
+    margin-top: 0;
+  }
+
+  :root[data-ui-style="lcd"] [data-message-constraints] [data-constraint-line] {
+    padding-block: 8px;
+  }
+
+  :root[data-ui-style="lcd"] [data-message-constraints] [data-constraint-key] {
+    text-align: end;
+  }
+}
+
 /* The body font choice changes message text only; the controls around it keep the interface
    face, and code keeps monospace. */
 :root[data-ui-style="lcd"]

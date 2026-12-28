@@ -7,6 +7,30 @@ use crate::RequestContext;
 use serde_json::{Map, Value, json};
 
 #[test]
+fn a_local_constraint_writer_is_bound_to_its_launch_group_and_generation() {
+    let mut args = json!({"group_id":"g_target","by":"lead"})
+        .as_object()
+        .expect("params")
+        .clone();
+    for (group, actor) in [
+        (Some("g_source"), Some("lead")),
+        (None, Some("lead")),
+        (Some("g_target"), Some("user")),
+        (Some("g_target"), None),
+    ] {
+        assert!(super::bind_constraint_writer(&mut args, group, actor, None).is_err());
+    }
+    super::bind_constraint_writer(
+        &mut args,
+        Some("g_target"),
+        Some("lead"),
+        Some("current".into()),
+    )
+    .expect("current launch");
+    assert_eq!(args["_cccc_constraint_generation"], "current");
+}
+
+#[test]
 fn group_terminal_uses_the_bound_session_instead_of_tool_arguments() {
     use cccc_contracts::{
         group_terminal::{CHET_INSTANCE_ARG, MEMBER_GENERATION_ARG, MEMBER_INSTANCE_ARG},
@@ -182,6 +206,43 @@ async fn message_tools_reject_model_supplied_im_provenance() {
 }
 
 #[test]
+fn only_internal_read_traffic_reports_constraint_tool_support() {
+    for op in [
+        "context_get",
+        "message_history",
+        "inbox_read",
+        "task_list",
+        "inbox_peek",
+        "capability_state",
+        "context_sync",
+        "send",
+        "reply",
+        "connect_send",
+        "tracked_send",
+    ] {
+        let mut args =
+            json!({"_cccc_native_binding":{"actor_id":"lead"},"_cccc_constraint_actions":"forged"})
+                .as_object()
+                .expect("input")
+                .clone();
+        super::mark_constraint_tools(op, &mut args);
+        if matches!(
+            op,
+            "context_get"
+                | "message_history"
+                | "inbox_read"
+                | "task_list"
+                | "inbox_peek"
+                | "capability_state"
+        ) {
+            assert_eq!(args["_cccc_constraint_actions"], true);
+        } else {
+            assert!(!args.contains_key("_cccc_constraint_actions"));
+        }
+    }
+}
+
+#[test]
 fn exact_native_history_identifies_this_server_not_the_supplied_value() {
     let mut args = json!({"event_id":"event", "_cccc_mcp_identity":{"version":"forged"}})
         .as_object()
@@ -192,6 +253,7 @@ fn exact_native_history_identifies_this_server_not_the_supplied_value() {
 
     super::apply_mcp_identity("cccc_message_history", &mut args, false);
     assert!(!args.contains_key("_cccc_mcp_identity"));
+    assert!(!args.contains_key("_cccc_constraint_actions"));
     args.remove("event_id");
     super::apply_mcp_identity("cccc_message_history", &mut args, true);
     assert!(!args.contains_key("_cccc_mcp_identity"));

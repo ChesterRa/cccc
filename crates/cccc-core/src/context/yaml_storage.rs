@@ -117,6 +117,7 @@ fn load_with_tasks(paths: &ContextPaths, include_tasks: bool) -> io::Result<Cont
         }
     };
     let coordination = object_field("coordination")?;
+    let constraints = super::ConstraintState::load(&context, &coordination)?;
     let meta = object_field("meta")?;
     let version = VersionState::load(paths)?;
     let tasks = if include_tasks {
@@ -133,6 +134,7 @@ fn load_with_tasks(paths: &ContextPaths, include_tasks: bool) -> io::Result<Cont
             .max(super::task_apply::maximum_task_number(&tasks)),
         updated_at: String::new(),
         coordination,
+        constraints,
         tasks,
         agent_states: yaml_files::load_agents(&paths.agents_file)?,
         meta,
@@ -145,7 +147,9 @@ pub(super) fn persist_diff(
     after: &ContextDoc,
 ) -> io::Result<VersionState> {
     fs::create_dir_all(&paths.tasks_dir)?;
-    let context_changed = before.coordination != after.coordination || before.meta != after.meta;
+    let context_changed = before.coordination != after.coordination
+        || before.constraints != after.constraints
+        || before.meta != after.meta;
     let tasks_changed =
         before.tasks != after.tasks || before.task_id_high_water != after.task_id_high_water;
     let agents_changed = before.agent_states != after.agent_states;
@@ -177,10 +181,9 @@ pub(super) fn persist_diff(
 }
 
 pub(super) fn write_context(paths: &ContextPaths, document: &ContextDoc) -> io::Result<()> {
-    write_yaml(
-        &paths.context_file,
-        &json!({"coordination":document.coordination,"meta":document.meta}),
-    )
+    let mut payload = json!({"coordination":document.coordination,"meta":document.meta});
+    document.constraints.store(&mut payload);
+    write_yaml(&paths.context_file, &payload)
 }
 
 pub(super) fn touch_updated_at(document: &mut ContextDoc) {
@@ -192,6 +195,51 @@ mod tests {
     use super::*;
     use crate::context::{ContextStore, apply::apply_all};
     use crate::{GroupStore, HomeLayout};
+
+    #[test]
+    fn reading_legacy_constraints_creates_no_dates_or_writes_and_edits_retain_existing_ids() {
+        let temp = tempfile::tempdir().expect("fixture");
+        let home = HomeLayout::from_path(temp.path()).expect("home");
+        let groups = GroupStore::new(home.clone()).expect("groups");
+        let id = groups.create("legacy", "").expect("create").group_id;
+        let paths = ContextPaths::new(&groups.group_dir(&id).expect("group"));
+        write_yaml(
+            &paths.context_file,
+            &json!({"coordination":{"brief":{"constraints":[" first ","second"],
+            "updated_at":"2025-01-04T04:30:00Z"}}}),
+        )
+        .expect("old brief");
+        let original = fs::read(&paths.context_file).expect("original");
+        let metadata = || {
+            let mut view = serde_json::Map::new();
+            load(&paths).expect("read").constraints.project(&mut view);
+            view
+        };
+        let before = metadata();
+        assert_eq!(before["constraints_rev"], 0);
+        let first = &before["constraint_meta"][0];
+        assert!(first["id"].is_string());
+        assert_eq!(first.as_object().expect("entry").len(), 1);
+        assert_eq!(fs::read(&paths.context_file).expect("read-only"), original);
+        let op = json!({"op":"coordination.brief.update","constraints":["new"," first "],"constraints_rev":0});
+        ContextStore::new(home)
+            .expect("context")
+            .sync(
+                &id,
+                &[op.as_object().expect("edit").clone()],
+                None,
+                "user",
+                false,
+            )
+            .expect("edit");
+        let after = metadata();
+        assert_eq!(after["constraint_meta"][1], *first);
+        assert!(after["constraint_meta"][0]["recorded_at"].is_string());
+        assert_ne!(
+            after["constraint_meta"][0]["id"],
+            before["constraint_meta"][1]["id"]
+        );
+    }
 
     #[test]
     fn failed_create_batches_retry_without_dangling_refs_across_id_widths() {

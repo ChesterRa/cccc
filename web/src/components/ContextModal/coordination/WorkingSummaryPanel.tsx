@@ -1,6 +1,13 @@
 import { useTranslation } from "react-i18next";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ChevronDownIcon } from "../../Icons";
+import { ConstraintList } from "../../../features/constraints/ConstraintList";
+import { constraintRows } from "../../../features/constraints/rows";
+import type { ConstraintEntry } from "../../../features/constraints/entries";
+import {
+  useConstraintStore,
+  type RemovedConstraint,
+} from "../../../features/constraints/useConstraintStore";
 import type { CoordinationBrief } from "../../../types";
 import { classNames } from "../../../utils/classNames";
 import { noteTimestamp, type BriefDraft, type ContextTranslator } from "../model";
@@ -12,10 +19,18 @@ interface AttentionCounts {
   pendingHandoffs: number;
 }
 
+const NONE_REMOVED: RemovedConstraint[] = [];
+
 interface WorkingSummaryPanelProps {
   tr: ContextTranslator;
   ui: ContextModalUi;
+  groupId: string;
+  readOnly: boolean;
+  /** Whether the Group has been read: until then an empty brief is only an unknown one. */
+  loaded: boolean;
   brief: CoordinationBrief | null;
+  /** The entries of `brief.constraints`, with what is known about each. */
+  constraints: ConstraintEntry[];
   tasksSummary: { active?: number };
   attentionCounts: AttentionCounts;
   unassignedCount: number;
@@ -27,12 +42,18 @@ interface WorkingSummaryPanelProps {
   onCancelBriefEdit: () => void;
   onSaveBrief: () => void;
   onBriefDraftChange: (updater: (prev: BriefDraft) => BriefDraft) => void;
+  /** Shows the user's message a constraint came from. */
+  onOpenMessage?: (eventId: string) => void;
 }
 
 export function WorkingSummaryPanel({
   tr,
   ui,
+  groupId,
+  readOnly,
+  loaded,
   brief,
+  constraints,
   editingBrief,
   briefDraft,
   briefUnsaved,
@@ -41,6 +62,7 @@ export function WorkingSummaryPanel({
   onCancelBriefEdit,
   onSaveBrief,
   onBriefDraftChange,
+  onOpenMessage,
 }: WorkingSummaryPanelProps) {
   const { i18n } = useTranslation("modals");
   const [summaryExpanded, setSummaryExpanded] = useState(false);
@@ -60,7 +82,11 @@ export function WorkingSummaryPanel({
   const hasOverview = Boolean(
     brief?.objective || brief?.current_focus || brief?.project_brief_stale,
   );
-  const hasSummary = Boolean(brief?.project_brief || brief?.constraints?.length);
+  const withdrawn = useConstraintStore((state) =>
+    state.groupId === groupId ? state.removed : NONE_REMOVED,
+  );
+  const rows = useMemo(() => constraintRows(constraints, withdrawn), [constraints, withdrawn]);
+  const hasSummary = Boolean(brief?.project_brief || rows.length);
 
   const summarySection = (
     <section id={summaryId} hidden={!summaryOpen} className="min-w-0">
@@ -68,7 +94,7 @@ export function WorkingSummaryPanel({
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              {!editingBrief && !hasSummary ? (
+              {loaded && !editingBrief && !hasSummary ? (
                 <p className={classNames("text-sm", ui.subtleTextClass)}>
                   {tr(
                     "context.emptySummaryHint",
@@ -226,21 +252,18 @@ export function WorkingSummaryPanel({
             </div>
           ) : !hasSummary ? null : (
             <div className="mt-3 space-y-3">
-              {brief?.constraints?.length ? (
+              {rows.length ? (
                 <div>
                   <div className={classNames("text-xs font-medium", ui.mutedTextClass)}>
                     {tr("context.constraints", "Constraints")}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {brief.constraints.map((constraint, index) => (
-                      <span
-                        key={`${constraint}-${index}`}
-                        data-goal-constraint
-                        className="text-xs text-[var(--color-text-secondary)]"
-                      >
-                        {constraint}
-                      </span>
-                    ))}
+                    <ConstraintList
+                      groupId={groupId}
+                      rows={rows}
+                      readOnly={readOnly}
+                      onOpenMessage={onOpenMessage}
+                    />
                   </div>
                 </div>
               ) : null}
@@ -306,7 +329,7 @@ export function WorkingSummaryPanel({
             />
           </button>
           {editingBrief ? null : (
-            <button type="button" onClick={editBrief} data-goal-edit-key>
+            <button type="button" onClick={editBrief} disabled={!loaded} data-goal-edit-key>
               {tr("context.editButton", "Edit")}
             </button>
           )}

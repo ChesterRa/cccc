@@ -59,6 +59,7 @@ fn host_client_does_not_inherit_an_assistant_origin() {
         "connect_send",
         "connect_send_files",
         "message_upload_preflight",
+        "context_sync",
     ] {
         let mut assistant_request = request(op);
         assistant.apply_voice_origin(&mut assistant_request, Some("fixture-origin".into()));

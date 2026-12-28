@@ -1340,6 +1340,19 @@
     "install": "Install or enable a skill, MCP toolpack, capability, URL, repo, or local path.",
     "selfEvolution": "Review how the team works and propose up to three changes for you to choose."
   },
+  "constraints": {
+    "recorded": "Added to constraints: {{text}}",
+    "replaces": "(replaces the one from {{date}})",
+    "replacesEarlier": "(replaces an earlier one)",
+    "drop": "Remove",
+    "removed": "Removed from constraints: {{text}}",
+    "undo": "Undo",
+    "dropFailed": "Not removed, still in force: {{reason}}",
+    "undoFailed": "Not restored: {{reason}}",
+    "changedMeanwhile": "The constraints have just changed. Check the current ones; to restore this one anyway, select Undo again.",
+    "unknown": "The connection dropped, so this may or may not have gone through. Check here again once you are connected.",
+    "from": "Show your message from {{date}}"
+  },
   "taskView": {
     "viewing": "Viewing task",
     "count_one": "{{count}} message",

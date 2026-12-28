@@ -110,7 +110,7 @@ export async function contextSync(
     if (
       response.ok &&
       ops.some((op) => typeof op.op === "string" && op.op.startsWith("task.")) &&
-      !taskReceiptConfirmed(response.result, ops, dryRun)
+      !receiptConfirmed(response.result, ops, dryRun)
     ) {
       return {
         ok: false,
@@ -121,13 +121,38 @@ export async function contextSync(
         },
       } as ApiResponse<never>;
     }
+    // The same for constraints: an edit names the revision it answers to, and so does its receipt.
+    if (
+      response.ok &&
+      ops.some((op) => changesConstraints(op)) &&
+      !(
+        receiptConfirmed(response.result, ops, dryRun) &&
+        (dryRun || Number.isInteger(constraintsRevision(response.result)))
+      )
+    ) {
+      return {
+        ok: false,
+        error: {
+          code: "constraint_receipt_unconfirmed",
+          message: "The answer did not confirm the change.",
+        },
+      } as ApiResponse<never>;
+    }
     return response;
   } finally {
     clearContextRequest(groupId);
   }
 }
 
-function taskReceiptConfirmed(
+function changesConstraints(op: Record<string, unknown>): boolean {
+  return (
+    op.op === "coordination.constraint.keep" ||
+    op.op === "coordination.constraint.drop" ||
+    (op.op === "coordination.brief.update" && op.constraints_rev !== undefined)
+  );
+}
+
+function receiptConfirmed(
   value: unknown,
   ops: Array<Record<string, unknown>>,
   dryRun: boolean,
@@ -152,15 +177,53 @@ function taskReceiptConfirmed(
   });
 }
 
-export async function updateCoordinationBrief(groupId: string, brief: CoordinationBrief) {
+/**
+ * `constraintsRev` is the revision of the list the edit started from. With it the daemon refuses
+ * the whole list once somebody else has changed it; without it the list replaces what is there.
+ */
+export async function updateCoordinationBrief(
+  groupId: string,
+  brief: CoordinationBrief,
+  constraintsRev?: number,
+) {
   const op: Record<string, unknown> = { op: "coordination.brief.update" };
   if (brief.objective !== undefined) op.objective = String(brief.objective || "");
   if (brief.current_focus !== undefined) op.current_focus = String(brief.current_focus || "");
-  if (brief.constraints !== undefined)
+  if (brief.constraints !== undefined) {
     op.constraints = Array.isArray(brief.constraints) ? brief.constraints : [];
+    if (constraintsRev !== undefined) op.constraints_rev = constraintsRev;
+  }
   if (brief.project_brief !== undefined) op.project_brief = String(brief.project_brief || "");
   if (brief.project_brief_stale !== undefined) op.project_brief_stale = !!brief.project_brief_stale;
   return contextSync(groupId, [op]);
+}
+
+/** Adds one constraint. `constraintsRev` is the revision of the list this was decided on. */
+export async function keepConstraint(
+  groupId: string,
+  constraint: { text: string; constraintsRev: number; eventId?: string },
+) {
+  return contextSync(groupId, [
+    {
+      op: "coordination.constraint.keep",
+      text: constraint.text,
+      constraints_rev: constraint.constraintsRev,
+      ...(constraint.eventId ? { event_id: constraint.eventId } : {}),
+    },
+  ]);
+}
+
+/** Withdraws one constraint. It never brings back the one it replaced. */
+export async function dropConstraint(groupId: string, constraintId: string) {
+  return contextSync(groupId, [
+    { op: "coordination.constraint.drop", constraint_id: constraintId },
+  ]);
+}
+
+/** The list's revision after a write, as its receipt states it. */
+export function constraintsRevision(result: unknown): number | undefined {
+  const revision = asRecord(result)?.constraints_rev;
+  return typeof revision === "number" ? revision : undefined;
 }
 
 function revisionUnavailable(): ApiResponse<never> {

@@ -65,6 +65,19 @@ export function formatTime(isoStr: string | undefined, language: string | undefi
   }
 }
 
+/** The local calendar day of an ISO timestamp in the interface language; empty when unknown. */
+export function formatCalendarDay(
+  isoStr: string | undefined,
+  language: string | undefined,
+): string {
+  const date = isoStr ? new Date(isoStr) : null;
+  if (!date || isNaN(date.getTime())) return "";
+  const withYear = date.getFullYear() !== new Date().getFullYear();
+  return localDateFormatter(normalizeLanguageCode(language), withYear).format(
+    localCalendarDay(date),
+  );
+}
+
 function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }

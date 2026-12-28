@@ -743,12 +743,27 @@ pub(super) fn submit(
     if !actor.enabled || matches!(group.state, GroupState::Paused | GroupState::Stopped) {
         return transport::Outcome::Unavailable;
     }
+    // Compare the revision with the actual receiver at admission. A session
+    // may have changed since preflight. Claude uses its exact read instead.
+    let reminder = if actor.runtime != ActorRuntime::Claude
+        && super::team_rules::preference_applies(group, actor, events)
+    {
+        super::team_rules::native_revision(home, &group.group_id, actor)
+    } else {
+        None
+    };
     if actor.runtime == ActorRuntime::Codex
         && !cccc_core::session_nodes::is_remote_source(&actor.external_session_id)
     {
-        return codex::submit(home, &actor.external_session_id, &text, cancelled);
+        return codex::submit(
+            home,
+            &actor.external_session_id,
+            &text,
+            cancelled,
+            reminder.as_deref(),
+        );
     }
-    transport::submit(
+    transport::submit_with_reminder(
         home,
         transport::Handoff {
             handoff_id: String::new(),
@@ -762,6 +777,7 @@ pub(super) fn submit(
             text,
         },
         cancelled,
+        reminder.as_deref(),
     )
 }
 

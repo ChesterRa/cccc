@@ -1629,13 +1629,13 @@ fn readable_by_host(
 
 // Only the daemon sees committed brief changes. Include the pointer in the
 // existing input and digest, so a retained, older owner can carry it too.
-fn try_rules_line(mutation: &mut Mutation, limit: usize) -> bool {
-    let Mutation::Submit { text, source, .. } = mutation else {
+fn try_delivery_line(mutation: &mut Mutation, line: &str, limit: usize) -> bool {
+    let Mutation::Submit { text, .. } = mutation else {
         return false;
     };
     let original = text.len();
     text.push_str("\n\n");
-    text.push_str(&team_rules::delivery_line(&source.actor.group_id));
+    text.push_str(line);
     // Reserve the JSON envelope (op, two u64s and mutation) and final newline.
     // The digest is fixed-width. Only a pending change pays this size check.
     let fits = serde_json::to_vec(&*mutation).is_ok_and(|frame| frame.len() + 128 <= limit);
@@ -1647,6 +1647,33 @@ fn try_rules_line(mutation: &mut Mutation, limit: usize) -> bool {
         }
     }
     fits
+}
+
+/// Admission may have added a changed-rules pointer, the preference
+/// reminder or both (always in that order). Retrying any such handoff
+/// must find the original submission, even if the tool process changed.
+fn same_delivery_text(old: &OperationSource, source: &OperationSource, text: &str) -> bool {
+    if old.actor != source.actor || old.event_ids != source.event_ids {
+        return false;
+    }
+    if old.input_sha256 == source.input_sha256 {
+        return true;
+    }
+    let changed = team_rules::delivery_line(&source.actor.group_id);
+    let preference = team_rules::RECORD_PREFERENCE;
+    [
+        changed.as_str(),
+        preference,
+        &format!("{changed}\n\n{preference}"),
+    ]
+    .iter()
+    .any(|suffix| {
+        old.input_sha256
+            == format!(
+                "{:x}",
+                Sha256::digest(format!("{text}\n\n{suffix}").as_bytes())
+            )
+    })
 }
 
 fn rules_accepted(result: &serde_json::Value) -> bool {
@@ -1714,21 +1741,7 @@ pub(super) fn submit(
                 && (entry.actor.generation.is_none()
                     || entry.actor.generation == snapshot.actor.generation)
         });
-    // A retry can follow a rule change or an accepted notice. Both forms of
-    // this exact input must resolve the original operation, never another write.
-    let same_input = |old: &OperationSource| {
-        old == &source
-            || (old.actor == source.actor
-                && old.event_ids == source.event_ids
-                && old.input_sha256
-                    == format!(
-                        "{:x}",
-                        Sha256::digest(
-                            format!("{text}\n\n{}", team_rules::delivery_line(&group.group_id))
-                                .as_bytes()
-                        )
-                    ))
-    };
+    let same_input = |old: &OperationSource| same_delivery_text(old, &source, text);
     let mut source_key = source.clone();
     let known = {
         let deliveries = controller.deliveries.lock().map_err(poisoned)?;
@@ -1817,6 +1830,28 @@ pub(super) fn submit(
                         "controller is stopping before submission",
                     ));
                 }
+                let remind = team_rules::preference_applies(group, actor, events)
+                    && snapshot
+                        .actor
+                        .generation
+                        .as_deref()
+                        .and_then(|launch| {
+                            team_rules::member_mcp(home, &group.group_id, actor, launch)
+                        })
+                        .is_some_and(|pid| {
+                            snapshot
+                                .mcp
+                                .as_ref()
+                                .is_none_or(|mcp| match mcp.processes.as_slice() {
+                                    [] => true,
+                                    [process] => {
+                                        process.observable
+                                            && process.native.pid == pid
+                                            && process.report.launch_id == mcp.binding.launch_id
+                                    }
+                                    _ => false,
+                                })
+                        });
                 let (group, actor) = readable_by_host(group, actor, snapshot.structured.as_ref());
                 let mut mutation = Mutation::Submit {
                     source,
@@ -1828,11 +1863,24 @@ pub(super) fn submit(
                 if let Some(member) = &member {
                     let generation = team_rules::generation(home, &member.actor.group_id);
                     if generation > member.rules_told.load(Ordering::Acquire)
-                        && try_rules_line(&mut mutation, super::protocol::MAX_FRAME_BYTES)
+                        && try_delivery_line(
+                            &mut mutation,
+                            &team_rules::delivery_line(&member.actor.group_id),
+                            super::protocol::MAX_FRAME_BYTES,
+                        )
                     {
                         source_key.clone_from(mutation.source().expect("delivery source"));
                         sent_rules = Some((&member.rules_told, generation));
                     }
+                }
+                if remind
+                    && try_delivery_line(
+                        &mut mutation,
+                        team_rules::RECORD_PREFERENCE,
+                        super::protocol::MAX_FRAME_BYTES,
+                    )
+                {
+                    source_key.clone_from(mutation.source().expect("delivery source"));
                 }
                 let admitted = client.mutate_tracked(mutation, |operation| {
                     let mut deliveries = controller.deliveries.lock().map_err(poisoned)?;
@@ -2742,11 +2790,34 @@ mod tests {
             text: "original".into(),
         };
         let before = serde_json::to_vec(&request).expect("original");
-        assert!(!try_rules_line(&mut request, before.len() + 128));
+        let initial = request.source().expect("source").clone();
+        let line = team_rules::delivery_line(&initial.actor.group_id);
+        assert!(!try_delivery_line(&mut request, &line, before.len() + 128));
         assert_eq!(serde_json::to_vec(&request).expect("unchanged"), before);
-        assert!(try_rules_line(
+        assert!(try_delivery_line(
             &mut request,
+            &line,
             super::super::protocol::MAX_FRAME_BYTES
+        ));
+        assert!(same_delivery_text(
+            request.source().expect("source"),
+            &initial,
+            "original"
+        ));
+        assert!(try_delivery_line(
+            &mut request,
+            team_rules::RECORD_PREFERENCE,
+            super::super::protocol::MAX_FRAME_BYTES
+        ));
+        assert!(same_delivery_text(
+            request.source().expect("source"),
+            &initial,
+            "original"
+        ));
+        assert!(!same_delivery_text(
+            request.source().expect("source"),
+            &initial,
+            "other"
         ));
         for outcome in [
             BatchSubmission::Deferred,

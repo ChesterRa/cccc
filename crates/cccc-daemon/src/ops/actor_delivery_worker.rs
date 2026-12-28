@@ -486,6 +486,18 @@ pub(super) fn process_batch_tracked(
     if let Some(pending) = &instructions {
         payload = format!("{payload}\n\n{}", pending.delivery_line());
     }
+    if super::team_rules::preference_applies(&current_group, &current_actor, &events)
+        && super::team_rules::member_mcp(
+            &job.home,
+            &current_group.group_id,
+            &current_actor,
+            &status.started_at,
+        )
+        .is_some()
+    {
+        payload.push_str("\n\n");
+        payload.push_str(super::team_rules::RECORD_PREFERENCE);
+    }
     // Recheck immediately before writing: startup input-mode / settle waits can
     // span seconds during which PreInvocation may transition the Actor to working.
     if crate::ops::local_headless::held_batch(&events, chrono::Utc::now())
@@ -830,7 +842,15 @@ fn process_external_batch(
                 }
             }
         }
-        match super::local_sessions::submit(&job.home, &group, actor, events, text, cancelled) {
+        let pending_read = actor.runtime == ActorRuntime::Claude
+            && super::team_rules::preference_applies(&group, actor, events)
+            && super::team_rules::expect_read(&job.home, &group.group_id, actor, &job.event.id);
+        let outcome =
+            super::local_sessions::submit(&job.home, &group, actor, events, text, cancelled);
+        if pending_read && !matches!(outcome, DeliveryOutcome::Accepted) {
+            super::team_rules::take_read(&job.home, &group.group_id, actor, &job.event.id);
+        }
+        match outcome {
             DeliveryOutcome::Unavailable => return defer_external_job(job),
             DeliveryOutcome::Accepted => {
                 if includes_preamble {

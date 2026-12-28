@@ -57,6 +57,7 @@ import { useMessageMentionTokens } from "./messageBubble/useMessageMentionTokens
 import { buildMessageCopyText } from "./messageBubble/messageCopyText";
 import { MessageRoutingMetadata } from "./messageBubble/MessageRoutingMetadata";
 import { PendingReplySlot } from "./messageBubble/PendingReplySlot";
+import { MessageConstraints } from "../features/constraints/MessageConstraints";
 import { PendingReplyStoreContext } from "../features/pendingReplies/store";
 import { useMessagePinned } from "../features/pins/pinStore";
 import {
@@ -969,6 +970,9 @@ export const MessageBubble = memo(
           </div>
           {/* A message's delivery status sits under it; its actions are in its head. */}
           {messageFooter}
+          {fromReader && ev.id ? (
+            <MessageConstraints groupId={groupId} eventId={String(ev.id)} />
+          ) : null}
         </div>
       </div>
     );

@@ -959,7 +959,7 @@ fn submit_admitted(
     started: &AtomicBool,
     item: &Session,
 ) -> BatchSubmission {
-    let Some(delivery) = super::super::actor_delivery_render::render_batch_with_mail_context(
+    let Some(mut delivery) = super::super::actor_delivery_render::render_batch_with_mail_context(
         home,
         group,
         &actor.id,
@@ -967,6 +967,18 @@ fn submit_admitted(
     ) else {
         return BatchSubmission::Deferred;
     };
+    if super::super::team_rules::preference_applies(group, actor, source_events)
+        && super::super::team_rules::member_mcp(
+            home,
+            &group.group_id,
+            actor,
+            item.managed.generation(),
+        )
+        .is_some()
+    {
+        delivery.push_str("\n\n");
+        delivery.push_str(super::super::team_rules::RECORD_PREFERENCE);
+    }
     submit_prepared_admitted(
         home,
         group,

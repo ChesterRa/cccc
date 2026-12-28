@@ -10,6 +10,8 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{OpError, OpResult, bool_arg, object, required_arg, store, string_arg};
 
+mod constraints;
+
 const TEAM_REVIEW_EVERY_FINISHED_TASKS: u64 = 10;
 
 pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
@@ -126,7 +128,7 @@ fn page_too_small(smallest: usize) -> OpError {
 pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let group_id = required_arg(request, "group_id")?;
     let group = load_group(home, &group_id)?;
-    let operations = parse_operations(request)?;
+    let mut operations = parse_operations(request)?;
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     let contexts = ContextStore::new(home.clone()).map_err(OpError::io)?;
     let role = if by.is_empty() || matches!(by.as_str(), "user" | "system") {
@@ -143,11 +145,13 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let review_every =
         (!dry_run && role == Some(ActorRole::Foreman) && operations.iter().any(is_task_operation))
             .then_some(TEAM_REVIEW_EVERY_FINISHED_TASKS);
-    let track_rules = !dry_run
-        && operations.iter().any(|operation| {
-            operation.get("op").and_then(Value::as_str) == Some("coordination.brief.update")
-                && operation.contains_key("constraints")
-        });
+    let writes_rules = operations
+        .iter()
+        .any(cccc_core::context::is_constraint_write);
+    if writes_rules {
+        constraints::resolve(home, &group, request, role, &mut operations)?;
+    }
+    let track_rules = !dry_run && writes_rules;
     let mut rules_before = None;
     let mut denied = None;
     let mut finished_sources = std::collections::BTreeSet::new();
@@ -180,6 +184,7 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                     finished_sources.insert(task.get("id").and_then(Value::as_str).unwrap_or_default().to_owned());
                 }
                 authorize(role, document, operation, &by)
+                    .and_then(|()| constraints::check_retired(document, operation, &by))
                     .and_then(|()| validate_task_holders(document, operation, &holder_ids, &by))
                     .map_err(|error| {
                         denied = Some(error);
@@ -228,6 +233,9 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         "version": result.version,
     });
     if !result.dry_run {
+        if writes_rules {
+            response["constraints_rev"] = result.context.constraints.revision().into();
+        }
         let task_revisions = committed_task_revisions(&operations, &result);
         if !task_revisions.is_empty() {
             response["task_revisions"] = Value::Object(task_revisions);
@@ -512,7 +520,12 @@ fn authorize(
     };
     let name = operation.get("op").and_then(Value::as_str).unwrap_or("");
     match name {
-        "coordination.brief.update" | "meta.merge" if role != ActorRole::Foreman => {
+        "coordination.brief.update"
+        | "coordination.constraint.keep"
+        | "coordination.constraint.drop"
+        | "meta.merge"
+            if role != ActorRole::Foreman =>
+        {
             return Err(OpError::new(
                 "permission_denied",
                 format!("{name} requires foreman or user"),

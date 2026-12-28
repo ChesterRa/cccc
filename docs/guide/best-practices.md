@@ -326,9 +326,10 @@ few tasks the stand-up may ask you whether to run a review now. When you ask for
 nothing needs your decision, the foreman is asked to say briefly what it read. These are
 instructions to the model, not checks CCCC enforces.
 
-Standing team rules go into **Constraints** in the Context panel. An agent reads them through
-`cccc_bootstrap` when it starts or resumes: up to six as the budget allows, with a note when any are
-left out. A long rule, or one about the project only, belongs in `AGENTS.md`.
+Standing team rules go into **Constraints**: tell the lead in chat, or add them in the Context
+panel. An agent reads them through `cccc_bootstrap` when it starts or resumes. They have room of
+their own there, so tasks do not push them out; a note says so when a long list does not fit. A long
+rule, or one about the project only, belongs in `AGENTS.md`.
 
 ## Troubleshooting Tips
 

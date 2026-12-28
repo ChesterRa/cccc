@@ -97,3 +97,27 @@ it("keeps a comma inside a team rule when the brief is saved", () => {
   // Task ids may still be separated by commas.
   expect(parseLineList("T1, T2\nT3")).toEqual(["T1", "T2", "T3"]);
 });
+
+it("saves the constraints the user left alone exactly as they are stored", () => {
+  // Agents can store one over several lines, padded, blank, or the same words twice.
+  const stored = [
+    "No Chinese in\n  release notes",
+    " Ask before paying ",
+    " ",
+    "Cash only",
+    "Cash only ",
+  ];
+  const draft = briefToDraft({ constraints: stored });
+  expect(draft.constraints).toBe(
+    "No Chinese in release notes\nAsk before paying\nCash only\nCash only",
+  );
+  expect(briefChanges(draft, draft, stored)).toEqual({});
+  const added = { ...draft, constraints: `${draft.constraints}\nNo force push` };
+  expect(briefChanges(draft, added, stored)).toEqual({
+    constraints: [stored[0], stored[1], "Cash only", "Cash only ", "No force push"],
+  });
+  const edited = { ...draft, constraints: "No Chinese in notes\nCash only\nAsk before paying" };
+  expect(briefChanges(draft, edited, stored)).toEqual({
+    constraints: ["No Chinese in notes", "Cash only", stored[1]],
+  });
+});

@@ -1,5 +1,7 @@
 use serde_json::{Map, Value, json};
 
+pub(crate) const CONSTRAINT_GUIDANCE: &str = "Follow these within their scope. A newer user instruction takes precedence within its scope. If one changes your plan, mention the change and the date shown, if any, in your next regular update to the user. Do not infer broader permission from a summary.";
+
 /// Keep convenience context tools focused on their documented slice instead
 /// of returning the daemon's complete context snapshot.
 pub(crate) fn apply(
@@ -18,7 +20,20 @@ pub(crate) fn apply(
         "cccc_context_get" if !bool_argument(arguments, "include_archived", false) => {
             hide_archived_tasks(result);
         }
-        "cccc_coordination" => project_coordination(result),
+        "cccc_coordination" => {
+            project_coordination(result);
+            if arguments
+                .get("by")
+                .and_then(Value::as_str)
+                .is_some_and(|by| !matches!(by, "" | "system" | "user"))
+                && let Some(coordination) = result.get_mut("coordination")
+                && coordination["brief"]["constraints"]
+                    .as_array()
+                    .is_some_and(|rules| !rules.is_empty())
+            {
+                coordination["brief"]["constraint_guidance"] = CONSTRAINT_GUIDANCE.into();
+            }
+        }
         "cccc_agent_state" => project_agent_state(result, arguments),
         _ => {}
     }

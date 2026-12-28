@@ -1340,6 +1340,19 @@
     "install": "安装或启用 Skill、MCP 工具包、能力、URL、仓库或本地路径。",
     "selfEvolution": "回顾团队的协作情况，提出最多三条改进建议，由你决定。"
   },
+  "constraints": {
+    "recorded": "已记进约束：{{text}}",
+    "replaces": "（换掉 {{date}}那条）",
+    "replacesEarlier": "（换掉之前的一条）",
+    "drop": "不再沿用",
+    "removed": "已不再沿用：{{text}}",
+    "undo": "撤销",
+    "dropFailed": "没撤掉，还在用：{{reason}}",
+    "undoFailed": "没恢复成：{{reason}}",
+    "changedMeanwhile": "约束刚刚又改过。看一眼现在的，还要恢复就再点一次撤销。",
+    "unknown": "没连上，还不知道成没成。连上以后再看一眼这里。",
+    "from": "查看 {{date}}的原话"
+  },
   "taskView": {
     "viewing": "正在查看任务",
     "count_one": "{{count}} 条消息",
