@@ -1,13 +1,9 @@
 name: First hour
 
-# A look, not a check: when the walk itself changes, once after 0.4.94 is published, or by hand.
+# After each stable release: can someone new on Windows or a Mac install it and get a first answer?
+# A look, not a check: it stops nothing, and a green run says nothing by itself. It counts if the
+# log shows the version just released and the pictures end with the answer.
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/first-hour.yml
-      - scripts/tests/first_hour.py
-      - scripts/tests/first_hour_terminal.py
   workflow_run:
     workflows: ['Release CCCC']
     types: [completed]
@@ -20,7 +16,9 @@ jobs:
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'v0.4.94')
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v') &&
+       !contains(github.event.workflow_run.head_branch, '-'))
     strategy:
       fail-fast: false
       matrix:

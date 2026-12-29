@@ -51,7 +51,7 @@ Messages, tasks and files stay with the Group when you restart an agent or the c
 A message like this is an instruction, not a lock. What an agent is able to do depends on
 [how it was started](./runtimes#autonomy-defaults).
 
-For a whole night, or when you have more Groups than you can watch, do three things before you go:
+For a whole night, or when you have more Groups than you can watch, do these things before you go:
 
 - **Let Chet answer for you.** Before the first time, see that
   [Chet can start](./web-ui#starting-and-stopping-chet). If you stopped it, select **Launch**. Turn
@@ -60,6 +60,32 @@ For a whole night, or when you have more Groups than you can watch, do three thi
   can be wrong: see [what it answers and what it is told to leave to you](./web-ui#unattended-mode).
   Before turning it on, check **Waiting for you** and answer any requests that are blocking work.
   Unattended only copies new messages to Chet.
+- **Let Claude Code wait for your plan's limit to reset.** The limit can end the turn of a Claude
+  Code agent, or of a Chet that runs on Claude Code. With these two lines in
+  `~/.claude/settings.json` on the computer that runs CCCC, the turn stays open and goes on with the
+  same work after the reset:
+
+  ```json
+  {
+    "env": {
+      "CLAUDE_CODE_RETRY_WATCHDOG": "1",
+      "CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS": "21600000"
+    }
+  }
+  ```
+
+  If the file already has settings, keep them and add these lines under `env`. Running sessions pick
+  them up without a relaunch. They apply to every Claude Code session that uses this file, your own
+  windows included, and do nothing for agents on another CLI. By default, the first line also keeps
+  retrying, without a time limit, when Claude's servers are overloaded. The second allows six hours
+  for your plan: if the reset is further away, as it can be with a weekly limit, the turn ends as
+  before.
+
+  An agent that waits shows as working, and its terminal says until when. It may read a new message
+  only after it has gone on. To stop it sooner, stop the agent. To turn this off again, set the
+  first value to `"0"`; if you only delete the lines, sessions that are already running can keep
+  waiting. Both lines are [Claude Code's own
+  settings](https://code.claude.com/docs/en/errors#tune-retry-behavior).
 - **Have the lead agent woken now and then.** When a usage limit or an outage ends an agent's turn,
   that agent can stay stopped after the service is back. In each Group that has to keep going, open
   the Group's menu, choose **Automation**, tick **On** beside **standup** and press **Save**. By

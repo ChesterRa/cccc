@@ -6,8 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.95]
+
+### Added
+
+- Say how you want something done from now on, even as a question, and the lead agent is asked to
+  record it in the Group's constraints before it replies. A line under your message shows the words
+  it recorded, and **Remove** takes them back.
+- A limit written in a Codex agent's start command now applies: with `--sandbox read-only` or
+  `--sandbox workspace-write`, the commands it runs and the patches it applies follow that sandbox.
+  CCCC does not start an agent whose limit it cannot keep, such as a setting that asks for
+  approval, and the error says what to write instead. The guide shows how to limit one agent with
+  Codex or Claude Code.
+
 ### Changed
 
+- The text in an agent's **Agent Notes** now comes with the first message the agent gets each time
+  it starts.
+- With unattended mode on, Chet can see the Group's constraints when it judges a message for you.
+- Constraints have room of their own in what an agent gets when it resumes.
+- **Settings → Guidance** starts with who each text is for: the Group, one agent or the project. In
+  **Project Context** > **Tasks**, the key beside **Edit** now says **Constraints**.
+- **Reset Group** keeps your agents' notes, the active constraints, and the Group's settings for
+  messages, reminders, terminals and skills. The Web confirmation lists what stays and what you
+  need to set up again.
+- When CCCC has stopped trying to reopen an agent's saved conversation, a line under your waiting
+  message says so and leads to the agent's page.
+- The task form says that saving an assignment does not tell the agent.
+- The FAQ covers switching account or service when a plan runs out, giving agents a proxy, sharing
+  skills between agents, and work that looks done without an answer in chat.
 - When CCCC cannot find the Runtime that Chet is set to use, Chet's panel names it and says to
   choose one you have installed or to correct its command. The Runtime lists for Chet and the Voice
   Secretary show first what CCCC finds on its computer.
@@ -15,8 +42,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
   trust it, and says which waiting messages you should not send again.
 - **User-related** also shows what Chet wrote in the Group, such as an answer it gave for you and
   why.
-- The use cases say what to prepare before you leave your Groups alone for a night, how to have Chet
-  turn on stand-ups where work is unfinished, and what to ask Chet and look at when you get back.
+- The use cases say what to prepare before you leave your Groups alone for a night, how to let
+  Claude Code wait for your plan's limit to reset, how to have Chet turn on stand-ups where work is
+  unfinished, and what to ask Chet and look at when you get back.
 
 ### Fixed
 
@@ -33,6 +61,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 - When you replied in a Group to a message Chet sent to a member, Chet could receive only the first
   100 characters of the original. Chet can now read the full message and look up the answers it gave
   on your behalf.
+- An agent that CCCC runs on Claude Code can use the Group terminal again after it restarts into
+  its old conversation.
+- A Codex agent keeps its conversation when `OPENAI_BASE_URL` is set or changed on the computer for
+  another tool. An address set for the agent itself still counts as a change.
 
 ## [0.4.94]
 
