@@ -61,6 +61,7 @@ import {
   RuntimeCommandControl,
   RuntimeConfigurationModePicker,
   RuntimeProfilePicker,
+  SkippedApprovalsNote,
 } from "./RuntimeProfileControls";
 import {
   buildActorSecretSaveChanges,
@@ -1033,6 +1034,12 @@ function CreateActorConfigModal({
                                             onCommandChange={onChangeCommand}
                                             onUseDefaultCommandChange={onChangeUseDefaultCommand}
                                           />
+                                          {useDefaultCommand ? null : (
+                                            <SkippedApprovalsNote
+                                              runtime={runtime}
+                                              command={command}
+                                            />
+                                          )}
                                         </AdvancedSubsection>
                                       ) : null}
                                       {showRuntimeSetup ? (
@@ -2627,6 +2634,7 @@ function EditActorConfigModal({
                                   onChange={(e) => onChangeCommand(e.target.value)}
                                   placeholder={defaultCommand || t("enterCommand")}
                                 />
+                                <SkippedApprovalsNote runtime={runtime} command={command} />
                                 {isRunning && !isRetiredRuntime(runtime) ? (
                                   <div className="text-[10px] mt-1.5 text-[var(--color-text-muted)]">
                                     {t("runtimeChangesNote")}

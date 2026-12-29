@@ -58,6 +58,7 @@ async fn actor_resume_rejection_never_starts_a_replacement_codex_thread() {
         endpoint,
         remote_tui_prefix: vec!["codex".into()],
         environment: Default::default(),
+        sandbox: None,
         resume_thread_id: Some("retained-conversation".into()),
         expected: None,
         process: None,
@@ -137,6 +138,7 @@ async fn a_resumed_actor_thread_must_report_the_new_model_and_effort() {
             .map(str::to_owned)
             .to_vec(),
             environment: Default::default(),
+            sandbox: None,
             resume_thread_id: Some("saved-thread".into()),
             expected: Some(change.clone()),
             process: None,
@@ -237,6 +239,7 @@ async fn new_codex_sessions_fail_before_attach_if_durable_history_is_unavailable
                 endpoint,
                 remote_tui_prefix: vec!["codex".into()],
                 environment: Default::default(),
+                sandbox: None,
                 resume_thread_id: None,
                 expected: None,
                 process: None,
@@ -250,6 +253,75 @@ async fn new_codex_sessions_fail_before_attach_if_durable_history_is_unavailable
             );
             server.await.expect("server");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_conversation_opens_only_in_the_sandbox_its_command_names() {
+    use futures_util::{SinkExt, StreamExt};
+    use serde_json::json;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let named = "sandbox_mode=\"read-only\"".to_owned();
+    let sandbox = launch_limits::sandbox_of(&[named]).expect("a narrower sandbox");
+    for reported in ["readOnly", "workspaceWrite", "dangerFullAccess", ""] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("listener");
+        let endpoint = format!("ws://{}", listener.local_addr().expect("address"));
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let mut socket = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("websocket");
+            for method in ["initialize", "config/read", "thread/resume"] {
+                let Message::Text(text) = socket.next().await.expect("frame").expect("text") else {
+                    panic!("request");
+                };
+                let request: Value = serde_json::from_str(&text).expect("JSON");
+                assert_eq!(request["method"], method);
+                let mut result = json!({});
+                if method == "thread/resume" {
+                    assert_eq!(request["params"]["sandbox"], "read-only");
+                    assert_eq!(request["params"]["approvalPolicy"], "never");
+                    result = json!({"thread": {"id": "saved-thread"}});
+                    if !reported.is_empty() {
+                        result["sandbox"] = json!({"type": reported});
+                    }
+                }
+                let response = json!({"id": request["id"], "result": result});
+                socket
+                    .send(Message::Text(response.to_string().into()))
+                    .await
+                    .expect("reply");
+            }
+        });
+        let result = AnalystSession::connect(ConnectConfig {
+            binding: WorkspaceBinding {
+                root: std::env::current_dir().expect("cwd"),
+            },
+            generation: format!("sandbox-{reported}"),
+            endpoint,
+            remote_tui_prefix: vec!["codex".into()],
+            environment: Default::default(),
+            sandbox: Some(sandbox),
+            resume_thread_id: Some("saved-thread".into()),
+            expected: None,
+            process: None,
+            delegations: HashMap::new(),
+            purpose: SessionPurpose::Actor,
+        })
+        .await;
+        match result {
+            Ok(_) => assert_eq!(reported, "readOnly"),
+            Err(error) => {
+                assert_ne!(reported, "readOnly", "{error}");
+                let limit = UnkeptLimit::from_io(&error).expect("typed refusal");
+                assert_eq!(limit.reason, UnkeptLimit::UNCONFIRMED);
+                assert_eq!(limit.option, "read-only");
+            }
+        }
+        server.await.expect("server");
     }
 }
 
@@ -271,6 +343,7 @@ async fn one_delegation_maps_to_one_turn_and_supports_steer_interrupt_and_tui() 
             "glm-5.3".into(),
         ],
         environment: Default::default(),
+        sandbox: None,
         resume_thread_id: None,
         expected: None,
         process: None,
@@ -430,6 +503,7 @@ async fn disconnected_start_is_reported_and_the_ambiguous_delegation_is_not_repl
         endpoint,
         remote_tui_prefix: vec![PathBuf::from("codex").to_string_lossy().into_owned()],
         environment: Default::default(),
+        sandbox: None,
         resume_thread_id: None,
         expected: None,
         process: None,
@@ -611,6 +685,7 @@ async fn new_and_resumed_codex_threads_run_the_model_the_command_declares() {
             endpoint,
             remote_tui_prefix: prepared.remote_tui_prefix.clone(),
             environment: Default::default(),
+            sandbox: None,
             resume_thread_id: (kind == "resume").then(|| {
                 header["resumed_thread_id"]
                     .as_str()

@@ -771,6 +771,13 @@ fn python_string(value: &Value) -> String {
     }
 }
 
+/// The Runtime a Profile starts, and its command.
+#[must_use]
+pub fn profile_launch(profile: &Value) -> Option<(ActorRuntime, Vec<String>)> {
+    let runtime = parse_profile_runtime(profile).ok()?;
+    Some((runtime, parse_profile_command(profile).ok()?))
+}
+
 pub(crate) fn parse_profile_runtime(profile: &Value) -> io::Result<ActorRuntime> {
     parse_profile_field(profile, "runtime", ActorRuntime::default())
 }

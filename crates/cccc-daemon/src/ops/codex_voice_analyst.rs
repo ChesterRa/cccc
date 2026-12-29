@@ -13,7 +13,10 @@ mod antigravity;
 mod claude;
 pub(crate) use claude::capture_host_environment as claude_host_environment;
 pub(super) use claude::config_dir as claude_config_dir;
-pub(super) use claude::validate_model_flag as validate_claude_model_flag;
+pub(super) use claude::{
+    validate_arguments as validate_claude_arguments,
+    validate_model_flag as validate_claude_model_flag,
+};
 mod control;
 mod grok;
 pub(crate) use grok::accepts_session_id as grok_accepts_session_id;
@@ -41,6 +44,9 @@ pub(super) use launch_command::{
     codex_app_server_command, codex_member_arguments, is_bare_runtime_program,
 };
 mod launch_deepseek;
+mod launch_limits;
+pub(super) use launch_limits::CodexLimits;
+pub(crate) use launch_limits::UnkeptLimit;
 mod launch_grok;
 mod launch_native_acp;
 mod launch_opencode;
@@ -698,6 +704,7 @@ struct ConnectConfig {
     endpoint: String,
     remote_tui_prefix: Vec<String>,
     environment: BTreeMap<String, String>,
+    sandbox: Option<&'static str>,
     resume_thread_id: Option<String>,
     /// A model or reasoning change the resumed thread must report back.
     expected: Option<crate::ops::runtime_session::decision::Change>,

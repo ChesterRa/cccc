@@ -744,6 +744,7 @@
     "credential_rejected": "服务商拒绝了这个成员的 API 密钥。更新密钥后点「启动」。",
     "credential_unavailable": "这个成员没有可用的 API 密钥。添加后点「启动」。",
     "context_window_exceeded": "对话已经超过模型的上下文长度。开一个新会话，然后看一下这条消息的投递状态。",
+    "command_limit_unsupported": "这个成员的启动命令里有 CCCC 没法照办的限制。改好命令，再点「启动」。",
     "claude_model_flag": "Claude Code 不用 -m 选择模型，请改用 --model。",
     "pi_prompt_rejected": "Pi 没接下这条消息。请在运行 CCCC 的主机上执行 pi，看看有没有登录、有没有能用的模型，然后点这个成员的「重启」，再重试。",
     "agent_not_running": "这个成员没有在运行。检查它的终端和启动命令后再重试。",

@@ -517,33 +517,7 @@ impl Backend {
                 let launched = match *launch {
                     PreparedLaunch::Managed { group, actor, .. } => {
                         // The resume setting was kept per member at admission.
-                        local_headless::start(home, &group, &actor).map_err(|error| {
-                            use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
-                            if let Some(reason) = AcpAuthenticationRequired::from_io(&error) {
-                                Failure::new(reason.code(), reason.guidance())
-                            } else if let Some(conflict) = crate::ops::resume_refused(&error) {
-                                // The controller reconstructs the refusal from its reason code.
-                                Failure::new(conflict.reason(), error.to_string())
-                            } else if let Some(blocked) = error
-                                .get_ref()
-                                .and_then(|cause| cause.downcast_ref::<crate::ops::ResumeBlocked>())
-                            {
-                                Failure::new(
-                                    crate::ops::actor_runtime::RUNTIME_RESUME_FAILED,
-                                    blocked.0.clone(),
-                                )
-                            } else if let Some(blocked) = error.get_ref().and_then(|cause| {
-                                cause.downcast_ref::<crate::ops::ClaudeResumeBlocked>()
-                            }) {
-                                Failure::new(
-                                    crate::ops::actor_runtime::CLAUDE_RESUME_FAILED,
-                                    blocked.0.clone(),
-                                )
-                            } else {
-                                let reason = not_started::from_io(&error);
-                                io_failure(error).never_started(reason)
-                            }
-                        })
+                        local_headless::start(home, &group, &actor).map_err(start_failure)
                     }
                     PreparedLaunch::Pty {
                         spec,
@@ -1383,6 +1357,38 @@ fn json(value: impl serde::Serialize) -> Value {
 fn poisoned() -> Failure {
     Failure::new("owner_unavailable", "session owner registry lock poisoned")
 }
+/// A managed launch error as `facade::managed_start_error` reads it back.
+pub(super) fn start_failure(error: std::io::Error) -> Failure {
+    use crate::ops::codex_voice_analyst::{AcpAuthenticationRequired, UnkeptLimit};
+    if let Some(reason) = AcpAuthenticationRequired::from_io(&error) {
+        Failure::new(reason.code(), reason.guidance())
+    } else if let Some(conflict) = crate::ops::resume_refused(&error) {
+        // The controller reconstructs the refusal from its reason code.
+        Failure::new(conflict.reason(), error.to_string())
+    } else if let Some(limit) = UnkeptLimit::from_io(&error) {
+        Failure::new(limit.reason, limit.option.clone())
+    } else if let Some(blocked) = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<crate::ops::ResumeBlocked>())
+    {
+        Failure::new(
+            crate::ops::actor_runtime::RUNTIME_RESUME_FAILED,
+            blocked.0.clone(),
+        )
+    } else if let Some(blocked) = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<crate::ops::ClaudeResumeBlocked>())
+    {
+        Failure::new(
+            crate::ops::actor_runtime::CLAUDE_RESUME_FAILED,
+            blocked.0.clone(),
+        )
+    } else {
+        let reason = not_started::from_io(&error);
+        io_failure(error).never_started(reason)
+    }
+}
+
 fn io_failure(error: std::io::Error) -> Failure {
     Failure::new("runtime_error", error.to_string())
 }

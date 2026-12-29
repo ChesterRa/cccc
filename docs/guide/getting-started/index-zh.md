@@ -70,6 +70,12 @@ CCCC 启动的智能体，多数可以不逐次问你，直接改文件、跑命
 
 **不对劲？** `cccc doctor` 会告诉你找到了哪些智能体、安装哪里有问题；常见的情况在 [FAQ](../faq)（英文）。还是不行，就到 [GitHub](https://github.com/ChesterRa/cccc/issues) 或 [Discord](https://discord.gg/yeXCRxBjKj) 告诉我们。
 
+**活干完了，聊天里却没有答复？** 有的智能体把结果写在自己的终端里就停了。别重新派活，在聊天里点名问一句：「登录那处改好了吗？把结果回到这里，不用重做。」下次需要答复，发新消息时点名，再点发送键旁边的小箭头，选**发送 + 回复**。默认从投递成功算起，约十五分钟还没回，CCCC 会提醒仍在线的智能体一次。
+
+**连不上服务？** 如果需要代理，先在终端里设好 `HTTPS_PROXY`，再从那里启动 `cccc`。Codex 连 HTTPS 服务时，只设 `HTTP_PROXY` 不够。[只给一位设](../faq#agent-proxy)（英文）。
+
+**额度用完了？** CCCC 启动的 Claude Code 和 Codex，可以在各自的命令行里换账号或换渠道，也可以用 cc-switch 这类工具。回来点这位成员的**重启**，通常能接着聊。换渠道前先确认新服务可以接收之前的对话。[要注意什么](../faq#switch-account-or-service)（英文）。
+
 ## 接下来
 
 - 出门也能用：[把 CCCC 连到手机上](https://cccc.sh/zh#remote)

@@ -235,6 +235,9 @@ export function TaskEditorPanel({
       </span>
     ) : null,
   );
+  // The board only records the owner; an agent hears about it in chat.
+  const assigneeUnsaved =
+    !taskGone && !!taskDraft.assignee && taskDraft.assignee !== taskDraft.base.fields.assignee;
   const blockedField = field(
     tr("context.blockedBy", "Blocked by"),
     <textarea
@@ -464,6 +467,14 @@ export function TaskEditorPanel({
               disabled={locked}
               searchable
             />,
+            assigneeUnsaved ? (
+              <span className={classNames("mt-1 block text-xs", ui.mutedTextClass)}>
+                {tr(
+                  "context.assigneeHint",
+                  "Saving doesn't tell them. To have them start now, tell them in chat.",
+                )}
+              </span>
+            ) : null,
           )}
           {field(
             tr("context.priority", "Priority"),

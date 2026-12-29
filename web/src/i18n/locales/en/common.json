@@ -77,6 +77,14 @@
     "auggie_login_required": "Sign in to Auggie on the machine running CCCC with auggie auth login, then try again.",
     "runtime_retired": "Cursor CLI has been retired: it merged into Grok Build, and CCCC no longer starts it. Choose another runtime, such as Grok Build, in Settings."
   },
+  "commandLimit": {
+    "option": "CCCC starts {{runtime}} with {{own}} and cannot keep {{option}}. Without another limit, removing it means full access. To limit the agent, use {{instead}}.",
+    "sandbox": "The Codex command must name one sandbox: read-only, workspace-write or danger-full-access.",
+    "unconfirmed": "Codex did not confirm the {{mode}} sandbox this agent's command asks for.",
+    "stillRunning": "It is still running with the access it started with.",
+    "note": "CCCC adds the skip-approval option back, so it normally will not stop to ask you. To limit it, use {{instead}}.",
+    "codexInstead": "--sandbox read-only or --sandbox workspace-write"
+  },
   "resumeRefused": {
     "title": "Not resumed: settings changed",
     "reasons": {

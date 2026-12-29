@@ -1,7 +1,9 @@
+import { commandLimitErrorText } from "../../utils/commandLimit";
 import { previousRuntimeStopped, resumeRefusalErrorText } from "../../utils/resumeRefusal";
 import { isAcpAuthenticationCode } from "../../utils/runtimeConfirmationKeys";
 
 type SwitchError = { code: string; message: string; details?: unknown };
+type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** Join translated sentences without inserting spaces after CJK punctuation. */
 export function joinRuntimeSentences(parts: Array<string | null | undefined | false>): string {
@@ -48,10 +50,7 @@ export function runtimeSwitchStartError(
   return joinRuntimeSentences([translate("runtimeSwitch.startError"), message]);
 }
 
-export function runtimeSwitchErrorMessage(
-  error: SwitchError,
-  translate: (key: string) => string,
-): string {
+export function runtimeSwitchErrorMessage(error: SwitchError, translate: Translate): string {
   // Refused before the switch was saved: nothing changed, and New session
   // would act on the current runtime, so starting over goes through a switch
   // without a start.
@@ -78,5 +77,8 @@ export function runtimeSwitchErrorMessage(
       }[String(details.old_owner)] || "runtimeSwitch.failed";
     return joinRuntimeSentences([translate(key), error.message]);
   }
-  return joinRuntimeSentences([translate("runtimeSwitch.failed"), error.message]);
+  return joinRuntimeSentences([
+    translate("runtimeSwitch.failed"),
+    commandLimitErrorText(translate, error) ?? error.message,
+  ]);
 }

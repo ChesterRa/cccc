@@ -4,7 +4,7 @@ use super::operation::{
 };
 use cccc_contracts::DaemonRequest;
 use cccc_core::HomeLayout;
-use cccc_core::profiles::ProfileStore;
+use cccc_core::profiles::{ProfileStore, profile_launch};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{OpError, OpResult, bool_arg, object, required_arg, string_arg};
@@ -110,6 +110,7 @@ fn upsert(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         .transpose()
         .map_err(OpError::io)?
         .flatten();
+    let before = existing.as_ref().and_then(profile_launch);
     if let Some(existing) = existing {
         super::profile_access::require_write(request, &existing)?;
         for (field, default) in [("scope", "global"), ("owner_id", "")] {
@@ -129,6 +130,11 @@ fn upsert(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         }
     } else {
         super::profile_access::normalize_new(request, &mut profile)?;
+    }
+    if let Some((runtime, command)) = profile_launch(&json!(profile))
+        && before.as_ref() != Some(&(runtime, command.clone()))
+    {
+        super::actor_runtime::refuse_limit(runtime, &command)?;
     }
     let expected = request
         .args

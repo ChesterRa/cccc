@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 
-use crate::{GroupStore, fs};
+use crate::{GroupDoc, GroupStore, fs};
 
 pub const PREAMBLE_FILENAME: &str = "CCCC_PREAMBLE.md";
 pub const HELP_FILENAME: &str = "CCCC_HELP.md";
@@ -73,6 +73,30 @@ fn write_prompt(
         std::fs::create_dir_all(parent)?;
     }
     fs::atomic_write(&path, content.as_bytes())
+}
+
+/// Give the agents of a Group that takes another's place the notes written for them.
+/// Shared help and the start text belong to the old Group. The caller deletes that Group
+/// afterwards, so notes that cannot be read in full are an error.
+pub fn copy_actor_notes(store: &GroupStore, from: &str, to: &GroupDoc) -> io::Result<()> {
+    let old = match std::fs::read(prompt_path(store, from, HELP_FILENAME)?) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        result => String::from_utf8(result?).map_err(io::Error::other)?,
+    };
+    if old.len() > MAX_PROMPT_BYTES {
+        return Err(io::Error::other(
+            "the Group's help text is too long to read",
+        ));
+    }
+    let mut notes = parse_help_markdown(&old).actor_notes;
+    notes.retain(|id, _| to.actors.iter().any(|actor| actor.id == *id));
+    if notes.is_empty() {
+        return Ok(());
+    }
+    let mut document = parse_help_markdown(BUILTIN_HELP_MARKDOWN);
+    document.actor_notes = notes;
+    let order: Vec<String> = to.actors.iter().map(|actor| actor.id.clone()).collect();
+    write_help(store, &to.group_id, &build_help_markdown(&document, &order))
 }
 
 pub fn delete_preamble(store: &GroupStore, group_id: &str) -> io::Result<()> {

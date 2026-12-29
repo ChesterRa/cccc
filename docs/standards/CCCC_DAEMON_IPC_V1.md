@@ -3154,6 +3154,7 @@ Notes:
 - After authorization and a successful stop of the Group's sessions, the daemon stops processes that escaped those process trees (for example a child that called `setsid`) and remain attributed to the Group: same user, `CCCC_GROUP_ID` equal to the Group ID, and canonical `CCCC_HOME` equal to the daemon's home. Processes observed in another home with the same Group ID are excluded, and so is OMP's per-user worker process, which can carry the first member's environment while the user's own OMP sessions use it. Each process is identified by `pid` and `start_time` and revalidated before SIGTERM and again before SIGKILL; a mismatch or unreadable identity prevents signalling. Signals use numeric PIDs, so revalidation narrows but does not eliminate the race between the last check and signal delivery. `exited` is confirmed termination; `running` means the process was still running after the final wait or could not be signalled. This is a one-shot cleanup with TERM and KILL wait budgets totalling about 2.5 s, plus scanning and identity-check overhead. On platforms other than Linux `reaped_processes` is always empty.
 - Cleanup runs before fallible settings or directory deletion, so a later deletion error does not skip this cleanup. As with the existing session stop, preserving Group configuration after a filesystem error does not restore its stopped processes. A failed authorization or session stop does not start this additional cleanup.
 - `group_reset` completes the same stop and cleanup for the old Group before switching the active Group or deleting the old directory. Its result reports `old_reaped_processes`, which may be nonempty even when `deleted_old` is false and `old_delete_error` is present. Directory cleanup can fail after the old Group has already been unregistered; that error does not imply the old Group is still available.
+- Reset gives the replacement Group the title, topic, scopes, Actors with their private environment and images, automation rules and snippets, the messaging, delivery and terminal transcript settings, the backlog file of each scope, the capabilities enabled, blocked, removed or hidden for the Group, the help notes of the Actors it has, and the constraints in force with their dates. It MUST NOT copy messages, tasks, agent states, the rest of the brief, the preamble override, shared or role help, the notes of removed Actors, or links from constraints to messages of the deleted Group. If notes or constraints cannot be read, reset MUST fail and keep the old Group; damage to parts it does not copy MUST NOT stop it.
 - Reset MUST transfer only registry defaults that actually name the old Group, not claim every attached scope; rollback MUST restore only that transferred ownership before removing the replacement. Reset retains declared `extra.local_session_conversation.direct` and `source_ids` configuration so native direct reuse survives, while clearing other runtime/connector state and unknown nested fields.
 - Successful deletion MUST retire all Direct records and disposable catalogs owned by the deleted Group, preserve retired IDs, and release their relation quota. Reset uses the same deletion cleanup; it MUST NOT transfer those grants to the replacement Group.
 - Successful deletion MUST retire every Web Model conversation binding and pending pairing belonging to the deleted Group, without revoking the shared connector or other Groups’ authority. A failure that leaves the group registered and available MUST preserve its pre-delete connector authority.
@@ -5039,19 +5040,22 @@ allows the other eligible members to start, and does not change the saved
 members' configuration or `enabled` state. The field is absent when empty.
 
 `failed_actors` lists members left out because their own process certainly never
-came up. The others start as usual, and a member left out keeps its `enabled`
-state and waiting messages. It is absent when empty. `reason` is one of:
+came up, or was confirmed stopped before any work reached it. The others start
+as usual, and a member left out keeps its `enabled` state and waiting messages.
+It is absent when empty. `reason` is one of:
 
 - `command_not_found`: the member's program, or one it needs before it can
   start, is not installed or not where the launch looks.
 - `command_outdated`: a managed Claude Code, OpenCode or Pi launcher reported
   a version below the required minimum before the member started.
-- `process_not_started`: the program is there, but no process was created for it.
-  The operating system refused the launch, CCCC could not verify the required
-  version before launch, or CCCC refused to start an OMP terminal. CCCC
-  refuses the OMP launch if it finds a conflicting `cccc` MCP entry, cannot
-  read the MCP configuration as JSON, or finds the conversation open in
-  another terminal.
+- `process_not_started`: the program is there, but its process was never
+  created, or CCCC confirmed that it stopped before the first delivery. The
+  operating system refused the launch, CCCC could not verify the required
+  version before launch, or CCCC refused to start an OMP terminal. CCCC refuses
+  the OMP launch if it finds a conflicting `cccc` MCP entry, cannot read the MCP
+  configuration as JSON, or finds the conversation open in another terminal.
+  CCCC also refuses a command it cannot launch as written, and stops Codex when
+  it does not confirm the sandbox the command names.
 - `cccc_setup_failed`: its CLI ran and refused the CCCC MCP entry, for example
   because it is not signed in.
 - `profile_missing`: its linked Profile no longer exists.
@@ -5068,9 +5072,11 @@ whole call. It then stops the members this call had started and leaves those
 already running; `rollback_failed` says that a stop did not succeed. When some
 member failed for a reason above and nobody started or was running, the call
 fails with `actors_not_started`: its message names each of those members and its
-reason, and `details.failed_actors` has the same list. A Group with nobody to
-start, for example with every member disabled or on a retired Runtime, still
-starts successfully.
+reason, and `details.failed_actors` has the same list. When the only such
+failure is a command CCCC refused before launch, the call fails with that
+refusal instead, with the Actor's ID in the message and `details.actor_id`. A
+Group with nobody to start, for example with every member disabled or on a
+retired Runtime, still starts successfully.
 
 `runtime_sessions_replaced` lists each Actor whose start during this call
 replaced a saved conversation, with the same fields and rule as
@@ -5614,16 +5620,15 @@ A managed Kilo Actor chooses its model and mode in Kilo's terminal. Its launch
 command MUST NOT contain `--model <value>`, `--model=<value>`, `-m <value>`,
 `--agent <value>` or `--agent=<value>`: `actor_start`, `actor_restart` and an
 `actor_runtime_switch` that starts the Actor at once fail with
-`kilo_terminal_options` before anything is stopped. `group_start` checks the
-commands of the Actors it would start before it starts or retries any of them;
-on a refusal it fails with the Actor's ID in the message and `details.actor_id`
-and starts none. An automatic wake refused for these options leaves deliveries
-pending with `retryable=true` and `reason_code="kilo_terminal_options"`.
-While that command would still be refused and no owner is running or
-recovering, daemon restore and background catch-up MUST NOT repeatedly
-claim the same work. Starting the member with a corrected command picks up
-the pending messages. External Kilo sessions, Chet and the Voice Secretary
-are not affected.
+`kilo_terminal_options` before anything is stopped. `group_start` leaves an
+Actor whose command is refused out, reports it in `failed_actors` as
+`process_not_started` and starts the others. An automatic wake refused for these
+options leaves deliveries pending with `retryable=true` and
+`reason_code="kilo_terminal_options"`. While that command would still be refused
+and no owner is running or recovering, daemon restore and background catch-up
+MUST NOT repeatedly claim the same work. Starting the member with a corrected
+command picks up the pending messages. External Kilo sessions, Chet and the
+Voice Secretary are not affected.
 
 On Windows, Kilo's official npm `kilo.cmd` entrypoint MUST be supported for both
 global and project-local installations. Actor and Analyst MUST use the same
@@ -5702,7 +5707,34 @@ Notes:
 - Message delivery and its transport record MUST also follow the registered running surface. Saving ACP mode on a live native PTY MUST preserve native delivery until explicit restart or the next start; a live managed session continues managed delivery after saving native mode. A registered Claude workspace-trust prompt MUST remain pending recovery rather than becoming a native task-input surface, including after a saved Runtime edit.
 - A running surface keeps the Runtime and submit settings it launched with until a launch replaces it; saved values apply from that launch. A delivery records its outcome on the transport that claimed it, even if the owner changes first. When the claiming PTY is gone and the saved configuration pulls, work it never wrote returns as `unsubmitted` on that transport for the next pull, and work it may have written is recorded `ambiguous`.
 - A managed Actor's native terminal is an attachment, not its provider lifetime. Its exit MUST NOT mark a healthy provider stopped, even before terminal-exit reconciliation. If the provider later exits, CCCC MUST record only the provider exit and MUST NOT also report the detached viewer's exit as an Actor stop. Reconciliation MUST follow the registered owner rather than saved next-launch Runtime settings and MUST NOT detach a replacement terminal. Explicit `actor_start`, writable `term_attach` and message delivery MAY reopen the terminal against the same healthy managed session; status reads and passive viewer attachments MUST NOT start it. A stopped or disconnected provider MUST NOT be restarted by terminal attachment. Confirmed provider process absence alone MUST NOT invalidate a durable Claude conversation receipt; existing identity and transcript validation still govern resume.
-- A daemon-launched actor whose executable is directly identified as `codex` MUST use one daemon-owned Codex app-server thread and MUST attach Codex's writable native TUI to that exact thread. Unsupported subcommands, wrappers, or prompt tails fail explicitly instead of silently selecting another transport. The app-server and TUI MUST receive the same executable, supported user-supplied Codex global arguments, profile/model/provider configuration, and private environment. When the command does not specify web search, CCCC MUST apply its live search default to the app-server alone. The attached TUI uses the thread's search setting. CCCC-owned listener, MCP identity, approval, and sandbox settings remain host-controlled. For both Actors and Voice Analyst, execution-policy overrides MUST be applied to the app-server; the remote TUI MUST attach without approval, sandbox, or shell-environment policy overrides. Stop/start MUST validate the version-2 managed receipt for this runtime, workspace and effective Codex store. A supported model or reasoning change MUST resume the same thread and confirm the selection returned by `thread/resume` before delivery. Legacy Codex receipts MUST NOT be resumed. Before opening or reopening a managed Codex Actor's terminal, CCCC checks the associated app-server account without requesting a token refresh. Unless the provider explicitly requires no OpenAI authentication or reports a recognized account, the terminal starts with automatic input held. The check is bounded. Failure or an unknown result keeps the hold. The current terminal's idle root OSC 7501 report identifying Codex, or an explicit release by the user for that terminal generation, allows queued input. A subsequent account or login notification alone cannot release it. While an otherwise idle Actor awaits startup input its effective working state is `waiting`. A usable thread receipt does not establish terminal readiness. Without a separate session owner, a managed Codex terminal hold proven to have written no input for the current attempt is recorded as retryable non-submission for each affected source. An unknown result MUST NOT be treated as proof of non-submission.
+- A daemon-launched actor whose executable is directly identified as `codex` MUST use one daemon-owned Codex app-server thread and MUST attach Codex's writable native TUI to that exact thread. Unsupported subcommands, wrappers, or prompt tails fail explicitly instead of silently selecting another transport. The app-server and TUI MUST receive the same executable, supported user-supplied Codex global arguments, profile/model/provider configuration, and private environment. When the command does not specify web search, CCCC MUST apply its live search default to the app-server alone. The attached TUI uses the thread's search setting. CCCC-owned listener and MCP identity remain host-controlled, approvals are always off, and an Actor's sandbox follows the limits described below. For both Actors and Voice Analyst, execution-policy overrides MUST be applied to the app-server; the remote TUI MUST attach without approval, sandbox, or shell-environment policy overrides. Stop/start MUST validate the version-2 managed receipt for this runtime, workspace and effective Codex store. A supported model or reasoning change MUST resume the same thread and confirm the selection returned by `thread/resume` before delivery. Legacy Codex receipts MUST NOT be resumed. Before opening or reopening a managed Codex Actor's terminal, CCCC checks the associated app-server account without requesting a token refresh. Unless the provider explicitly requires no OpenAI authentication or reports a recognized account, the terminal starts with automatic input held. The check is bounded. Failure or an unknown result keeps the hold. The current terminal's idle root OSC 7501 report identifying Codex, or an explicit release by the user for that terminal generation, allows queued input. A subsequent account or login notification alone cannot release it. While an otherwise idle Actor awaits startup input its effective working state is `waiting`. A usable thread receipt does not establish terminal readiness. Without a separate session owner, a managed Codex terminal hold proven to have written no input for the current attempt is recorded as retryable non-submission for each affected source. An unknown result MUST NOT be treated as proof of non-submission.
+- An Actor's own command MAY limit its access. For Codex, `--sandbox`, `-s` or
+  `sandbox_mode` with `read-only` or `workspace-write` MUST replace CCCC's
+  full-access default, also beside the option that skips approvals, and
+  `shell_environment_policy` settings MUST follow CCCC's own. Approvals stay
+  `never`; CCCC approves in advance only `cccc` tools that neither write a
+  project file nor run a program. Before the first delivery, the `thread/start`
+  or `thread/resume` result MUST report that sandbox; otherwise CCCC stops the
+  app-server. These settings are not part of the conversation's identity, so a
+  change resumes the same thread. Chet and the Voice Secretary keep their own
+  policy.
+- A limit CCCC cannot keep fails with `command_limit_unsupported` and MUST NOT
+  start with wider access. CCCC finds these in the command, before anything is
+  stopped: `details.reason` is `codex_approval` for an approval setting other
+  than `never`, `codex_sandbox` for a missing or misspelled sandbox, two
+  different ones or `default_permissions`, and `claude_mode` for
+  `--permission-prompts`, `--restricted` or a `--permission-mode` other than
+  `bypassPermissions`. `details.option` names the option and is empty for
+  `codex_sandbox`. `actor_add`, `actor_update` and `actor_profile_upsert` also
+  refuse them in a new or changed command; one saved earlier allows every other
+  change. A refused `actor_restart` of a running Actor sets
+  `details.still_running=true`: it keeps the access it started with. `group_start`
+  and an automatic wake treat the refusal like `kilo_terminal_options`, with
+  `reason_code="command_limit_unsupported"` on the waiting messages.
+- `details.reason` is `codex_unconfirmed` when Codex opened the conversation
+  without reporting the sandbox in `details.option`. Only the launch can find
+  this, after the checks above. A restart then follows the usual rollback, so
+  this error does not say whether the Actor is running.
 - A daemon-launched `pi` Actor MUST use the official Pi JSONL RPC surface, with derived `runner=headless`, `runtime_state_source=managed_session` and default Runtime mode; no new RPC mode or native terminal attachment is implied. The resolved executable MUST report Pi 1.1.0 or newer. CCCC owns working directory, session identity, instructions and session-local CCCC MCP registration. Host lookup/initialization/status MUST NOT send a synthetic model prompt. A `prompt` response is command disposition, not task completion: `started` may admit its exact owner; `queued` or `handled` MUST NOT be mistaken for that owner's model result. Completion MUST follow `agent_settled` and its aborted/error outcome rather than `agent_end`; full final messages and streamed deltas MUST belong to the same generation and turn. Unknown admission or lost output MUST NOT be replayed automatically. Cancellation MUST fence the owned turn, clear pending provider input before `abort`, and await settlement before assigning a replacement turn. Pi may acknowledge abort while a preflight is still pending. Unless official `started` disposition or the exact live user record proved provider execution before abort, the session MUST invalidate and its owner MUST stop the process; dialog admission alone MUST NOT justify warm reuse. The attempted receipt remains and no replacement turn may enter that unresolved process. Pi's uncorrelated `steer` MUST NOT be advertised as safe exact-turn steering. On stop/start a Pi Actor MUST verify the same idle session, file and provider home, including effective `PI_CODING_AGENT_DIR`, `HOME` and `USERPROFILE` selectors. Explicit member values take precedence over inherited values. The automatic resume rules below apply to Actors. Failed resume requires an explicit retry or New session. Session-local MCP registration MUST reject a conflicting global/project `cccc` entry or another server name aliasing CCCC's tool prefix without overwriting user configuration. Native permissions and other configured MCP connections remain provider-owned; task-tool restriction is not a filesystem or complete MCP sandbox.
 - For a managed Pi Actor's Send or Request reply, a matching `prompt` response
   with boolean `success:false`, an error string and no data, received as the
@@ -6391,13 +6423,13 @@ Notes:
   be used. A stopped Actor that follows the Group's active scope needs none
   yet. A Profile target requires the caller to be allowed to link that Profile.
 - For a managed target with `start: true`, check the effective target before
-  releasing the existing owner. Use the target Profile's private values.
-  When leaving a Profile or native session for a custom command, omit any
-  stored private values that the switch will clear. A known resume conflict
-  returns `resume_settings_changed` as described below. The Kilo and Claude
-  command checks return `kilo_terminal_options` and `invalid_args`,
-  respectively. These refusals leave the existing owner and binding intact.
-  With `start: false` the checks apply at the next start.
+  releasing the existing owner. Use the target Profile's private values. When
+  leaving a Profile or native session for a custom command, omit any stored
+  private values that the switch will clear. A known resume conflict returns
+  `resume_settings_changed` as described below. The Kilo, Claude and Codex
+  command checks return `kilo_terminal_options`, `invalid_args` or
+  `command_limit_unsupported`. These refusals leave the existing owner and
+  binding intact. With `start: false` the checks apply at the next start.
 - Order: the daemon holds new delivery to the Actor, stops every managed owner
   registered for it and confirms each stopped, settles its handoffs, then
   commits the new binding and a pending switch record in one Group write. A

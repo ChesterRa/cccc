@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { StructuredRuntimeSettingsFields } from "../../components/modals/StructuredRuntimeSettingsFields";
 import { SettingsSaveBar } from "../../components/modals/settings/SettingsKit";
 import { Button } from "../../components/ui/button";
+import { setsCodexLimits } from "../../utils/commandLimit";
 import { VoiceRuntimeProfileActions } from "../voice/VoiceRuntimeProfileActions";
 import { useCodexVoiceAnalystSettings } from "./useCodexVoiceAnalystSettings";
 import type { CodexVoiceSessionController } from "./useCodexVoiceSessionController";
@@ -28,6 +29,7 @@ export function CodexVoiceAnalystSettingsFields({
   onProfileEditingChange?: (editing: boolean) => void;
 }) {
   const { t } = useTranslation("modals");
+  const launched = form.mode === "profile" ? form.selectedProfile : form.settings;
   // A refused save explains itself under the fields; bring it above the sticky save bar.
   const errorRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -44,6 +46,11 @@ export function CodexVoiceAnalystSettingsFields({
         role="chet"
         runtimeHint={t("codexVoiceAnalystRuntimeHint")}
         commandHint={t("codexVoiceAnalystCommandHint")}
+        commandNote={
+          launched?.runtime === "codex" && setsCodexLimits(launched.command)
+            ? t("codexVoiceAnalystCodexLimits")
+            : null
+        }
       />
 
       <div className="min-w-0 border-t border-[var(--glass-border-subtle)] pt-4 text-xs leading-5 break-words">

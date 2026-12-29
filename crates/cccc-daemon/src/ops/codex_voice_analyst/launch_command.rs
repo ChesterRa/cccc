@@ -36,8 +36,10 @@ pub(super) fn prepare_codex(
 ) -> io::Result<PreparedLaunch> {
     let mut launch = codex_prefixes(configured, environment, executable)?;
     // Remote resume clients cannot override permissions owned by app-server.
+    // Saved conversations are compared with this command, so the member's own
+    // limits change only what is launched, in `CodexLimits::apply`.
     launch.app_server.extend([
-        "--dangerously-bypass-approvals-and-sandbox".into(),
+        super::launch_limits::SKIP_ALL.into(),
         "-c".into(),
         "shell_environment_policy.inherit=all".into(),
         "-c".into(),
@@ -222,7 +224,7 @@ pub(super) fn resolve_runtime_executable(
     Ok(path)
 }
 
-fn codex_global_arguments(arguments: &[String]) -> io::Result<(Vec<String>, bool)> {
+pub(super) fn codex_global_arguments(arguments: &[String]) -> io::Result<(Vec<String>, bool)> {
     let mut result = Vec::new();
     let mut has_web_search = false;
     let mut index = 0usize;

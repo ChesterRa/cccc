@@ -21,6 +21,36 @@ fn a_confirmation_the_user_is_answering_spends_no_automatic_start() {
     assert!(started.ok, "{:?}", started.error);
     assert_eq!(started.result["runtime_confirmation_required"], true);
     let store = GroupStore::new(fixture.home.clone()).expect("store");
+
+    // Starting the Group keeps that page open, also beside a member whose
+    // command is refused.
+    let page = || {
+        let status = cccc_runtime::status(&fixture.group.group_id, "claude");
+        (status.expect("open page").pid, launches(&fixture))
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !fixture.config.join("launches").exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let open = page();
+    assert_eq!(open.1, 1);
+    for refused in [false, true] {
+        if refused {
+            let mut asks = Actor::new("asks");
+            asks.runtime = ActorRuntime::Codex;
+            asks.command = vec!["codex".into(), "-a".into(), "on-request".into()];
+            store
+                .mutate(&fixture.group.group_id, |group| {
+                    group.actors.push(asks.clone());
+                    Ok(())
+                })
+                .expect("second member");
+        }
+        let started = fixture.request("group_start", Value::Null);
+        assert!(started.ok, "{:?}", started.error);
+        assert_eq!(started.result.get("failed_actors").is_some(), refused);
+        assert_eq!(page(), open, "refused beside it: {refused}");
+    }
     let ledger_path = store
         .ledger_path(&fixture.group.group_id)
         .expect("ledger path");

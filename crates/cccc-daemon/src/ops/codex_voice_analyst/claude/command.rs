@@ -392,6 +392,11 @@ pub(in crate::ops) fn validate_model_flag(arguments: &[String]) -> io::Result<()
     Ok(())
 }
 
+/// Whether a managed launch accepts these arguments.
+pub(in crate::ops) fn validate_arguments(arguments: &[String]) -> io::Result<()> {
+    parse_arguments(arguments).map(drop)
+}
+
 fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArguments> {
     validate_model_flag(arguments)?;
     const VALUES: &[&str] = &[
@@ -458,8 +463,6 @@ fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArguments> {
         "--session-id",
         "--name",
         "-n",
-        "--permission-mode",
-        "--permission-prompts",
         "--input-format",
         "--output-format",
         "--remote-control-session-name-prefix",
@@ -518,10 +521,22 @@ fn parse_arguments(arguments: &[String]) -> io::Result<ParsedArguments> {
             index += 1;
             continue;
         }
-        if flag == "--restricted" {
-            return invalid(
-                "Claude --restricted refuses the CCCC-owned YOLO permission mode and cannot be used by a managed session",
-            );
+        if matches!(
+            flag,
+            "--permission-mode" | "--permission-prompts" | "--restricted"
+        ) {
+            let (value, used) = match inline {
+                Some(value) => (value, 1),
+                None if flag == "--restricted" => ("", 1),
+                None => (required_next(arguments, index, flag)?, 2),
+            };
+            if (flag, value) == ("--permission-mode", "bypassPermissions") {
+                // The mode CCCC starts Claude in anyway.
+                index += used;
+                continue;
+            }
+            let option = arguments[index..index + used].join(" ");
+            return Err(super::super::UnkeptLimit::error("claude_mode", &option));
         }
         if OWNED_FLAGS.contains(&flag) || OWNED_VALUES.contains(&flag) {
             return invalid(format!(
@@ -978,7 +993,6 @@ mod tests {
             vec!["--bg".into()],
             vec!["--resume".into(), "session".into()],
             vec!["-p".into()],
-            vec!["--restricted".into()],
             vec!["attach".into(), "session".into()],
             vec!["hello".into()],
         ] {
@@ -987,6 +1001,51 @@ mod tests {
                 "accepted {arguments:?}"
             );
         }
+    }
+
+    #[test]
+    fn names_the_permission_option_it_cannot_keep() {
+        use super::super::super::UnkeptLimit;
+        let parse = |arguments: &[&str]| {
+            parse_arguments(
+                &arguments
+                    .iter()
+                    .map(|a| (*a).to_owned())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        for (arguments, option) in [
+            (&["--permission-mode", "plan"][..], "--permission-mode plan"),
+            (&["--permission-mode=dontAsk"], "--permission-mode=dontAsk"),
+            // A misspelled mode is not the one CCCC uses.
+            (
+                &["--permission-mode", "nobypassPermissions"],
+                "--permission-mode nobypassPermissions",
+            ),
+            (
+                &["--permission-prompts=bypassPermissions"],
+                "--permission-prompts=bypassPermissions",
+            ),
+            (&["--restricted"], "--restricted"),
+        ] {
+            let error = parse(arguments).err().expect("a limit CCCC cannot keep");
+            let limit = UnkeptLimit::from_io(&error).expect("typed refusal");
+            assert_eq!(
+                (limit.reason, limit.option.as_str()),
+                ("claude_mode", option)
+            );
+            assert!(error.to_string().contains(option), "{error}");
+        }
+        for same in [
+            &["--permission-mode", "bypassPermissions", "--model", "opus"][..],
+            &["--permission-mode=bypassPermissions", "--model", "opus"],
+        ] {
+            let parsed = parse(same).expect("the mode CCCC uses");
+            assert_eq!(parsed.arguments, ["--model", "opus"]);
+        }
+        // The way to limit Claude that CCCC does keep.
+        let limited = parse(&["--disallowedTools", "Bash,Edit"]).expect("kept");
+        assert_eq!(limited.arguments, ["--disallowedTools", "Bash,Edit"]);
     }
 
     #[test]

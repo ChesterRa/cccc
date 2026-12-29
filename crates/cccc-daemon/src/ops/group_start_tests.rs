@@ -261,6 +261,159 @@ fn a_managed_member_whose_cli_is_missing_is_left_out() {
     );
 }
 
+fn codex(id: &str, arguments: &[&str]) -> Actor {
+    let mut actor = member(id, &[&["codex"], arguments].concat());
+    actor.runtime = ActorRuntime::Codex;
+    actor.runner = RunnerKind::Headless;
+    actor
+}
+
+#[test]
+fn a_member_whose_limit_cannot_be_kept_is_left_out() {
+    let fixture = Fixture::new(vec![codex("asks", &["-a", "on-request"]), works("a")]);
+    fixture.starts_without(
+        &["a"],
+        json!([{"actor_id": "asks", "reason": "process_not_started"}]),
+    );
+
+    // With only that member to start, the page says what to correct.
+    let fixture = Fixture::new(vec![codex("asks", &["-a", "on-request"])]);
+    let error = fixture.refuses(&["asks"]);
+    assert_eq!(error.code, "command_limit_unsupported");
+    assert_eq!(
+        json!(error.details),
+        json!({"reason": "codex_approval", "option": "-a on-request", "actor_id": "asks"})
+    );
+
+    let mut claude = member("plans", &["claude", "--permission-mode", "plan"]);
+    claude.runtime = ActorRuntime::Claude;
+    claude.runner = RunnerKind::Headless;
+    let fixture = Fixture::new(vec![codex("asks", &["-s", "readonly"]), claude]);
+    let error = fixture.refuses(&["asks", "plans"]);
+    assert_eq!(error.code, "actors_not_started");
+    assert_eq!(
+        error.details["failed_actors"],
+        json!([
+            {"actor_id": "asks", "reason": "process_not_started"},
+            {"actor_id": "plans", "reason": "process_not_started"},
+        ])
+    );
+}
+
+#[test]
+fn a_limit_that_cannot_be_kept_is_refused_where_it_is_written() {
+    let fixture = Fixture::new(vec![
+        codex("old", &["-a", "on-request"]),
+        codex("plain", &[]),
+    ]);
+    let commands = || {
+        let group = GroupStore::new(fixture.home.clone())
+            .expect("store")
+            .load(&fixture.group_id)
+            .expect("group");
+        group
+            .actors
+            .into_iter()
+            .map(|actor| actor.command)
+            .collect::<Vec<_>>()
+    };
+    let before = commands();
+    let limited = json!(["codex", "--sandbox", "readonly"]);
+    let update = fixture.call(
+        "actor_update",
+        json!({"actor_id": "plain", "patch": {"command": limited}}),
+    );
+    assert_eq!(
+        update.error.expect("refused").code,
+        "command_limit_unsupported"
+    );
+    let added = fixture.call(
+        "actor_add",
+        json!({"actor_id": "new", "runtime": "codex", "command": limited}),
+    );
+    assert_eq!(
+        added.error.expect("refused").code,
+        "command_limit_unsupported"
+    );
+    assert_eq!(commands(), before);
+
+    // One saved before stays, and does not get in the way of other changes.
+    let renamed = fixture.call(
+        "actor_update",
+        json!({"actor_id": "old", "patch": {"title": "Reviewer"}}),
+    );
+    assert!(renamed.ok, "{:?}", renamed.error);
+    assert_eq!(commands(), before);
+    let kept = fixture.call(
+        "actor_update",
+        json!({"actor_id": "old", "patch": {"command": ["codex", "--sandbox", "read-only"]}}),
+    );
+    assert!(kept.ok, "{:?}", kept.error);
+}
+
+#[test]
+fn a_profile_takes_no_new_limit_that_cannot_be_kept() {
+    let fixture = Fixture::new(vec![]);
+    let save = |profile: Value| fixture.call("actor_profile_upsert", json!({"profile": profile}));
+    let profiles = cccc_core::profiles::ProfileStore::new(fixture.home.clone()).expect("profiles");
+    let asks = json!({"id": "old", "name": "Old", "runtime": "codex", "command": ["codex", "-a", "on-request"]});
+    profiles
+        .upsert(asks.as_object().expect("profile").clone(), None)
+        .expect("saved by an earlier version");
+
+    let mut renamed = asks.clone();
+    renamed["name"] = json!("Reviewer");
+    let renamed = save(renamed);
+    assert!(renamed.ok, "{:?}", renamed.error);
+    for (id, runtime, command) in [
+        ("new", "codex", json!(["codex", "-a", "on-request"])),
+        ("new", "codex", json!(["codex", "--sandbox"])),
+        (
+            "new",
+            "claude",
+            json!(["claude", "--permission-mode", "plan"]),
+        ),
+        ("old", "codex", json!(["codex", "-s", "readonly"])),
+    ] {
+        let refused = save(json!({"id": id, "name": "x", "runtime": runtime, "command": command}));
+        assert_eq!(
+            refused.error.expect("refused").code,
+            "command_limit_unsupported",
+            "{command}"
+        );
+    }
+    let kept =
+        save(json!({"id": "old", "runtime": "codex", "command": ["codex", "-s", "read-only"]}));
+    assert!(kept.ok, "{:?}", kept.error);
+}
+
+#[test]
+fn a_refused_restart_leaves_the_running_member_and_says_so() {
+    let fixture = Fixture::new(vec![works("a")]);
+    let started = fixture.call("actor_start", json!({"actor_id": "a"}));
+    assert!(started.ok, "{:?}", started.error);
+    let pid = || {
+        cccc_runtime::status(&fixture.group_id, "a")
+            .expect("status")
+            .pid
+    };
+    let before = pid();
+    // As after an update that kept the member running with its old command.
+    GroupStore::new(fixture.home.clone())
+        .expect("store")
+        .mutate(&fixture.group_id, |group| {
+            group.actors[0] = codex("a", &["-a", "on-request"]);
+            Ok(())
+        })
+        .expect("saved command");
+    let refused = fixture.call("actor_restart", json!({"actor_id": "a"}));
+    let error = refused.error.expect("refused");
+    assert_eq!(error.code, "command_limit_unsupported");
+    assert_eq!(error.details["still_running"], true);
+    assert!(fixture.running("a"));
+    assert_eq!(pid(), before);
+}
+
 #[test]
 fn members_skipped_on_purpose_do_not_count_as_started() {
     let mut retired = works("old");

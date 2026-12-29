@@ -100,6 +100,7 @@ fn add(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     }
     actor.normalize_runtime_constraints();
     actor.default_scope_key = normalize_default_scope_key(&group, &actor.default_scope_key)?;
+    actor_runtime::refuse_limit(actor.runtime, &actor.command)?;
     let added = store(home)?
         .mutate(&group_id, |doc| actors::add(doc, actor))
         .map_err(OpError::invalid)?;
@@ -325,6 +326,12 @@ fn update(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     };
     final_preview.role = None;
     final_preview.normalize_runtime_constraints();
+    // A limit saved before does not get in the way of another change.
+    if (final_preview.runtime, &final_preview.command)
+        != (original_actor.runtime, &original_actor.command)
+    {
+        actor_runtime::refuse_limit(final_preview.runtime, &final_preview.command)?;
+    }
     let configured_runtime = if profile_reference_patched && profile_id.is_empty() {
         actor_profile_runtime::configured_runtime(home, &final_preview)?
     } else {
@@ -1040,7 +1047,13 @@ pub(super) fn lifecycle_leading(
     if let Some(actor) = effective.as_ref()
         && (kind != "actor.start" || !runtime_was_running)
     {
-        actor_runtime::validate_start_command(actor, kind)?;
+        actor_runtime::validate_start_command(actor, kind).map_err(|mut error| {
+            // It keeps the access it started with, whatever its command says.
+            if replacing_running && error.code == actor_runtime::COMMAND_LIMIT {
+                error.details.insert("still_running".into(), json!(true));
+            }
+            error
+        })?;
         if replacing_running {
             actor_runtime::check_omp_configuration(home, &group, actor, true)?;
         }

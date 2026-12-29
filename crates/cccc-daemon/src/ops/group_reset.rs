@@ -1,5 +1,9 @@
 use cccc_contracts::{DaemonRequest, GroupState};
-use cccc_core::{GroupDoc, GroupStore, HomeLayout, Registry, active, permissions};
+use cccc_core::capabilities::CapabilityStore;
+use cccc_core::context::ContextStore;
+use cccc_core::{
+    GroupDoc, GroupStore, HomeLayout, Registry, active, blobs, group_prompts, permissions,
+};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{OpError, OpResult, object, required_arg, string_arg};
@@ -113,6 +117,11 @@ fn prepare_replacement(
             document.scopes.clone_from(&old.scopes);
             document.actors.clone_from(&old.actors);
             document.automation = reset_automation(old);
+            super::settings::copy_group_settings(old, document);
+            // Which file is each project's backlog. The files are in the projects.
+            if let Some(files) = old.extra.get("backlogs") {
+                document.extra.insert("backlogs".into(), files.clone());
+            }
             if let Some(conversation) = old
                 .extra
                 .get("local_session_conversation")
@@ -139,9 +148,18 @@ fn prepare_replacement(
                 &cccc_core::runtime_switches::for_copy(old),
             );
             for actor in &mut document.actors {
-                actor.avatar_asset_path.clear();
+                actor.avatar_asset_path =
+                    copy_image(store.home(), old, created, &actor.avatar_asset_path)?;
             }
             Ok(document.clone())
+        })
+        .map_err(OpError::io)?;
+    group_prompts::copy_actor_notes(store, &old.group_id, &replacement)
+        .and_then(|()| ContextStore::new(store.home().clone()))
+        .and_then(|contexts| contexts.copy_constraints(&old.group_id, &new_group_id))
+        .and_then(|()| {
+            CapabilityStore::new(store.home().clone())
+                .copy_group_choices(&old.group_id, &new_group_id)
         })
         .map_err(OpError::io)?;
     Registry::mutate(store.home(), |registry| {
@@ -158,6 +176,19 @@ fn prepare_replacement(
     })
     .map_err(OpError::io)?;
     Ok(replacement)
+}
+
+/// An agent's own picture is stored with its Group. Without that file the agent has none.
+fn copy_image(
+    home: &HomeLayout,
+    from: &GroupDoc,
+    to: &GroupDoc,
+    path: &str,
+) -> std::io::Result<String> {
+    let Ok(file) = blobs::resolve(home, &from.group_id, path) else {
+        return Ok(String::new());
+    };
+    Ok(blobs::store(home, &to.group_id, &std::fs::read(file)?)?.path)
 }
 
 fn reset_automation(group: &GroupDoc) -> Map<String, Value> {
@@ -233,8 +264,13 @@ mod tests {
                     json!({
                         "nudge_after_seconds":999,
                         "help_nudge_interval_seconds":777,
-                        "default_send_to":"broadcast"
+                        "default_send_to":"broadcast",
+                        "terminal_transcript":{"visibility":"off"}
                     }),
+                );
+                group.extra.insert(
+                    "backlogs".into(),
+                    json!({"s_project":{"path":"docs/BACKLOG.md"}}),
                 );
                 group.extra.insert(
                     "local_session_conversation".into(),
@@ -273,10 +309,15 @@ mod tests {
         assert!(!replacement.automation.contains_key("runtime_last_tick"));
         assert_eq!(
             Value::Object(replacement.extra),
-            json!({"local_session_conversation":{
-                "direct":false,
-                "source_ids":["claude:fixture"]
-            }})
+            json!({
+                "backlogs":{"s_project":{"path":"docs/BACKLOG.md"}},
+                "local_session_conversation":{
+                    "direct":false,
+                    "source_ids":["claude:fixture"]
+                },
+                "messaging":{"default_send_to":"broadcast"},
+                "terminal_transcript":{"visibility":"off"}
+            })
         );
     }
 

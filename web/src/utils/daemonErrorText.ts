@@ -1,4 +1,5 @@
 import i18n from "i18next";
+import { commandLimitErrorText } from "./commandLimit";
 import { resumeRefusalErrorText } from "./resumeRefusal";
 
 type DaemonErrorShape = { code?: unknown; message?: unknown; details?: unknown };
@@ -83,8 +84,10 @@ export function formatDaemonError(
   const code = asString(error?.code).trim();
   const message = asString(error?.message).trim();
   // Which change refused the start, then what the user can do.
+  const translate = (key: string, options?: Record<string, unknown>) =>
+    String(i18n.t(key, options));
   const refusal = i18n.isInitialized
-    ? resumeRefusalErrorText((key, options) => String(i18n.t(key, options)), error)
+    ? (resumeRefusalErrorText(translate, error) ?? commandLimitErrorText(translate, error))
     : null;
   if (refusal) return refusal;
   const key = Object.prototype.hasOwnProperty.call(DAEMON_ERROR_KEY_BY_CODE, code)

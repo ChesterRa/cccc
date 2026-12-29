@@ -58,7 +58,8 @@ WantedBy=default.target
 `command -v claude` or the same for each CLI you use, and for `node` if a CLI
 needs it, and put their directories in `PATH`. A service does not read your
 shell's startup files, so without them the Web can open while an agent fails to
-start. If you set `CCCC_HOME`, add it here as another `Environment=` line.
+start. If you set `CCCC_HOME`, or your agents need `HTTPS_PROXY`, add it here as another
+`Environment=` line.
 
 Quit any CCCC that is already running, then turn the service on:
 

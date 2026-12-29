@@ -60,7 +60,7 @@ pub enum GroupAction {
         #[arg(long, default_value = "user")]
         by: String,
     },
-    /// Replace a Group with a new ID and retained configuration, dropping history and deleting the old Group.
+    /// Replace a Group with a new one that keeps its agents and their notes, constraints, automation and settings. Deletes the old Group with its messages, tasks and goal.
     Reset {
         /// Target Group ID; omit to use the current Group.
         #[arg(long = "group")]

@@ -271,6 +271,57 @@ See [Supported Runtimes](runtimes.md) for setup details and runtime modes.
 cccc actor add my-agent --runtime custom --command "my-custom-cli"
 ```
 
+### My plan or credit ran out. Can I switch and keep the conversation? {#switch-account-or-service}
+
+Usually yes, for managed Claude Code and Codex agents. Change the account or service in the CLI itself:
+sign in again, edit its settings file, or use a tool such as cc-switch. Then open the agent under
+**Terminals**, select **Relaunch**, or start it if it is stopped, and tell it to go on. It resumes the
+same conversation. If the new service rejects it, select **New session**.
+
+- The new service may receive earlier messages and summaries. Do this only if you trust it with them.
+- The change affects every agent on this computer that uses the same CLI settings.
+- If the old service must receive nothing more, stop the agents before you switch.
+
+To give only one agent its own service, edit that agent, open **Advanced** and add these under
+**Environment variables**:
+
+- **Claude Code:** `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. They win over the ones in
+  `~/.claude/settings.json`.
+- **Codex:** it does not read `OPENAI_BASE_URL`. Prepare a second folder with its own `config.toml` and
+  sign-in, and set `CODEX_HOME` to its full path.
+
+CCCC does not take the saved conversation to a service you set this way. It asks you to change the
+setting back or to select **New session**, which starts over with the new service. The Group's
+messages and tasks stay. Until then, a running agent keeps its old settings.
+
+### How do I give my agents a proxy? {#agent-proxy}
+
+Claude Code and Codex use `HTTPS_PROXY`, for example `http://127.0.0.1:7890`. `HTTP_PROXY` alone is
+not enough for Codex.
+
+- **Every agent:** set it in the environment that starts CCCC, then restart CCCC and its agents. They
+  keep their conversations. A CCCC that [starts when you sign in](operations.md#start-at-sign-in) does
+  not read your shell's startup files, so add it to the service there.
+- **One agent:** edit it, open **Advanced** and add it under **Environment variables**, not in front of
+  the command. Set it before the agent first starts. After a change here, CCCC does not
+  [resume the conversation](runtimes.md#resume-a-managed-conversation).
+
+### Where do I put skills so that every agent can use them? {#shared-skills}
+
+Each CLI looks in its own folder: Claude Code in `.claude/skills`, Codex in `.agents/skills`. Keep the
+skill in one of them and link it into the other. From the project folder:
+
+```bash
+mkdir -p .claude/skills
+ln -s ../../.agents/skills/release-notes .claude/skills/release-notes
+```
+
+Here `release-notes` is a folder with a `SKILL.md`. For skills you want in every project, do the same in
+your home folder. On Windows, copying the folder is simpler than linking it.
+
+Then ask for the skill by name in your message. Running agents usually find a new skill with your next
+message. If one does not, relaunch it.
+
 ### Agent won't start? {#agent-wont-start}
 
 1. Read the error shown when you try to start the agent. If it started and then stopped, check its terminal for saved output.
@@ -311,6 +362,18 @@ agent. Return to **Messages**, select **Delivery failed** on the original messag
 **Retry**. Relaunching alone does not resend it.
 
 ### Agent isn't responding to my messages?
+
+**The work looks done, but the chat has no answer?** Some agents write the result in their own
+terminal and stop there. Don't send the job again. Write to the same agent, name the job and ask
+only for the outcome: "Is the login fix done? Reply here with the result. Don't redo the work."
+
+For a new message that needs an answer, name the agent and choose **Send + Reply** from the arrow
+beside the send button. The message counts the replies to it, and even "Got it" counts. By default,
+if the agent is still online and hasn't replied, CCCC reminds it once, about 15 minutes after the
+agent accepted the message.
+
+If the message shows [Delivery failed](#a-message-shows-delivery-failed), start there. If nothing
+happened at all:
 
 1. Check if the agent is running (green indicator in Web UI)
 2. If you sent Mail, [check the Inbox summary](best-practices.md#messages-not-delivered).

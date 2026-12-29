@@ -390,19 +390,23 @@ pub(crate) fn precheck(
                     super::codex_voice_analyst::codex_member_arguments(&config.command).ok()?;
                 let document =
                     paths::read(home, group_id, actor_id, ActorRuntime::Codex).ok()??;
-                // A record saved before the parts were kept compares the whole
-                // app-server command, program path included. Build it as the
-                // launch does when the launch's own lookup decides the program.
-                let server = if document.contains_key(decision::Parts::KEY) {
-                    Vec::new()
-                } else {
-                    super::local_headless::legacy_codex_server(
-                        &launch,
-                        &config,
-                        inherit_process_path,
-                    )
-                    .unwrap_or_default()
-                };
+                // Resolve the program only for a whole-command receipt or
+                // when an old address digest needs the command as evidence.
+                if document.contains_key(decision::Parts::KEY) {
+                    let preview =
+                        CodexLaunch::new(&config.workdir, &[], &arguments, &config.environment)
+                            .with_member_environment(&config.member_environment);
+                    let conflict = codex::precheck(&document, &preview);
+                    if conflict != Some(decision::Conflict::Address) {
+                        return conflict;
+                    }
+                }
+                let server = super::local_headless::legacy_codex_server(
+                    &launch,
+                    &config,
+                    inherit_process_path,
+                )
+                .unwrap_or_default();
                 let launch =
                     CodexLaunch::new(&config.workdir, &server, &arguments, &config.environment)
                         .with_member_environment(&config.member_environment);

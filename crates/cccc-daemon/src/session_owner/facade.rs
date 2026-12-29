@@ -121,7 +121,7 @@ pub(crate) fn launch_managed(
 }
 
 fn managed_start_error(error: io::Error) -> io::Error {
-    use crate::ops::codex_voice_analyst::AcpAuthenticationRequired;
+    use crate::ops::codex_voice_analyst::{AcpAuthenticationRequired, UnkeptLimit};
     let Some(failure) = error
         .get_ref()
         .and_then(|cause| cause.downcast_ref::<super::protocol::Failure>())
@@ -137,6 +137,9 @@ fn managed_start_error(error: io::Error) -> io::Error {
     if let Some(conflict) = crate::ops::ResumeConflict::from_reason(&failure.code) {
         return conflict.into_io();
     }
+    if failure.code == UnkeptLimit::UNCONFIRMED {
+        return UnkeptLimit::error(UnkeptLimit::UNCONFIRMED, &failure.message);
+    }
     AcpAuthenticationRequired::from_code(&failure.code).map_or(error, |reason| reason.into_io())
 }
 
@@ -150,6 +153,22 @@ fn a_resume_refusal_keeps_its_reason_across_the_process_boundary() {
         conflict.into_io().to_string(),
     )));
     assert_eq!(crate::ops::resume_refused(&refused), Some(conflict));
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn an_unconfirmed_sandbox_keeps_its_name_across_the_process_boundary() {
+    use super::protocol::Failure;
+    use crate::ops::codex_voice_analyst::UnkeptLimit;
+    let launched = || UnkeptLimit::error(UnkeptLimit::UNCONFIRMED, "read-only");
+    let sent: Failure = super::backend::start_failure(launched());
+    let received = managed_start_error(io::Error::other(sent));
+    let limit = UnkeptLimit::from_io(&received).expect("typed refusal");
+    assert_eq!(
+        (limit.reason, limit.option.as_str()),
+        ("codex_unconfirmed", "read-only")
+    );
+    assert_eq!(received.to_string(), launched().to_string());
 }
 
 #[cfg(all(test, unix))]

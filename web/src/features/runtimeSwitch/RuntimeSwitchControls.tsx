@@ -319,7 +319,7 @@ export function RuntimeSwitchControls({
         const error = reselect
           ? { ...response.error, message: t("runtimeSwitch.reselectDeviceSource") }
           : response.error;
-        setError(runtimeSwitchErrorMessage(error, (key) => t(key)));
+        setError(runtimeSwitchErrorMessage(error, t));
       } else {
         setResult(response.result);
         onSwitched?.();

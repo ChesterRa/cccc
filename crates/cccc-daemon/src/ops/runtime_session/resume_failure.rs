@@ -1,4 +1,5 @@
 use super::{decision::Change, paths, string};
+use crate::ops::codex_voice_analyst::UnkeptLimit;
 use cccc_contracts::{ActorRuntime, utc_now};
 use cccc_core::HomeLayout;
 use serde_json::{Map, Value, json};
@@ -194,7 +195,14 @@ pub fn finish_launch<T>(
     match (result, actor, attempt) {
         // A provider discovered while inspecting a local session can still
         // conflict before any model is selected. Correcting it must suffice.
-        (Err(error), _, _) if super::decision::refused(&error).is_some() => Err(error),
+        // Nor does a limit CCCC could not keep say anything about the saved
+        // conversation.
+        (Err(error), _, _)
+            if super::decision::refused(&error).is_some()
+                || UnkeptLimit::from_io(&error).is_some() =>
+        {
+            Err(error)
+        }
         (Err(error), Some((group, actor)), Some(attempt)) => {
             let diagnostic = failed(home, group, actor, attempt).unwrap_or_else(|_| {
                 io::Error::other("Saved conversation startup failed and its recovery state could not be recorded. The saved identity has not been replaced.")

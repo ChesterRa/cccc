@@ -91,6 +91,14 @@ sidebar.
 the installation, and the [FAQ](../faq) covers the common cases. If you are still stuck, tell us on
 [GitHub](https://github.com/ChesterRa/cccc/issues) or [Discord](https://discord.gg/yeXCRxBjKj).
 
+**The work looks done, but the chat has no answer?**
+[Ask for the result](../faq#agent-isnt-responding-to-my-messages) instead of sending the job again.
+
+**Behind a proxy, or out of credit?** Set [`HTTPS_PROXY`](../faq#agent-proxy) in the terminal before
+you start CCCC there. For managed Claude Code and Codex agents, see
+[how to switch accounts or services](../faq#switch-account-or-service). The new service may receive
+earlier messages.
+
 ## Where to go next
 
 - [Open CCCC on your phone](./web#_6-open-cccc-from-your-phone), also when you are away from home

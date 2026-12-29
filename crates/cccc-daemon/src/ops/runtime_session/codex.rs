@@ -32,8 +32,9 @@ const ADDRESS_KEYS: [&str; 5] = [
     "profile",
 ];
 const ADDRESS_TABLES: [&str; 2] = ["model_providers", "profiles"];
-/// The variable Codex reads for its endpoint.
-const ADDRESS_ENVIRONMENT: [&str; 1] = ["OPENAI_BASE_URL"];
+/// Older receipts included this shell variable in the address. Codex uses
+/// the openai_base_url setting. Explicit member variables still count as settings.
+const LEGACY_BASE_URL: &str = "OPENAI_BASE_URL";
 /// The variables compared as the thread store and credentials.
 const STORAGE_ENVIRONMENT: [&str; 3] = ["CODEX_HOME", "HOME", "USERPROFILE"];
 
@@ -76,28 +77,25 @@ impl<'a> CodexLaunch<'a> {
         self
     }
 
-    fn parts(&self) -> Parts {
+    // Keep the wire shape of a launch with no host override. Only reconstruct
+    // the old grouping when checking a receipt that included a value.
+    fn parts(&self, legacy_url: Option<&str>) -> Parts {
         let split = Split::of(self.arguments);
-        let effective = |key: &str| {
-            self.environment
-                .get(key)
-                .cloned()
-                .or_else(|| std::env::var_os(key).map(|value| value.to_string_lossy().into_owned()))
-        };
-        let address_environment = ADDRESS_ENVIRONMENT.map(|key| (key, effective(key)));
         let mut member = self.member_environment.clone();
+        if legacy_url.is_some() {
+            member.remove(LEGACY_BASE_URL);
+        }
         member.retain(|key, _| {
             key != "PATH"
                 && !key.starts_with("CCCC_")
                 && !STORAGE_ENVIRONMENT.contains(&key.as_str())
-                && !ADDRESS_ENVIRONMENT.contains(&key.as_str())
         });
         Parts {
             model: split.model,
             effort: split.effort,
             workspace: workspace_path(self.cwd),
             storage: codex_identity_fingerprint(self.server, self.environment),
-            address: decision::digest(&(split.address, address_environment)),
+            address: decision::digest(&(split.address, [(LEGACY_BASE_URL, legacy_url)])),
             settings: decision::digest(&(split.settings, member)),
         }
     }
@@ -242,7 +240,7 @@ pub(super) fn precheck(document: &Map<String, Value>, launch: &CodexLaunch) -> O
     if document.contains_key(Parts::KEY) || !launch.server.is_empty() {
         return decide(document, launch).err();
     }
-    let current = launch.parts();
+    let current = launch.parts(None);
     if string(document, "workspace_path") != current.workspace {
         return Some(Conflict::Workspace);
     }
@@ -252,9 +250,55 @@ pub(super) fn precheck(document: &Map<String, Value>, launch: &CodexLaunch) -> O
 /// What resuming the saved thread needs: nothing, a change to apply and
 /// confirm, or a refusal before anything is sent.
 fn decide(document: &Map<String, Value>, launch: &CodexLaunch) -> Result<Option<Change>, Conflict> {
-    let current = launch.parts();
+    let current = launch.parts(None);
+    let matches_command = |saved_model: &str| {
+        decision::legacy_matches(
+            RUNTIME,
+            launch.server,
+            (saved_model, &current.model),
+            &string(document, "command_fingerprint"),
+            |command| Some(app_thread_command_fingerprint(command)),
+        )
+    };
     if let Some(saved) = Parts::from_receipt(document) {
-        return decision::compare(&saved, &current, APPLIES);
+        let result = decision::compare(&saved, &current, APPLIES);
+        if result != Err(Conflict::Address) {
+            return result;
+        }
+        // An unchanged old value still proves the address, even if the
+        // executable moved. Reproduce both digests from the same launch.
+        let member = launch.member_environment.get(LEGACY_BASE_URL);
+        let effective = member
+            .or_else(|| launch.environment.get(LEGACY_BASE_URL))
+            .cloned()
+            .or_else(|| {
+                std::env::var_os(LEGACY_BASE_URL).map(|v| v.to_string_lossy().into_owned())
+            });
+        if let Some(url) = effective {
+            let old = launch.parts(Some(&url));
+            if old.address == saved.address {
+                return decision::compare(&saved, &old, APPLIES);
+            }
+        }
+        // The old value and its source cannot be recovered. With no member
+        // override, the whole command (with any model change undone) can
+        // independently prove all provider flags. Compare all remaining parts.
+        if member.is_none()
+            && !launch.server.is_empty()
+            && saved.address.len() == 64
+            && saved
+                .address
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            && matches_command(&saved.model)
+        {
+            let old = Parts {
+                address: saved.address.clone(),
+                ..current
+            };
+            return decision::compare(&saved, &old, APPLIES);
+        }
+        return result;
     }
     // Damaged parts never fall back to the wider legacy comparison.
     if document.contains_key(Parts::KEY) {
@@ -269,13 +313,7 @@ fn decide(document: &Map<String, Value>, launch: &CodexLaunch) -> Result<Option<
         return Err(Conflict::Storage);
     }
     let saved_model = string(document, "model");
-    let matches = decision::legacy_matches(
-        RUNTIME,
-        launch.server,
-        (&saved_model, &current.model),
-        &string(document, "command_fingerprint"),
-        |command| Some(app_thread_command_fingerprint(command)),
-    );
+    let matches = matches_command(&saved_model);
     decision::compare_legacy(&saved_model, &current.model, matches, APPLIES)
 }
 
@@ -379,7 +417,7 @@ pub fn record_codex_app_thread(
         ("failure_count".into(), json!(0)),
         ("updated_at".into(), json!(utc_now())),
     ]);
-    launch.parts().insert_into(&mut document);
+    launch.parts(None).insert_into(&mut document);
     paths::write_recorded(home, group_id, actor_id, RUNTIME, document)
 }
 
@@ -515,6 +553,7 @@ mod tests {
         record(&home, &group_id, &cwd, &command);
         let mut environment = storage("/tmp/codex-a");
         environment.insert("VSCODE_GIT_IPC_HANDLE".into(), "/run/other.sock".into());
+        environment.insert("OPENAI_BASE_URL".into(), "https://other.example".into());
         let member = BTreeMap::from([
             ("PATH".into(), "/elsewhere".into()),
             ("CCCC_CLI".into(), "/new/cccc".into()),
@@ -526,6 +565,149 @@ mod tests {
             prepare(&home, &group_id, &launch)
                 .expect("prepare")
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn a_member_base_url_is_still_an_explicit_setting() {
+        let (_temp, home, group_id, cwd) = fixture();
+        let command = Command::new(&[]);
+        let mut env = storage("/tmp/codex-a");
+        let member = BTreeMap::from([("OPENAI_BASE_URL".into(), "https://first.example".into())]);
+        env.extend(member.clone());
+        let launch = command.launch(&cwd, &env).with_member_environment(&member);
+        record_codex_app_thread(
+            &home,
+            &group_id,
+            "peer1",
+            &launch,
+            CodexAppThread {
+                id: "thread-1",
+                resumed: false,
+            },
+        )
+        .expect("record");
+        let saved = paths::read(&home, &group_id, "peer1", RUNTIME)
+            .expect("read")
+            .expect("receipt");
+        assert!(
+            !serde_json::to_string(&saved)
+                .expect("JSON")
+                .contains("first.example")
+        );
+        assert_eq!(precheck(&saved, &launch), None);
+        // Deleting a member setting even when the host would supply the same value.
+        assert_eq!(
+            precheck(&saved, &command.launch(&cwd, &env)),
+            Some(Conflict::Settings)
+        );
+        let changed = BTreeMap::from([("OPENAI_BASE_URL".into(), "https://second.example".into())]);
+        env.extend(changed.clone());
+        let launch = command.launch(&cwd, &env).with_member_environment(&changed);
+        assert_eq!(
+            refusal(prepare(&home, &group_id, &launch)),
+            Conflict::Settings
+        );
+    }
+
+    #[test]
+    fn an_old_mixed_address_requires_proof_of_the_provider() {
+        let (_temp, home, group_id, cwd) = fixture();
+        let command = Command::new(&["-c", "openai_base_url=\"https://service.example\""]);
+        record(&home, &group_id, &cwd, &command);
+        let mut saved = paths::read(&home, &group_id, "peer1", RUNTIME)
+            .expect("read")
+            .expect("receipt");
+        // Previous format with the host (or member) variable present.
+        let old_url = "https://other-tool.example";
+        saved["parts"]["address"] = json!(decision::digest(&(
+            ["-c openai_base_url=\"https://service.example\""],
+            [("OPENAI_BASE_URL", Some(old_url))],
+        )));
+        paths::write(&home, &group_id, "peer1", RUNTIME, &saved).expect("previous receipt");
+        let mut env = storage("/tmp/codex-a");
+        env.insert("OPENAI_BASE_URL".into(), old_url.into());
+        let unchanged = BTreeMap::from([("OPENAI_BASE_URL".into(), old_url.into())]);
+        let mut relocated = Command::new(&["-c", "openai_base_url=\"https://service.example\""]);
+        relocated.server[0] = "/new/codex".into();
+        let moved = relocated.launch(&cwd, &env);
+        assert_eq!(precheck(&saved, &moved), None);
+        assert_eq!(
+            precheck(&saved, &moved.with_member_environment(&unchanged)),
+            None
+        );
+        let new_url = "https://another-tool.example";
+        env.insert("OPENAI_BASE_URL".into(), new_url.into());
+        let launch = command.launch(&cwd, &env);
+        assert_eq!(precheck(&saved, &launch), None);
+        assert_eq!(
+            precheck(&saved, &relocated.launch(&cwd, &env)),
+            Some(Conflict::Address)
+        );
+        let model = Command::new(&[
+            "-c",
+            "openai_base_url=\"https://service.example\"",
+            "-m",
+            "gpt-b",
+        ]);
+        let change = decide(&saved, &model.launch(&cwd, &env))
+            .expect("known model change")
+            .expect("verify it on resume");
+        assert_eq!(change.target_model, "gpt-b");
+        let unresolved = CodexLaunch::new(&cwd, &[], &command.arguments, &env);
+        assert_eq!(precheck(&saved, &unresolved), Some(Conflict::Address));
+        let explicit = BTreeMap::from([("OPENAI_BASE_URL".into(), new_url.into())]);
+        assert_eq!(
+            precheck(
+                &saved,
+                &command
+                    .launch(&cwd, &env)
+                    .with_member_environment(&explicit)
+            ),
+            Some(Conflict::Address)
+        );
+        let other = BTreeMap::from([("OTHER".into(), "value".into())]);
+        assert_eq!(
+            precheck(
+                &saved,
+                &command.launch(&cwd, &env).with_member_environment(&other)
+            ),
+            Some(Conflict::Settings)
+        );
+        for arg in [
+            "openai_base_url=\"https://elsewhere.example\"",
+            "model_provider=\"elsewhere\"",
+        ] {
+            let changed = Command::new(&["-c", arg]);
+            let attempt = changed.launch(&cwd, &env);
+            assert_eq!(precheck(&saved, &attempt), Some(Conflict::Address));
+            assert_eq!(
+                refusal(prepare(&home, &group_id, &attempt)),
+                Conflict::Address
+            );
+        }
+        let mut damaged = saved.clone();
+        damaged["parts"]["address"] = json!("not a digest");
+        assert_eq!(precheck(&damaged, &launch), Some(Conflict::Address));
+        let mut no_command = saved.clone();
+        no_command.remove("command_fingerprint");
+        assert_eq!(precheck(&no_command, &launch), Some(Conflict::Address));
+        assert_eq!(
+            prepare(&home, &group_id, &launch)
+                .expect("prepare")
+                .expect("resume")
+                .session_id,
+            "thread-1"
+        );
+        env.remove("OPENAI_BASE_URL");
+        let deleted = command.launch(&cwd, &env);
+        assert_eq!(precheck(&saved, &deleted), None);
+        assert_eq!(
+            prepare(&home, &group_id, &deleted)
+                .expect("prepare")
+                .expect("resume")
+                .session_id,
+            "thread-1"
         );
     }
 
@@ -611,12 +793,6 @@ mod tests {
         let oss = Command::new(&["-m", "gpt-a", "-c", "a=1", "--oss"]);
         assert_eq!(
             refusal(prepare(&home, &group_id, &oss.launch(&cwd, &environment))),
-            Conflict::Address
-        );
-        let mut endpoint = environment.clone();
-        endpoint.insert("OPENAI_BASE_URL".into(), "https://other.example".into());
-        assert_eq!(
-            refusal(prepare(&home, &group_id, &command.launch(&cwd, &endpoint))),
             Conflict::Address
         );
         let changed = Command::new(&["-m", "gpt-a", "-c", "a=2"]);

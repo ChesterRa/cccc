@@ -32,6 +32,7 @@ import { actorGenerationIdentity, sameActorConfiguration } from "../utils/actorI
 import { projectCrossGroupRecipients, projectMessageMode } from "../utils/crossGroupRecipients";
 import { CHET_NAME, CHET_PRINCIPAL } from "../utils/chetIdentity";
 import { currentErrorDetail, currentRecipientErrors } from "../utils/currentReplyErrors";
+import { constraintEntries } from "../features/constraints/entries";
 import { hasPendingActorSwitch } from "../features/runtimeSwitch/runtimeSwitchState";
 import { keepLiveReceipts } from "../utils/mergeLedgerEvents";
 import {
@@ -1196,8 +1197,12 @@ export function AppModals({
 
   const handleResetGroup = async () => {
     if (!selectedGroupId) return;
-    if (!window.confirm(t("resetGroupConfirm", { name: groupDoc?.title || selectedGroupId })))
-      return;
+    const constraints = constraintEntries(groupContext).length;
+    const question = [
+      t("resetGroupConfirm", { name: groupDoc?.title || selectedGroupId }),
+      ...(constraints ? [t("resetGroupConstraints", { count: constraints })] : []),
+    ].join("\n\n");
+    if (!window.confirm(question)) return;
     const oldGroupId = selectedGroupId;
     setBusy("group-reset");
     try {

@@ -71,6 +71,57 @@ fn workspace_binding_requires_an_existing_directory() {
 }
 
 #[test]
+fn an_unconfirmed_sandbox_leaves_the_saved_conversation_ready() {
+    use crate::ops::runtime_session as saved;
+    let temp = tempfile::tempdir().expect("fixture");
+    let home = HomeLayout::from_path(temp.path().join("cccc")).expect("home");
+    home.initialize().expect("initialize");
+    let command = vec!["codex".to_owned()];
+    let environment = BTreeMap::new();
+    let launch = saved::CodexLaunch::new(temp.path(), &command, &[], &environment);
+    let thread = saved::CodexAppThread {
+        id: "saved-thread",
+        resumed: false,
+    };
+    saved::record_codex_app_thread(&home, "g_sandbox", "peer", &launch, thread).expect("record");
+    let record = || {
+        saved::paths::read(
+            &home,
+            "g_sandbox",
+            "peer",
+            cccc_contracts::ActorRuntime::Codex,
+        )
+        .expect("read")
+        .expect("saved")
+    };
+    let resume = || {
+        saved::prepare_codex_app_thread(&home, "g_sandbox", "peer", &launch)
+            .expect("lookup")
+            .expect("the saved conversation")
+    };
+    let before = record();
+    let refused: io::Result<()> = saved::resume_failure::finish_launch(
+        &home,
+        Some(("g_sandbox", "peer")),
+        Some(&resume()),
+        Err(UnkeptLimit::error(UnkeptLimit::UNCONFIRMED, "read-only")),
+    );
+    let error = refused.expect_err("refused");
+    let limit = UnkeptLimit::from_io(&error).expect("typed refusal");
+    assert_eq!(
+        (limit.reason, limit.option.as_str()),
+        ("codex_unconfirmed", "read-only")
+    );
+    // The next start resumes the same conversation without a pause to clear.
+    assert_eq!(record()["status"], before["status"]);
+    assert_eq!(
+        record().get("last_resume_error"),
+        before.get("last_resume_error")
+    );
+    assert_eq!(resume().session_id, "saved-thread");
+}
+
+#[test]
 fn codex_pins_the_selected_program_instead_of_searching_the_child_path() {
     let temp = tempfile::tempdir().expect("program directories");
     let first = temp.path().join("member");

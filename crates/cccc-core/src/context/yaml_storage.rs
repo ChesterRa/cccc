@@ -1,6 +1,6 @@
 use cccc_contracts::utc_now;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -106,19 +106,44 @@ pub(super) fn load_overview(paths: &ContextPaths) -> io::Result<ContextDoc> {
     load_with_tasks(paths, false)
 }
 
+/// The constraints alone: a Group is also reset because the rest of its context is broken.
+pub(super) fn load_constraints(
+    paths: &ContextPaths,
+) -> io::Result<(Value, super::ConstraintState)> {
+    let context = yaml_files::read_yaml_map(&paths.context_file)?;
+    let mut coordination = object_field(paths, &context, "coordination")?;
+    let state = super::ConstraintState::load(&context, &coordination)?;
+    let texts = coordination
+        .get_mut("brief")
+        .and_then(|brief| brief.get_mut("constraints"))
+        .map_or(Value::Null, Value::take);
+    if !texts.is_null() && !texts.is_array() {
+        return Err(yaml_files::invalid_data(
+            &paths.context_file,
+            "constraints must be a list",
+        ));
+    }
+    Ok((texts, state))
+}
+
+fn object_field(
+    paths: &ContextPaths,
+    context: &Map<String, Value>,
+    key: &str,
+) -> io::Result<Map<String, Value>> {
+    match context.get(key) {
+        None => Ok(Map::new()),
+        Some(value) => value.as_object().cloned().ok_or_else(|| {
+            yaml_files::invalid_data(&paths.context_file, &format!("{key} must be an object"))
+        }),
+    }
+}
+
 fn load_with_tasks(paths: &ContextPaths, include_tasks: bool) -> io::Result<ContextDoc> {
     let context = yaml_files::read_yaml_map(&paths.context_file)?;
-    let object_field = |key: &str| -> io::Result<serde_json::Map<String, Value>> {
-        match context.get(key) {
-            None => Ok(serde_json::Map::new()),
-            Some(value) => value.as_object().cloned().ok_or_else(|| {
-                yaml_files::invalid_data(&paths.context_file, &format!("{key} must be an object"))
-            }),
-        }
-    };
-    let coordination = object_field("coordination")?;
+    let coordination = object_field(paths, &context, "coordination")?;
     let constraints = super::ConstraintState::load(&context, &coordination)?;
-    let meta = object_field("meta")?;
+    let meta = object_field(paths, &context, "meta")?;
     let version = VersionState::load(paths)?;
     let tasks = if include_tasks {
         yaml_files::load_tasks(&paths.tasks_dir)?

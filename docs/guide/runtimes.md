@@ -92,7 +92,7 @@ Do not confuse OMP with `pi`: CCCC runs Pi through its RPC interface, and the tw
 
 ## Autonomy Defaults
 
-CCCC applies runtime-specific launch defaults for agents it starts. These defaults are intended to keep agent sessions moving without repeated approval prompts, while still leaving agent and Profile commands editable in the Web settings.
+CCCC applies runtime-specific launch defaults for agents it starts. These defaults are intended to keep agent sessions moving without repeated approval prompts, while still leaving agent and Profile commands editable in the Web settings. To give one agent less access, see [Limit what one agent can change](#limit-one-agent).
 
 | Runtime id | Default command | Permission / autonomy behavior |
 |------------|-----------------|--------------------------------|
@@ -119,6 +119,38 @@ CCCC applies runtime-specific launch defaults for agents it starts. These defaul
 | `web_model` | N/A | Browser-delivered runtime; local CLI launch flags do not apply. |
 | `chatgpt_dots` | N/A | Event-triggered cloud runtime; CCCC agent permissions apply to each accepted task. |
 | `custom` | User command | CCCC preserves the user-provided command exactly. |
+
+### Limit what one agent can change {#limit-one-agent}
+
+CCCC starts Codex and Claude Code with broad access by default to reduce approval prompts. To limit one agent, for example a reviewer, write the limit in its command: in the agent's settings, in its Runtime Profile, or from the CLI. It applies the next time the agent starts. Until then the agent keeps the access it started with, also when you keep it running through a CCCC update.
+
+The examples below replace the agent's whole command, so keep any options you still need, such as `--model`. For an agent that uses a Runtime Profile, change the command in the Profile instead.
+
+CCCC normally tries to resume supported agents. When it cannot tell what a changed command does to the saved conversation, it saves the command, does not restart the agent, and says so. To keep an existing Codex conversation, edit just the sandbox option or replace `--dangerously-bypass-approvals-and-sandbox`, and leave the rest of that agent's command as it is. A Claude Code agent that gets the limit below needs **New session**, which starts it without its earlier conversation.
+
+**Codex**, from CCCC 0.4.95. In the default command, replace `--dangerously-bypass-approvals-and-sandbox` with `--sandbox read-only` or `--sandbox workspace-write`:
+
+```bash
+cccc actor update reviewer --command "codex -c check_for_update_on_startup=false -c shell_environment_policy.inherit=all --sandbox read-only --search"
+```
+
+With the command above and Codex's default search settings, search uses the cached index. For live search, explicitly add `-c web_search=live`. Adding that setting to an existing command may require **New session**.
+
+The commands Codex runs and the patches it applies then follow that sandbox. The agent still receives and answers messages, sends files and updates tasks. CCCC does not preapprove `cccc_backlog`, `cccc_group_terminal` or `cccc_capability_use`, which can write a project file, run a command or start another program. Codex decides what a sandbox covers: `workspace-write` also allows temporary folders by default, and your Codex settings can add folders or leave some out. Other MCP servers you connect are not covered by it.
+
+**Claude Code.** Take away the tools that change files:
+
+```bash
+cccc actor update reviewer --command "claude --dangerously-skip-permissions --disallowedTools Bash,Edit,Write,NotebookEdit"
+```
+
+The agent then cannot run `git diff` or tests through Bash either. If you leave Bash, it can still write files with a shell command. Tools from other MCP servers you connect are not covered.
+
+CCCC does not start an agent whose limit it cannot keep: a setting that asks for approval, such as `-a on-request` for Codex or `--permission-mode plan` for Claude Code, a misspelled sandbox, or two different ones. The error says what to use instead, and the other agents in the Group still start.
+
+Write the limit in the command. CCCC sets Codex's sandbox when it starts the agent, so one in Codex's own configuration file does not apply. For Claude Code, a `permissions.defaultMode` such as `plan`, in a settings file or in `--settings`, does not change the mode CCCC starts it in. Claude Code does honor `permissions.deny` in the settings it loads, by default including the project's `.claude/settings.json`. When a command has both `--sandbox` and the option that skips approvals, CCCC keeps the sandbox; Codex on its own would drop it. When Chet uses Codex, CCCC overrides the sandbox and approval settings in its command.
+
+### Codex update checks
 
 CCCC disables Codex startup update checks by default so an interactive upgrade
 menu cannot block a session or consume messages intended for it. The managed
@@ -672,6 +704,8 @@ same name does not restore its saved conversations.
 | Nothing that affects the conversation | CCCC tries to resume it automatically. |
 | A model or reasoning setting the runtime can confirm | CCCC requests the same conversation and checks the new setting before sending waiting messages. |
 | The workspace, account, session storage, a recognised provider or endpoint, or a setting whose effect CCCC cannot check | CCCC explains what changed and keeps the conversation and messages. Restore the setting and start again, or choose **New session**. |
+
+For Claude Code and Codex, see [switching accounts or services](./faq#switch-account-or-service).
 
 **Save** applies your settings on the next start. **Save & Restart** saves
 first. If CCCC detects an incompatible change before restarting, the running

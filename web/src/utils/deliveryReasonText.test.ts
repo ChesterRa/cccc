@@ -28,6 +28,7 @@ describe("deliveryReasonText", () => {
       "context_window_exceeded",
       "agent_not_running",
       "claude_model_flag",
+      "command_limit_unsupported",
       "pi_prompt_rejected",
       "native_receiver_unavailable",
       "daemon_restarted_unconfirmed",

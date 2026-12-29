@@ -223,7 +223,8 @@ cccc actor add review --runtime codex
 These commands register managed members. CCCC prepares their runtime launch
 and MCP integration. The default managed Claude and Codex commands run without
 the runtime's approval prompts (Codex also without its sandbox); review
-[Autonomy defaults](./runtimes#autonomy-defaults) before assigning work.
+[Autonomy defaults](./runtimes#autonomy-defaults) before assigning work, or
+[limit what one agent can change](./runtimes#limit-one-agent).
 See [Supported Runtimes](./runtimes) for confirmation
 prompts and recovery behavior. Connecting an already running
 native session uses the separate [Native sessions](./local-sessions) setup.

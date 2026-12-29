@@ -333,6 +333,7 @@ impl AnalystSession {
             ));
         }
         let mut env = config.environment;
+        let limits = super::CodexLimits::of(&config.command)?;
         let prepared = super::launch_command::prepare_codex(
             &config.command,
             &env,
@@ -357,6 +358,7 @@ impl AnalystSession {
             )
         })?;
         let mut command = prepared.app_server;
+        limits.apply(&mut command);
         if !super::super::codex_mcp::configure_mcp_only(
             home,
             &config.group_id,

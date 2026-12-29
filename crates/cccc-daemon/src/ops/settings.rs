@@ -144,6 +144,16 @@ fn promote_legacy_group_settings(doc: &mut GroupDoc, flat: &mut Map<String, Valu
     }
 }
 
+/// The settings a person sees on the Group's pages, for a Group that takes its place.
+pub(super) fn copy_group_settings(from: &GroupDoc, to: &mut GroupDoc) {
+    let saved = from.extra.get("settings").and_then(Value::as_object);
+    let mut values = effective_group_settings(from, saved.cloned().unwrap_or_default());
+    promote_legacy_group_settings(to, &mut values);
+    if let Some(visibility) = super::terminal::saved_transcript_visibility(from) {
+        set_section_value(to, "terminal_transcript", "visibility", visibility.clone());
+    }
+}
+
 fn effective_group_settings(doc: &GroupDoc, mut flat: Map<String, Value>) -> Map<String, Value> {
     for (legacy_key, section, canonical_key) in SECTION_SETTING_KEYS {
         if let Some(value) = doc

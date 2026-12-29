@@ -50,6 +50,7 @@ impl AnalystSession {
                 &generation,
             );
         }
+        let sandbox = super::launch_limits::sandbox_of(&command);
         let (process, lines) = lifecycle_timing::run_sync("codex.spawn", || {
             process::spawn_app_server(&command, &binding.root, &env)
         })?;
@@ -63,6 +64,7 @@ impl AnalystSession {
                 endpoint,
                 remote_tui_prefix,
                 environment: env,
+                sandbox,
                 resume_thread_id,
                 expected,
                 process: Some(Arc::clone(&process)),
@@ -100,6 +102,7 @@ impl AnalystSession {
             endpoint,
             remote_tui_prefix,
             environment,
+            sandbox,
             resume_thread_id,
             expected,
             process,
@@ -131,7 +134,7 @@ impl AnalystSession {
         let mut params = json!({
             "cwd": binding.root,
             "approvalPolicy":"never",
-            "sandbox":"danger-full-access",
+            "sandbox":sandbox.unwrap_or("danger-full-access"),
         });
         match purpose {
             SessionPurpose::VoiceAnalyst => {
@@ -275,6 +278,16 @@ impl AnalystSession {
                 false,
             )
         };
+        // Deliver nothing to a conversation that may have more access than its
+        // member's command says.
+        if let Some(sandbox) = sandbox
+            && started["sandbox"]["type"] != super::launch_limits::reported_sandbox(sandbox)
+        {
+            return Err(super::UnkeptLimit::error(
+                super::UnkeptLimit::UNCONFIRMED,
+                sandbox,
+            ));
+        }
         if purpose == SessionPurpose::VoiceSecretary
             && (started["activePermissionProfile"]["id"].as_str()
                 != environment
@@ -374,6 +387,7 @@ impl AnalystSession {
             endpoint,
             remote_tui_prefix: vec![codex_executable.to_string_lossy().into_owned()],
             environment: BTreeMap::new(),
+            sandbox: None,
             resume_thread_id: None,
             expected: None,
             process: None,

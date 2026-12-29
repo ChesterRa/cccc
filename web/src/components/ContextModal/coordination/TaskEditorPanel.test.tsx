@@ -600,18 +600,19 @@ it("suggests a result for a finished task without requiring one", () => {
   expect(host.textContent).not.toContain("Add a short result");
 });
 
-async function chooseHandoff(name: string) {
+async function choose(field: string, name: string) {
   await act(async () =>
     host
-      .querySelector<HTMLButtonElement>('button[role="combobox"][aria-label="Hand off to"]')!
+      .querySelector<HTMLButtonElement>(`button[role="combobox"][aria-label="${field}"]`)!
       .click(),
   );
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (item) => item.textContent === name,
   );
-  if (!option) throw new Error(`Missing hand-off option ${name}`);
+  if (!option) throw new Error(`Missing option ${name} for ${field}`);
   await act(async () => option.click());
 }
+const chooseHandoff = (name: string) => choose("Hand off to", name);
 
 const handoffHint = "Handing off doesn't automatically send a message";
 
@@ -651,6 +652,23 @@ it("explains a hand-off chosen for a new task, whatever task was open before", a
   expect(host.textContent).not.toContain(handoffHint);
   await chooseHandoff("codex-1");
   expect(host.textContent).toContain(handoffHint);
+});
+
+it("says that saving a new owner does not tell them", async () => {
+  const hint = "Saving doesn't tell them";
+  const assigned = { ...task, assignee: "claude-1" };
+  render({ selectedTask: assigned }, assigned);
+  expect(host.textContent).not.toContain(hint);
+  await choose("Assignee", "codex-1");
+  expect(current?.assignee).toBe("codex-1");
+  expect(host.textContent).toContain(hint);
+  await choose("Assignee", "claude-1");
+  expect(host.textContent).not.toContain(hint);
+  render({ taskEditorMode: "create" });
+  act(() => replaceDraft(emptyTaskDraft()));
+  expect(host.textContent).not.toContain(hint);
+  await choose("Assignee", "codex-1");
+  expect(host.textContent).toContain(hint);
 });
 
 it("offers the task's conversation for an existing task only", () => {

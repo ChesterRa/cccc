@@ -318,7 +318,7 @@
     "manageSubtitle": "Edit the generated skill text and choose which agents use it automatically.",
     "manageSkillAssignments": "Manage assignments",
     "manageAssignmentsTitle": "Manage Skill Assignments",
-    "manageAssignmentsSubtitle": "Review provenance and choose which agents use this skill automatically.",
+    "manageAssignmentsSubtitle": "Review provenance and choose which agents can use this skill.",
     "manageClose": "Close",
     "manageName": "Name",
     "manageDescription": "Description",

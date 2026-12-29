@@ -244,8 +244,9 @@ fn require_active_session(group_id: &str, actor_id: &str) -> Result<(), OpError>
     }
 }
 
-fn transcript_visibility(group: &GroupDoc) -> &str {
-    let configured = group
+/// The saved choice, wherever an earlier version put it.
+pub(super) fn saved_transcript_visibility(group: &GroupDoc) -> Option<&Value> {
+    group
         .extra
         .get("terminal_transcript")
         .and_then(Value::as_object)
@@ -264,8 +265,10 @@ fn transcript_visibility(group: &GroupDoc) -> &str {
                     })
                 })
         })
-        .and_then(Value::as_str);
-    match configured {
+}
+
+fn transcript_visibility(group: &GroupDoc) -> &str {
+    match saved_transcript_visibility(group).and_then(Value::as_str) {
         Some(value @ ("off" | "foreman" | "all")) => value,
         _ => "foreman",
     }

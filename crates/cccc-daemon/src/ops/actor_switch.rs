@@ -485,6 +485,7 @@ fn plan_managed(
             resolved.runtime,
             cccc_contracts::ActorRuntime::Kilo
                 | cccc_contracts::ActorRuntime::Claude
+                | cccc_contracts::ActorRuntime::Codex
                 | cccc_contracts::ActorRuntime::Omp
         ) {
             actor_runtime::validate_start_command(&resolved, "actor.start")?;

@@ -17,6 +17,16 @@ fn refused_launches_leave_a_retryable_receipt_on_the_first_wake() {
             "--model=fixture/model",
             "kilo_terminal_options",
         ),
+        (
+            ActorRuntime::Codex,
+            "--ask-for-approval=on-request",
+            "command_limit_unsupported",
+        ),
+        (
+            ActorRuntime::Claude,
+            "--permission-mode=plan",
+            "command_limit_unsupported",
+        ),
     ] {
         let temp = tempfile::tempdir().expect("isolated directory");
         let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
@@ -65,7 +75,7 @@ fn refused_launches_leave_a_retryable_receipt_on_the_first_wake() {
         } else {
             validate_start_command(&actor, "actor.start").expect_err("invalid command")
         };
-        if runtime == ActorRuntime::Claude {
+        if reason == "claude_model_flag" {
             assert_eq!(error.code, "invalid_args");
             assert_eq!(error.details["reason"], reason);
         }

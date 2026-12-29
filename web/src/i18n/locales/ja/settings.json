@@ -330,7 +330,7 @@
     "manageInvalidNamespace": "自己生成 skill id は skill:agent_self_proposed: で始まる必要があります。",
     "manageSkillAssignments": "Skill 割り当てを管理",
     "manageAssignmentsTitle": "Skill 割り当ての管理",
-    "manageAssignmentsSubtitle": "出所を確認し、この skill を自動使用するエージェントを選びます。",
+    "manageAssignmentsSubtitle": "出所を確認し、この skill を使用できるエージェントを選びます。",
     "manageCapsuleRequired": "Capsule 本文は必須です。",
     "manageActorLoadFailed": "このグループのエージェント読み込みに失敗しました。",
     "manageStatusAvailable": "利用可能",

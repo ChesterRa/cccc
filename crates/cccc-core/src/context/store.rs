@@ -108,6 +108,28 @@ impl ContextStore {
         })
     }
 
+    /// Keep the constraints in force when a Group takes another's place. The rest of the
+    /// brief stays behind, and so do the links to messages the new Group does not have.
+    pub fn copy_constraints(&self, from: &str, to: &str) -> io::Result<()> {
+        let old = self.paths(from)?;
+        let (texts, state) = with_exclusive_lock(&old.lock_file, || {
+            migrate_legacy_json(&old)?;
+            yaml_storage::load_constraints(&old)
+        })?;
+        if texts.is_null() {
+            return Ok(());
+        }
+        let paths = self.paths(to)?;
+        with_exclusive_lock(&paths.lock_file, || {
+            let before = yaml_storage::load(&paths)?;
+            let mut document = before.clone();
+            let brief = serde_json::json!({"constraints": texts});
+            document.coordination.insert("brief".into(), brief);
+            document.constraints = state.without_messages();
+            yaml_storage::persist_diff(&paths, &before, &document).map(drop)
+        })
+    }
+
     fn paths(&self, group_id: &str) -> io::Result<ContextPaths> {
         let groups = GroupStore::new(self.home.clone())?;
         Ok(ContextPaths::new(&groups.group_dir(group_id)?))

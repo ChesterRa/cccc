@@ -523,10 +523,15 @@ mod tests {
             access(&request("send", json!({"group_id":"g_one"}))),
             Access::GroupWrite(group_id) if group_id == "g_one"
         ));
-        assert!(matches!(
-            access(&request("group_delete", json!({"group_id":"g_one"}))),
-            Access::GlobalWrite
-        ));
+        for op in ["group_delete", "group_reset"] {
+            assert!(
+                matches!(
+                    access(&request(op, json!({"group_id":"g_one"}))),
+                    Access::GlobalWrite
+                ),
+                "{op} replaces or removes a Group other requests may reach"
+            );
+        }
         assert!(matches!(
             access(&request(
                 "send_cross_group",

@@ -109,7 +109,7 @@
     "resetGroup": "重置工作组",
     "deleteGroup": "删除工作组",
     "resetTitle": "创建干净的新工作组并删除当前工作组",
-    "resetHint": "重置工作组会创建一个干净的新工作组并删除当前工作组。它会保留名称、项目 scope、智能体、本地密钥和 automation 规则/设置；不会复制消息历史、memory、context、运行会话和 provider 状态。",
+    "resetHint": "同一班智能体，从头聊：新建一个干净的工作组，删掉当前这个。",
     "deleteTitle": "永久删除此工作组"
   },
   "inbox": {
@@ -204,6 +204,7 @@
     "discardChanges": "放弃修改",
     "outcomePlaceholder": "用一两句话写结果",
     "outcomeDoneHint": "写一句结果，方便其他人了解完成了什么。",
+    "assigneeHint": "保存不会通知对方。要它现在动手，在聊天里说一声。",
     "handoffHint": "保存后，对方可以编辑任务。交接不会自动发消息或更换负责人。",
     "taskChangedElsewhere": "这个任务在你打开之后有了变化。现在保存可能覆盖这些变化，所以不会保存。请先复制要保留的内容，再载入最新版本。",
     "reloadLatest": "载入最新版本",
@@ -706,6 +707,7 @@
   "codexVoiceAnalystRuntimeHint": "使用受支持的 Runtime Profile，也可直接配置；Chet 的凭据与 Realtime Voice 登录彼此独立。",
   "codexVoiceAnalystSupportedRuntimesHint": "可选 Runtime 以上方列表为准。标注 ACP 或 RPC 的选项使用该 Runtime 的受控会话，没有原生终端。",
   "codexVoiceAnalystCommandHint": "启动命令语法与对应的工作组智能体一致；managed session、YOLO、MCP、工作目录和 attach 参数由 CCCC 管理。",
+  "codexVoiceAnalystCodexLimits": "Chet 用 Codex 时，命令里的沙箱和审批设置仍由 CCCC 覆盖。",
   "codexVoiceAnalystCompatibleProfilesEmpty": "没有可用的兼容 Runtime Profile。请在“设置 > 整个实例 > 智能体配置库”中创建，或使用“自定义”。",
   "codexVoiceAnalystProfileDetails": "查看启动详情",
   "codexVoiceAnalystProfilesUnavailable": "无法读取 Runtime Profile。自定义设置仍可使用；选择 Profile 前请重新加载。",

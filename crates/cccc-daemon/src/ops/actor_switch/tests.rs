@@ -1180,6 +1180,45 @@ fn a_resume_conflict_on_switch_preserves_the_running_owner_and_the_target_receip
 }
 
 #[test]
+fn a_limit_that_cannot_be_kept_is_refused_before_the_running_member_stops() {
+    let fixture = Fixture::new();
+    let started = fixture.switch(idle_terminal(true));
+    assert_eq!(started["start"], "started", "{started}");
+    let asks = json!(["codex", "-a", "on-request"]);
+    let profile = ProfileStore::new(fixture.home.clone())
+        .expect("profiles")
+        .upsert(
+            json!({"id": "asks", "name": "Asks", "runtime": "codex", "command": asks})
+                .as_object()
+                .expect("profile")
+                .clone(),
+            None,
+        )
+        .expect("profile");
+    let before = fixture.group();
+    for mut target in [
+        json!({"patch": {"runtime": "codex", "command": asks}}),
+        json!({"patch": {"runtime": "claude", "command": ["claude", "--restricted"]}}),
+        json!({"profile_id": "asks", "expected_profile_revision": profile["revision"]}),
+    ] {
+        target["kind"] = json!("managed");
+        target["start"] = json!(true);
+        assert_eq!(
+            fixture.refused(target.clone()),
+            "command_limit_unsupported",
+            "{target}"
+        );
+    }
+    let after = fixture.group();
+    assert_eq!(after.actors, before.actors);
+    assert!(
+        crate::ops::actor_runtime::actor_is_running(&after, &fixture.actor()),
+        "the old member keeps running"
+    );
+    assert!(runtime_switches::records(&after).is_empty());
+}
+
+#[test]
 fn a_claude_short_model_flag_is_refused_before_the_running_member_stops() {
     let fixture = Fixture::new();
     let started = fixture.switch(idle_terminal(true));

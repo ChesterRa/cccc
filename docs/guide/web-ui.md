@@ -1625,6 +1625,22 @@ Group. You can also run `cccc attach /path/to/project` on the CCCC host.
 Select a Group in the sidebar to open it; use the pencil beside its header name
 to edit its title and description.
 
+**Reset group** in the same window starts over with the same agents. It creates
+a new Group and deletes this one, and you cannot undo it. From CCCC 0.4.95 on:
+
+- **Kept:** the title, description and project folder, the agents with the notes
+  written for them and their secrets, constraints, automation, and the settings
+  for messages, reminders and terminal logs.
+- **Deleted:** messages, tasks, conversations, the objective, current focus and
+  project background, and any other text you changed under **Read at the start** or
+  **Looked up when needed**.
+- **Set up again:** the IM bridge, the NotebookLM notebook, connections to other
+  Groups and to ChatGPT or Grok web agents, call announcements chosen for this Group,
+  and access tokens limited to it.
+
+`cccc group reset` does the same. To save a copy of the Group's messages and tasks
+before resetting, use [Copy Groups](#copy-groups).
+
 ### Group settings
 
 Open **Settings and more**, then settings, and select **This group**. Guidance,

@@ -205,7 +205,9 @@ container's provider variables are used. Model variables such as
 printenv OPENAI_API_KEY | docker exec -i cccc codex login --with-api-key
 ```
 
-For a custom endpoint, set `openai_base_url` in `/home/cccc/.codex/config.toml`.
+For a custom endpoint, set `openai_base_url` in `/home/cccc/.codex/config.toml`. Compose still
+passes `OPENAI_BASE_URL` to the container, but Codex does not read it, and since 0.4.36 CCCC no longer
+turns it into a Codex setting.
 
 ### Volume Mounts
 

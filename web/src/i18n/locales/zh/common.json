@@ -77,6 +77,14 @@
     "auggie_login_required": "需要先登录 Auggie。请在运行 CCCC 的主机上执行 auggie auth login，完成登录后重试。",
     "runtime_retired": "Cursor CLI 已退役：它已并入 Grok Build，CCCC 不再启动它。请在设置里换一个运行时，比如 Grok Build。"
   },
+  "commandLimit": {
+    "option": "CCCC 启动 {{runtime}} 时固定用 {{own}}，命令里的 {{option}} 没法保留。没有另写限制的话，删掉它就是全放开；想限制它，用 {{instead}}。",
+    "sandbox": "命令里只能写一种沙箱：read-only、workspace-write 或 danger-full-access。",
+    "unconfirmed": "命令里要了 {{mode}} 沙箱，Codex 没有确认，所以这次没有启动。",
+    "stillRunning": "原来那位还开着，照旧按老权限跑。",
+    "note": "CCCC 会加回跳过确认的参数，它一般不会停下来问你。想限制它，用 {{instead}}。",
+    "codexInstead": "--sandbox read-only 或 --sandbox workspace-write"
+  },
   "resumeRefused": {
     "title": "未接回：设置有改动",
     "reasons": {

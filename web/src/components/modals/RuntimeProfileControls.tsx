@@ -3,6 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ActorProfile } from "../../types";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
+import { skippedApprovalsNote } from "../../utils/commandLimit";
 import type { StructuredVoiceRole } from "../../features/voice/voiceRuntimeOptions";
 import { SelectCombobox } from "../SelectCombobox";
 import { Button } from "../ui/button";
@@ -202,6 +203,15 @@ export function RuntimeProfilePicker({
       ) : null}
     </div>
   );
+}
+
+/** Under a member's start command: approvals stay off even when it leaves the option out. */
+export function SkippedApprovalsNote({ runtime, command }: { runtime: string; command: string }) {
+  const { t } = useTranslation("common");
+  const note = skippedApprovalsNote(t, runtime, command);
+  return note ? (
+    <p className="mt-1.5 text-[10px] leading-4 text-[var(--color-text-muted)]">{note}</p>
+  ) : null;
 }
 
 export function RuntimeCommandControl({

@@ -281,6 +281,8 @@ pub(super) fn uses_acp_launch(actor: &Actor) -> bool {
 /// which picks the model and mode itself; the user changes them there.
 pub(crate) const KILO_TERMINAL_OPTIONS: &str = "kilo_terminal_options";
 const CLAUDE_MODEL_FLAG: &str = "claude_model_flag";
+/// The member's own command limits it in a way CCCC cannot keep.
+pub(super) const COMMAND_LIMIT: &str = "command_limit_unsupported";
 
 /// Only commands that require a user correction stop automatic wake and
 /// catch-up. Other argument errors keep their existing recovery policy.
@@ -292,6 +294,7 @@ pub(super) fn command_pause_reason(error: &OpError) -> Option<&str> {
     match (error.code.as_str(), reason) {
         (KILO_TERMINAL_OPTIONS, _) => Some(KILO_TERMINAL_OPTIONS),
         ("invalid_args", Some(CLAUDE_MODEL_FLAG)) => Some(CLAUDE_MODEL_FLAG),
+        (COMMAND_LIMIT, _) => Some(COMMAND_LIMIT),
         _ => None,
     }
 }
@@ -324,7 +327,7 @@ pub(super) fn validate_start_command(actor: &Actor, kind: &str) -> Result<(), Op
             .map_err(|error| OpError::new(KILO_TERMINAL_OPTIONS, error.to_string()));
     }
     if actor.runtime == ActorRuntime::Claude {
-        return super::codex_voice_analyst::validate_claude_model_flag(
+        super::codex_voice_analyst::validate_claude_model_flag(
             actor.command.get(1..).unwrap_or_default(),
         )
         .map_err(|error| {
@@ -333,8 +336,9 @@ pub(super) fn validate_start_command(actor: &Actor, kind: &str) -> Result<(), Op
                 .details
                 .insert("reason".into(), serde_json::json!(CLAUDE_MODEL_FLAG));
             refusal
-        });
+        })?;
     }
+    check_arguments(actor.runtime, &actor.command)?;
     if actor.runtime != ActorRuntime::Grok
         || actor.runtime_mode != RuntimeMode::Default
         || actor.command.first().is_some_and(|program| {
@@ -368,6 +372,39 @@ pub(super) fn validate_start_command(actor: &Actor, kind: &str) -> Result<(), Op
         ));
     }
     Ok(())
+}
+
+/// Read the command as its launch will, with the limits it sets.
+fn check_arguments(runtime: ActorRuntime, command: &[String]) -> Result<(), OpError> {
+    match runtime {
+        ActorRuntime::Codex => super::codex_voice_analyst::CodexLimits::of(command).map(drop),
+        ActorRuntime::Claude => super::codex_voice_analyst::validate_claude_arguments(
+            command.get(1..).unwrap_or_default(),
+        ),
+        _ => Ok(()),
+    }
+    .map_err(refused_command)
+}
+
+/// Refuse a limit CCCC cannot keep where it is typed, while someone is there
+/// to correct it. The start checks every command again.
+pub(super) fn refuse_limit(runtime: ActorRuntime, command: &[String]) -> Result<(), OpError> {
+    match check_arguments(runtime, command) {
+        Err(error) if error.code == COMMAND_LIMIT => Err(error),
+        _ => Ok(()),
+    }
+}
+
+fn refused_command(error: std::io::Error) -> OpError {
+    let Some(limit) = super::codex_voice_analyst::UnkeptLimit::from_io(&error) else {
+        return OpError::invalid(error);
+    };
+    let mut refusal = OpError::new(COMMAND_LIMIT, limit.to_string());
+    refusal.details = serde_json::Map::from_iter([
+        ("reason".into(), limit.reason.into()),
+        ("option".into(), limit.option.clone().into()),
+    ]);
+    refusal
 }
 
 /// The member as a managed launch receives it: Profile resolved, launch
@@ -482,6 +519,9 @@ fn launch_error(error: std::io::Error) -> OpError {
     }
     if super::runtime_session::is_claude_resume_blocked(&error) {
         return OpError::new(CLAUDE_RESUME_FAILED, error.to_string());
+    }
+    if super::codex_voice_analyst::UnkeptLimit::from_io(&error).is_some() {
+        return refused_command(error).never_started(NotStarted::Process);
     }
     let Some(workspace) = super::codex_voice_analyst::untrusted_claude_workspace(&error) else {
         let reason = not_started::from_io(&error);
@@ -800,11 +840,11 @@ pub fn start_group(
             })
     });
     let mut skipped_retired: Vec<_> = retired.into_iter().map(|actor| actor.id.clone()).collect();
-    // A launch command that can never start refuses the whole start before any
-    // member starts, and before another member's confirmation is retried, so
-    // one member's command cannot close another's open confirmation. Members
+    // A launch command that can never start leaves only its member out. Members
     // that will not launch now (running, or waiting on a confirmation) and
     // other start failures keep their usual handling.
+    let mut failed: Vec<FailedActor> = Vec::new();
+    let mut refusal = None;
     for actor in &eligible {
         if !actor.external_session_id.is_empty()
             || actor_is_running(group, actor)
@@ -821,12 +861,24 @@ pub fn start_group(
             error
                 .details
                 .insert("actor_id".into(), serde_json::json!(actor.id));
-            return Err(error);
+            failed.push(FailedActor {
+                actor_id: actor.id.clone(),
+                reason: Some(NotStarted::Process),
+            });
+            refusal.get_or_insert(error);
         }
     }
+    let mut eligible = eligible;
+    eligible.retain(|actor| failed.iter().all(|left_out| left_out.actor_id != actor.id));
     if retry_confirmation {
         for actor in &eligible {
             if !actor_is_running(group, actor)
+                // A confirmation the user can still answer stays open.
+                && !super::local_headless::confirmation_pending_active(
+                    &group.group_id,
+                    &actor.id,
+                )
+                .map_err(OpError::io)?
                 && !hermes_setup_open(home, &group.group_id, actor)?
                 && !start_refused(home, group, actor)
             {
@@ -836,7 +888,6 @@ pub fn start_group(
         }
     }
     let mut started_actor_ids = Vec::new();
-    let mut failed = Vec::new();
     let mut anyone = false;
     for actor in eligible {
         let was_running = actor_is_running(group, actor);
@@ -925,7 +976,10 @@ pub fn start_group(
         }
     }
     if !failed.is_empty() && !anyone {
-        return Err(not_started::nobody_started(&failed));
+        // With one command to correct, say what is wrong with it.
+        return Err(refusal
+            .filter(|_| failed.len() == 1)
+            .unwrap_or_else(|| not_started::nobody_started(&failed)));
     }
     Ok(GroupStart {
         statuses,

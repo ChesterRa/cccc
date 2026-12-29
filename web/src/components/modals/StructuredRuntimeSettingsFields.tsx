@@ -50,6 +50,7 @@ export function StructuredRuntimeSettingsFields({
   role,
   runtimeHint,
   commandHint,
+  commandNote,
   allowUnconfigured = false,
   availableRuntimes = structuredVoiceRuntimes,
 }: {
@@ -57,6 +58,8 @@ export function StructuredRuntimeSettingsFields({
   role: StructuredVoiceRole;
   runtimeHint: string;
   commandHint: string;
+  /** What this role does not take from the command, own or from a Profile. */
+  commandNote?: string | null;
   allowUnconfigured?: boolean;
   availableRuntimes?: readonly string[];
 }) {
@@ -72,6 +75,9 @@ export function StructuredRuntimeSettingsFields({
   }, [refreshRuntimes]);
   // A retired saved value stays visible, cannot be chosen again, and says what to do.
   const retired = isRetiredRuntime(form.settings.runtime);
+  const note = commandNote ? (
+    <p className="mt-2 text-[10px] leading-4 text-[var(--color-text-muted)]">{commandNote}</p>
+  ) : null;
   return (
     <SettingsCard title={tActors("sectionRuntime")} description={runtimeHint}>
       <div className="py-3.5">
@@ -93,6 +99,7 @@ export function StructuredRuntimeSettingsFields({
             structuredRole={role}
             onChange={form.selectProfile}
           />
+          {note}
         </div>
       ) : (
         <>
@@ -165,6 +172,7 @@ export function StructuredRuntimeSettingsFields({
                 onCommandChange={form.setCommand}
                 onUseDefaultCommandChange={form.setUseDefaultCommand}
               />
+              {note}
             </div>
           )}
         </>

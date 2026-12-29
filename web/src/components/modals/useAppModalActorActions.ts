@@ -16,6 +16,7 @@ import { sameAvatarBadge } from "../../utils/actorAvatarBadge";
 import { actorProfileIdentityKey, actorProfileMatchesRef } from "../../utils/actorProfiles";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
 import { formatDaemonError } from "../../utils/daemonErrorText";
+import { COMMAND_LIMIT_CODE } from "../../utils/commandLimit";
 import { RESUME_REFUSED_CODE } from "../../utils/resumeRefusal";
 import {
   joinRuntimeSentences,
@@ -408,7 +409,7 @@ export function useAppModalActorActions(args: {
       useGroupStore.getState().selectedGroupId === targetGroupId;
     const formatActorUpdateError = (error: { code: string; message: string }) =>
       error.code === "delivery_unresolved"
-        ? `${error.code}: ${runtimeSwitchErrorMessage(error, (key) => t(key))}`
+        ? `${error.code}: ${runtimeSwitchErrorMessage(error, t)}`
         : formatDaemonError(error);
     setBusy("actor-update");
     try {
@@ -447,7 +448,7 @@ export function useAppModalActorActions(args: {
         });
         if (!response.ok) {
           throw new Error(
-            `${response.error.code}: ${runtimeSwitchErrorMessage(response.error, (key) => t(key))}`,
+            `${response.error.code}: ${runtimeSwitchErrorMessage(response.error, t)}`,
           );
         }
         const notices = [
@@ -679,6 +680,7 @@ export function useAppModalActorActions(args: {
           // cannot take.
           throw new Error(
             restartResp.error.code === "kilo_terminal_options" ||
+              restartResp.error.code === COMMAND_LIMIT_CODE ||
               restartResp.error.code === RESUME_REFUSED_CODE
               ? savedButRefusedText(restartResp.error, reason, t)
               : reason,

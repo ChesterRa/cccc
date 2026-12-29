@@ -744,6 +744,7 @@
     "credential_rejected": "The provider rejected this member's API key. Update the key, then choose Launch.",
     "credential_unavailable": "This member has no API key it can use. Add one, then choose Launch.",
     "context_window_exceeded": "The conversation is longer than the model's context. Start a new session, then check this message's delivery status.",
+    "command_limit_unsupported": "This agent's start command has a limit CCCC cannot keep. Correct the command, then select Launch.",
     "claude_model_flag": "Claude Code does not use -m to select a model. Use --model instead.",
     "pi_prompt_rejected": "Pi did not accept this message. On the machine running CCCC, run pi and check that it is signed in and has a usable model. Then choose Relaunch for this member and retry.",
     "agent_not_running": "The member isn't running. Check its terminal and launch command, then retry.",

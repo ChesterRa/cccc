@@ -43,6 +43,7 @@ impl AnalystSession {
             endpoint,
             remote_tui_prefix,
             environment,
+            sandbox: None,
             resume_thread_id: Some(thread_id),
             expected: None,
             process,

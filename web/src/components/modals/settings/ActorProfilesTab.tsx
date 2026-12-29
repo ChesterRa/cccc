@@ -36,6 +36,7 @@ import {
   supportsRuntimeDefaultCommand,
 } from "../runtimeProfileControlsModel";
 import { RuntimeSelector } from "../RuntimeSelector";
+import { SkippedApprovalsNote } from "../RuntimeProfileControls";
 import { structuredVoiceRuntimes } from "../../../features/voice/voiceRuntimeOptions";
 import { initialRuntimeMode } from "../../../utils/runtimeModes";
 import { useScrimEntry } from "../../ui/useScrimEntry";
@@ -339,6 +340,7 @@ export function ActorProfilesTab({
                     placeholder={editorDefaultCommand || "codex"}
                   />
                 ) : null}
+                <SkippedApprovalsNote runtime={editor.runtime} command={editor.command} />
                 {editorSupportsDefaultCommand && editorDefaultCommand ? (
                   <div className="text-[0.625rem] mt-1 text-[var(--color-text-muted)]">
                     {editor.useDefaultCommand

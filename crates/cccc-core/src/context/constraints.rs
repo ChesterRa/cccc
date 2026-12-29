@@ -144,6 +144,15 @@ impl ConstraintState {
         }
     }
 
+    /// The same constraints and dates, for a Group without the messages they came from.
+    pub(super) fn without_messages(self) -> Self {
+        Self {
+            sources: BTreeMap::new(),
+            retired: BTreeSet::new(),
+            ..self
+        }
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }

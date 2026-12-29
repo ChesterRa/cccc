@@ -958,6 +958,28 @@ impl CapabilityStore {
         self.load()
     }
 
+    /// What was switched on, blocked, removed or hidden for a Group stays so in the one that
+    /// takes its place, and defaults switched off are not seeded again. What an agent enabled
+    /// for itself does not follow.
+    pub fn copy_group_choices(&self, from: &str, to: &str) -> io::Result<()> {
+        self.mutate_state(|raw| {
+            for key in [
+                "group_enabled",
+                "group_blocked",
+                "group_removed",
+                "actor_hidden",
+                "default_group_capability_seed_versions",
+            ] {
+                if let Some(groups) = raw.get_mut(key).and_then(Value::as_object_mut)
+                    && let Some(choices) = groups.get(from).cloned()
+                {
+                    groups.insert(to.into(), choices);
+                }
+            }
+            Ok(())
+        })
+    }
+
     fn mutate_state<T>(&self, change: impl FnOnce(&mut Value) -> io::Result<T>) -> io::Result<T> {
         let path = self.path();
         with_exclusive_lock(&path.with_extension("json.lock"), || {

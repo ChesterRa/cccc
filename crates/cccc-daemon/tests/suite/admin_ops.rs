@@ -1,8 +1,10 @@
 // Included by the crate-level integration test harness.
 use cccc_contracts::{DaemonRequest, DaemonResponse};
 use cccc_core::access_tokens::AccessTokenStore;
+use cccc_core::context::ContextStore;
 use cccc_core::{
-    GroupDoc, GroupStore, HomeLayout, Registry, group_scope, ledger, membership, scope, settings,
+    GroupDoc, GroupStore, HomeLayout, Registry, blobs, group_prompts, group_scope, ledger,
+    membership, scope, settings,
 };
 use serde_json::{Map, Value, json};
 use std::io::{Read, Write};
@@ -656,6 +658,214 @@ fn group_reset_appends_a_creation_event_for_the_replacement_group() {
     );
     assert_eq!(events[0].kind, "group.create");
     assert_eq!(events[0].data["reset_from"], old_group_id);
+}
+
+#[test]
+fn group_reset_keeps_the_agents_and_their_rules_and_drops_what_happened() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let old = store.create("shop", "checkout").expect("group").group_id;
+    ok(
+        &home,
+        "actor_add",
+        json!({"group_id":old,"actor_id":"reviewer","by":"user"}),
+    );
+    let picture = blobs::store(&home, &old, b"picture").expect("picture").path;
+    store
+        .mutate(&old, |group| {
+            group.actors[0].avatar_asset_path.clone_from(&picture);
+            Ok(())
+        })
+        .expect("avatar");
+    let help =
+        "Shared help\n\n## @actor: reviewer\n\nOnly review src.\n\n## @actor: gone\n\nOld job.\n";
+    group_prompts::write_help(&store, &old, help).expect("notes");
+    group_prompts::write_preamble(&store, &old, "Say what you did.").expect("start text");
+    ok(
+        &home,
+        "group_settings_update",
+        json!({"group_id":old,"by":"user","patch":{
+            "default_send_to":"broadcast",
+            "terminal_transcript_visibility":"all",
+            "mail_notice_after_seconds":600,
+            "mail_notice_idle_after_seconds":30,
+            "reply_notice_after_seconds":120
+        }}),
+    );
+    let said = ok(
+        &home,
+        "send",
+        json!({"group_id":old,"by":"user","to":["reviewer"],"message_mode":"send","text":"Never push yourself."}),
+    );
+    let context = |group_id: &str| {
+        ok(&home, "context_get", json!({"group_id":group_id})).result["coordination"].clone()
+    };
+    let sync = |ops: Value| {
+        ok(
+            &home,
+            "context_sync",
+            json!({"group_id":old,"by":"user","ops":ops}),
+        );
+        context(&old)
+    };
+    let now = sync(json!([
+        {"op":"coordination.brief.update","objective":"Ship it","project_brief":"A shop",
+         "current_focus":"The slow page","constraints":["Ask before a release","Use the old tool"]},
+        {"op":"task.create","title":"Old task"}
+    ]));
+    // One constraint is replaced and then withdrawn; one comes from the user's message.
+    let now = sync(
+        json!([{"op":"coordination.constraint.keep","text":"Use the new tool",
+        "event_id":said.result["event"]["id"],"replaces":now["constraint_meta"][1]["id"]}]),
+    );
+    let now = sync(json!([{"op":"coordination.constraint.drop",
+        "event_id":said.result["event"]["id"],"constraint_id":now["constraint_meta"][1]["id"]}]));
+    let before = sync(
+        json!([{"op":"coordination.constraint.keep","text":"The user pushes",
+        "event_id":said.result["event"]["id"],"constraints_rev":now["constraints_rev"]}]),
+    );
+    assert_eq!(
+        before["brief"]["constraints"],
+        json!(["Ask before a release", "The user pushes"])
+    );
+    let messages = |group_id: &str| {
+        let contexts = ContextStore::new(home.clone()).expect("contexts");
+        let context = contexts.load(group_id).expect("context");
+        context.constraints.sources().len()
+    };
+    assert_eq!(messages(&old), 1);
+    let sections = |group_id: &str| {
+        let group = store.load(group_id).expect("group");
+        ["messaging", "delivery", "terminal_transcript"].map(|key| group.extra[key].clone())
+    };
+    let chosen = sections(&old);
+    let skills = home.root().join("state/capabilities/state.json");
+    cccc_core::fs::write_json(
+        &skills,
+        &json!({"v":1,
+            "group_enabled":{(old.clone()):["skill:test:on"]},
+            "group_blocked":{(old.clone()):{"skill:test:off":{"by":"user","expires_at":""}}},
+            "group_removed":{(old.clone()):["skill:test:gone"]},
+            "actor_hidden":{(old.clone()):{"reviewer":["skill:test:hidden"]}},
+            "default_group_capability_seed_versions":{(old.clone()):2},
+            "session_enabled":{(old.clone()):{"reviewer":["skill:test:today"]}}
+        }),
+    )
+    .expect("skills");
+
+    let reset = ok(
+        &home,
+        "group_reset",
+        json!({"group_id":old,"confirm":old,"by":"user"}),
+    );
+    let new = reset.result["new_group_id"].as_str().expect("new group id");
+
+    let written = group_prompts::read_help(&store, new)
+        .expect("notes")
+        .content;
+    let written = written.expect("saved notes");
+    let notes = group_prompts::parse_help_markdown(&written).actor_notes;
+    assert_eq!(
+        notes.into_iter().collect::<Vec<_>>(),
+        [("reviewer".to_owned(), "Only review src.".to_owned())]
+    );
+    assert!(!written.contains("Shared help"));
+    assert!(
+        !group_prompts::read_preamble(&store, new)
+            .expect("start text")
+            .found
+    );
+    // The first look at a new Group's skills would switch the default ones on.
+    ok(
+        &home,
+        "capability_state",
+        json!({"group_id":new,"actor_id":"reviewer","by":"user"}),
+    );
+    let skills: Value = cccc_core::fs::read_json(&skills).expect("skills");
+    for choice in [
+        "group_enabled",
+        "group_blocked",
+        "group_removed",
+        "actor_hidden",
+        "default_group_capability_seed_versions",
+    ] {
+        assert!(!skills[choice][&old].is_null(), "{choice}");
+        assert_eq!(skills[choice][new], skills[choice][&old], "{choice}");
+    }
+    assert!(skills["session_enabled"].get(new).is_none());
+    let actor = &store.load(new).expect("replacement").actors[0];
+    assert_eq!(actor.avatar_asset_path, picture);
+    assert!(blobs::resolve(&home, new, &picture).is_ok());
+    assert_eq!(sections(new), chosen);
+    let after = context(new);
+    assert_eq!(
+        after["brief"],
+        json!({"constraints":["Ask before a release", "The user pushes"]})
+    );
+    assert_eq!(after["constraint_meta"], before["constraint_meta"]);
+    // The message a constraint came from is gone, and so is the link to it.
+    assert_eq!(messages(new), 0);
+    assert_eq!(
+        ok(&home, "task_list", json!({"group_id":new})).result["tasks"],
+        json!([])
+    );
+}
+
+#[test]
+fn a_reset_rescues_a_broken_group_but_never_loses_text_it_cannot_read() {
+    let too_long = format!(
+        "{}\n## @actor: reviewer\n\nCut off.\n",
+        "x".repeat(group_prompts::MAX_PROMPT_BYTES)
+    );
+    for (file, content, done) in [
+        // Left behind anyway, and often the reason for the reset.
+        ("context/agents.yaml", &b"agent_states: broken"[..], true),
+        ("context/version_state.json", b"{", true),
+        // Written by a person.
+        (
+            "context/context.yaml",
+            b"coordination: {brief: {constraints: one line}}",
+            false,
+        ),
+        ("prompts/CCCC_HELP.md", b"\xff\xfe#\0", false),
+        ("prompts/CCCC_HELP.md", too_long.as_bytes(), false),
+    ] {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+        let store = GroupStore::new(home.clone()).expect("store");
+        let old = store.create("shop", "").expect("group").group_id;
+        ok(
+            &home,
+            "context_sync",
+            json!({"group_id":old,"by":"user","ops":[
+                {"op":"coordination.brief.update","constraints":["Ask before a release"]},
+                {"op":"task.create","title":"Old task"}
+            ]}),
+        );
+        let path = store.group_dir(&old).expect("directory").join(file);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        std::fs::write(&path, content).expect("damage");
+
+        let reset = raw(
+            &home,
+            "group_reset",
+            json!({"group_id":old,"confirm":old,"by":"user"}),
+        );
+
+        assert_eq!(reset.ok, done, "{file}: {:?}", reset.error);
+        let left = store.list().expect("groups");
+        assert_eq!(left.len(), 1, "{file}: one Group stays");
+        assert_eq!(left[0].group_id != old, done, "{file}");
+        if done {
+            let context = ok(&home, "context_get", json!({"group_id":left[0].group_id}));
+            assert_eq!(
+                context.result["coordination"]["brief"]["constraints"],
+                json!(["Ask before a release"]),
+                "{file}"
+            );
+        }
+    }
 }
 
 fn reset_group_with_mixed_scope_defaults() -> (tempfile::TempDir, GroupStore, GroupDoc) {

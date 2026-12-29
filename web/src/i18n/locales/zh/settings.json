@@ -315,7 +315,7 @@
     "manageSubtitle": "编辑生成的 skill 内容，并选择哪些智能体会自动使用它。",
     "manageSkillAssignments": "管理适用范围",
     "manageAssignmentsTitle": "管理 Skill 适用范围",
-    "manageAssignmentsSubtitle": "查看来源信息，并选择哪些智能体会自动使用这个 skill。",
+    "manageAssignmentsSubtitle": "查看来源信息，并选择哪些智能体可以使用这个 skill。",
     "manageClose": "关闭",
     "manageName": "名称",
     "manageDescription": "描述",
