@@ -1951,6 +1951,12 @@ normal formatting.
 Message-body references provide context rather than changing the recipient controls. A `#` Group
 reference is a delegation hint, not a direct cross-Group send.
 
+To choose who gets a message, click names in the row above the message box. While nobody is chosen,
+a line under `@foreman` or `@all` in that row marks who gets it. Change that default under
+**Settings > Messaging > Default Recipient**. A message sent with **Send + Reply** and nobody chosen
+goes to the lead whatever the default is, and the line shows that. A reply and a message to another
+Group follow their own rules and show no line.
+
 Available Actor references include:
 
 - `@all` - Reference all agents; reserve broadcasts for announcements or urgent shared constraints

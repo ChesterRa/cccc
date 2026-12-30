@@ -44,6 +44,13 @@
   "noFileChosen": "未选择文件",
   "help": "帮助",
   "noResults": "无匹配结果",
+  "noAnswer": {
+    "read": "连不上 CCCC。",
+    "change": "连不上 CCCC。连上后先看看刚才那一步成了没有，再决定要不要重试。",
+    "paused": "正在重新连接那台电脑，刚才这一步没有发出去。",
+    "slow": "CCCC 没有及时应答。",
+    "slowChange": "CCCC 没有及时应答。先看看刚才那一步成了没有，再决定要不要重试。"
+  },
   "daemonErrors": {
     "group_not_stopped": "只有工作组已停止、没有成员在运行时才能更换领班（{{code}}）。",
     "invalid_foreman_target": "这个成员不能当领班，请选本组里显示的成员（{{code}}）。",

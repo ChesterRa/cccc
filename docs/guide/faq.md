@@ -430,7 +430,7 @@ CCCC supports snapshot/compaction. Large blobs are stored separately in the `blo
 ### How do I reduce message latency?
 
 1. Ensure agents are already running
-2. Use specific @mentions instead of broadcasts
+2. Choose the agent it is for instead of sending to everyone
 3. Keep the daemon running (don't restart frequently)
 
 ## Troubleshooting

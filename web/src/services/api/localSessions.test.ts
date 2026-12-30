@@ -169,7 +169,7 @@ it("does not retry an interrupted eligibility refresh or hide its failure", asyn
   vi.stubGlobal("fetch", fetch);
   expect(await refreshLocalSessionRecovery("g_one", "native")).toEqual({
     ok: false,
-    error: { code: "NETWORK_ERROR", message: "Synthetic interrupted refresh" },
+    error: { code: "NETWORK_ERROR", message: expect.stringContaining("Can't reach CCCC.") },
   });
   await vi.advanceTimersByTimeAsync(60000);
   expect(fetch).toHaveBeenCalledOnce();
@@ -282,7 +282,7 @@ it("returns an interrupted join as an error without retrying the mutation", asyn
   vi.stubGlobal("fetch", fetch);
   expect(await joinLocalSessions("g_existing", ["codex:fixture"])).toEqual({
     ok: false,
-    error: { code: "NETWORK_ERROR", message: "Synthetic interrupted join" },
+    error: { code: "NETWORK_ERROR", message: expect.stringContaining("Can't reach CCCC.") },
   });
   await vi.advanceTimersByTimeAsync(9000);
   expect(fetch).toHaveBeenCalledOnce();

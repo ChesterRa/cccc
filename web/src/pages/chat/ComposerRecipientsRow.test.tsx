@@ -263,3 +263,44 @@ it("keeps a newly selected recipient visible when the clear button reduces the r
     vi.restoreAllMocks();
   }
 });
+
+it("marks the default recipient without choosing it", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const toggle = vi.fn();
+  const render = async (toTokens: string[], defaultRecipient: "@foreman" | "@all" | null) =>
+    act(async () =>
+      root.render(
+        <ComposerRecipientsRow
+          isDark={false}
+          isSmallScreen={false}
+          selectedGroupId="g"
+          busy=""
+          actors={[]}
+          toTokens={toTokens}
+          defaultRecipient={defaultRecipient}
+          onToggleRecipient={toggle}
+          onClearRecipients={vi.fn()}
+        />,
+      ),
+    );
+  const marked = () => [...host.querySelectorAll<HTMLButtonElement>("[data-default-recipient]")];
+  try {
+    await render([], "@foreman");
+    expect(marked().map((button) => button.textContent)).toEqual(["@foreman"]);
+    expect(marked()[0]!.getAttribute("aria-pressed")).toBe("false");
+    expect(marked()[0]!.getAttribute("aria-description")).toBe("recipientByDefault");
+    expect(host.querySelector('button[aria-label="clearRecipients"]')).toBeNull();
+    await act(async () => marked()[0]!.click());
+    expect(toggle).toHaveBeenCalledWith("@foreman");
+    await render(["@foreman"], "@foreman");
+    expect(marked()).toEqual([]);
+    await render([], null);
+    expect(marked()).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

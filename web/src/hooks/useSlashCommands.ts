@@ -3,6 +3,7 @@ import { useCallback, useRef } from "react";
 import * as api from "../services/api";
 import { beginPendingPageWork } from "../stores/usePendingPageWork";
 import type { ReplyTarget } from "../types";
+import { codedErrorText } from "../utils/noAnswer";
 import {
   captureSendComposerState,
   clearSendComposerState,
@@ -201,12 +202,8 @@ export function useSlashCommands(args: {
         });
         if (!resp.ok) {
           preserveDynamicFailure();
-          const code = String(resp.error.code || "").trim();
-          const message = String(resp.error.message || "").trim();
-          const errorMessage = message
-            ? code
-              ? `${code}: ${message}`
-              : message
+          const errorMessage = String(resp.error.message || "").trim()
+            ? codedErrorText(resp.error)
             : t("sendFailed", { defaultValue: "Failed to send message." });
           showError(describeSendFailure(gid, errorMessage));
           return true;

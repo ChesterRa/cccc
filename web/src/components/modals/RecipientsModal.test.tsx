@@ -74,6 +74,20 @@ function statusCells(markup: string) {
 }
 
 describe("RecipientsModal", () => {
+  it("keeps Mail in the inbox but only offers Send now to enabled recipients", () => {
+    const options = { disabledMailRecipients: new Set(["a"]) };
+    const markup = renderModal([entry({ id: "a" }), entry({ id: "b" })], options);
+    expect(markup.match(/In Inbox/g)).toHaveLength(2);
+    expect(markup).toContain(modalsEn.recipients.memberDisabled);
+    expect(markup.match(/Send now/g)).toHaveLength(1);
+    expect(renderModal([entry({ id: "a" })], options)).not.toContain("Send now");
+    for (const state of [{ read: true, cleared: true }, { deliveryState: "accepted" }]) {
+      expect(renderModal([entry({ id: "a", ...state })], options)).not.toContain(
+        modalsEn.recipients.memberDisabled,
+      );
+    }
+  });
+
   it("keeps the current error separate from delivery and shows only the actions offered", () => {
     const member = entry({ deliveryState: "accepted", replyRequested: true });
     const currentErrors = new Map([

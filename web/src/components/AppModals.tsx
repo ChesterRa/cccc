@@ -818,6 +818,14 @@ export function AppModals({
   const settled = useGroupStore(
     (s) => !s.selectedGroupActorsHydrating && !s.selectedGroupActorStatusProvisional,
   );
+  // Unattempted Mail has no waiting_reason. Check the current member list:
+  // Send now can start a stopped process, but cannot enable a disabled member.
+  const disabledMailRecipients =
+    settled &&
+    messageMeta?.messageMode === "mail" &&
+    !(messageMetaEvent?.data as ChatMessageData)?.dst_group_id
+      ? new Set(actors.filter((actor) => actor.enabled === false).map((actor) => actor.id))
+      : undefined;
   const canSwitch = useUIStore((s) => s.isWebAdmin === true && !s.webReadOnly);
   const showTerminals = useObservabilityStore((s) => s.peerRuntimeVisibility === "visible");
   const currentErrors = useMemo(() => {
@@ -1023,7 +1031,12 @@ export function AppModals({
             }
           }
           if (useGroupStore.getState().selectedGroupId === targetGroupId) {
-            showError(formatDaemonError(resp.error));
+            const disabled =
+              resp.error?.code === "delivery_blocked" &&
+              (resp.error.details as { reason?: string } | undefined)?.reason === "actor_disabled";
+            showError(
+              disabled ? t("modals:recipients.memberDisabled") : formatDaemonError(resp.error),
+            );
           }
           return;
         }
@@ -1799,6 +1812,7 @@ export function AppModals({
         toLabel={messageMeta?.toLabel || ""}
         statusKind={messageMeta?.statusKind || "read"}
         entries={messageMeta?.entries || []}
+        disabledMailRecipients={disabledMailRecipients}
         currentErrors={currentErrors}
         messageMode={messageMeta?.messageMode || "send"}
         busyAction={messageActionBusy}

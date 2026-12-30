@@ -11,6 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import {
   Actor,
   GroupMeta,
+  GroupSettings,
   LedgerEvent,
   PresentationMessageRef,
   ReplyTarget,
@@ -46,6 +47,7 @@ import {
   getMentionTriggerX,
 } from "./mentionMenuPosition";
 import { ChatMentionMenu } from "./ChatMentionMenu";
+import { composerDefaultRecipient } from "./composerDefaultRecipient";
 import { useComposerMentionInput } from "./useComposerMentionInput";
 import { useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
 import { memberLabel } from "../../utils/memberDisplayNames";
@@ -160,6 +162,8 @@ export interface ChatComposerProps {
   destGroupId: string;
   setDestGroupId: (groupId: string) => void;
   composerGroupSettled: boolean;
+  /** The Group's setting for a message nobody is chosen for; undefined until it is known. */
+  defaultSendTo?: GroupSettings["default_send_to"];
   composerRouteGroups?: GroupMeta[];
   selectedGroupActorsHydrating?: boolean;
   destGroupScopeLabel?: string;
@@ -233,6 +237,7 @@ export function ChatComposer({
   destGroupId,
   setDestGroupId,
   composerGroupSettled,
+  defaultSendTo,
   composerRouteGroups = [],
   selectedGroupActorsHydrating,
   destGroupScopeLabel: _destGroupScopeLabel,
@@ -1002,6 +1007,14 @@ export function ChatComposer({
           (actor.role === "foreman" ? toForeman : toTokens.includes("@peers"))),
     );
   }, [actors, destGroupId, selectedGroupId, thread, toTokens]);
+  const defaultRecipient = composerDefaultRecipient({
+    defaultSendTo,
+    ordinaryMessage:
+      composerGroupSettled && !replyTarget && (!destGroupId || destGroupId === selectedGroupId),
+    requestReply: effectiveMessageMode === "request_reply",
+    hasMembers: actors.length > 0,
+    hasRecipients: toTokens.length > 0 || unavailableRecipients.length > 0,
+  });
   const recipientTitles = thread
     ? []
     : [
@@ -1231,6 +1244,7 @@ export function ChatComposer({
                 allowChet={isWebAdmin === true && (!destGroupId || destGroupId === selectedGroupId)}
                 selectedGroupActorsHydrating={selectedGroupActorsHydrating}
                 toTokens={toTokens}
+                defaultRecipient={defaultRecipient}
                 unavailableRecipients={visibleUnavailableRecipients}
                 onToggleRecipient={onToggleRecipient}
                 onClearRecipients={onClearRecipients}

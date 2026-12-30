@@ -17,6 +17,7 @@ import {
 import type { ApiResponse } from "../../services/api";
 import type { PresentationBrowserSurfaceState } from "../../types";
 import { classNames } from "../../utils/classNames";
+import { codedErrorText } from "../../utils/noAnswer";
 import { CollapseIcon, ExpandIcon } from "../Icons";
 import { mapContainedImagePoint } from "./projectedBrowserCoordinates";
 import { resolveBrowserObserverDisconnect } from "./projectedBrowserConnection";
@@ -676,7 +677,7 @@ export function ProjectedBrowserSurfacePanel({
               error: { code: info.error.code, message: info.error.message },
             }),
           );
-          setPanelError(`${info.error.code}: ${info.error.message}`);
+          setPanelError(codedErrorText(info.error));
         })();
       };
     };
@@ -725,7 +726,7 @@ export function ProjectedBrowserSurfacePanel({
             reportContentChanged();
             return;
           }
-          const message = `${started.error.code}: ${started.error.message}`;
+          const message = codedErrorText(started.error);
           setPanelError(message);
           setSessionState(
             normalizeState({ active: false, state: "failed", message, error: started.error }),
@@ -736,7 +737,7 @@ export function ProjectedBrowserSurfacePanel({
 
       // In reuse mode a failed status read gives us no authority to replace the shared page.
       if (!existing.ok && expectedInitialUrl && !explicitReplacement) {
-        const message = `${existing.error.code}: ${existing.error.message}`;
+        const message = codedErrorText(existing.error);
         setPanelError(message);
         setSessionState(
           normalizeState({ active: false, state: "failed", message, error: existing.error }),
@@ -749,7 +750,7 @@ export function ProjectedBrowserSurfacePanel({
         if (existing.ok) {
           setSessionState(normalizeState(existing.result.browser_surface));
           if (existing.result.browser_surface.active) attachSocket();
-        } else setPanelError(`${existing.error.code}: ${existing.error.message}`);
+        } else setPanelError(codedErrorText(existing.error));
         return;
       }
 
@@ -760,7 +761,7 @@ export function ProjectedBrowserSurfacePanel({
           setSessionState(normalizeState(existing.result.browser_surface));
           if (existing.result.browser_surface.active) attachSocket();
         } else {
-          setPanelError(`${existing.error.code}: ${existing.error.message}`);
+          setPanelError(codedErrorText(existing.error));
         }
         return;
       }
@@ -787,7 +788,7 @@ export function ProjectedBrowserSurfacePanel({
           setSessionState(normalizeState(existing.result.browser_surface));
           return;
         }
-        const message = `${existing.error.code}: ${existing.error.message}`;
+        const message = codedErrorText(existing.error);
         setPanelError(message);
         setSessionState(
           normalizeState({
@@ -823,7 +824,7 @@ export function ProjectedBrowserSurfacePanel({
           reportContentChanged();
           return;
         }
-        const message = `${started.error.code}: ${started.error.message}`;
+        const message = codedErrorText(started.error);
         setPanelError(message);
         setSessionState(
           normalizeState({

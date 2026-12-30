@@ -19,6 +19,8 @@ interface ComposerRecipientsRowProps {
   allowChet?: boolean;
   selectedGroupActorsHydrating?: boolean;
   toTokens: string[];
+  /** Who gets the message while nobody is chosen. It is marked, not chosen. */
+  defaultRecipient?: "@foreman" | "@all" | null;
   unavailableRecipients?: string[];
   onToggleRecipient: (token: string) => void;
   onClearRecipients: () => void;
@@ -33,6 +35,7 @@ export function ComposerRecipientsRow({
   allowChet = false,
   selectedGroupActorsHydrating,
   toTokens,
+  defaultRecipient = null,
   unavailableRecipients = [],
   onToggleRecipient,
   onClearRecipients,
@@ -112,7 +115,11 @@ export function ComposerRecipientsRow({
               ...(allowChet || toTokens.includes(CHET_SELECTOR) ? [CHET_SELECTOR] : []),
             ].map((token) => {
               const active = toTokens.includes(token);
-              const target = popover.selectorTarget(token);
+              const byDefault = !active && token === defaultRecipient;
+              const target = popover.selectorTarget(
+                token,
+                byDefault ? t("recipientByDefault") : undefined,
+              );
               return (
                 <button
                   key={token}
@@ -130,6 +137,8 @@ export function ComposerRecipientsRow({
                   onBlur={popover.scheduleHide}
                   disabled={!selectedGroupId || busy === "send"}
                   aria-pressed={active}
+                  aria-description={byDefault ? t("recipientByDefault") : undefined}
+                  data-default-recipient={byDefault || undefined}
                 >
                   <span className="truncate">{token}</span>
                 </button>

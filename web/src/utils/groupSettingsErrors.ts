@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import { codedErrorText } from "./noAnswer";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -46,6 +47,6 @@ export function formatGroupSettingsUpdateError(
       : t("modals:context.failedToUpdateSettings", "Failed to update group settings.");
   }
 
-  if (code && message) return `${code}: ${message}`;
+  if (code && message) return codedErrorText({ code, message });
   return message || t("modals:context.failedToUpdateSettings", "Failed to update group settings.");
 }

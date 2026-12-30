@@ -1,5 +1,6 @@
 import i18n from "i18next";
 import { commandLimitErrorText } from "./commandLimit";
+import { codedErrorText } from "./noAnswer";
 import { resumeRefusalErrorText } from "./resumeRefusal";
 
 type DaemonErrorShape = { code?: unknown; message?: unknown; details?: unknown };
@@ -119,6 +120,5 @@ export function formatDaemonError(
   if (fallback !== undefined) {
     return message || fallback;
   }
-  if (code && message) return `${code}: ${message}`;
-  return message || code;
+  return codedErrorText({ code, message });
 }

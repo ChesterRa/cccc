@@ -5,6 +5,7 @@ import { fetchPresentationWorkspaceListing } from "../../services/api";
 import { useModalA11y } from "../../hooks/useModalA11y";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { classNames } from "../../utils/classNames";
+import { codedErrorText } from "../../utils/noAnswer";
 import { isValidPresentationWebUrl, normalizePresentationUrlInput } from "../../utils/presentation";
 import { ModalFrame } from "../modals/ModalFrame";
 import {
@@ -262,7 +263,7 @@ export function PresentationPinModal({
       setWorkspaceError("");
       const resp = await fetchPresentationWorkspaceListing(gid, path);
       if (!resp.ok) {
-        setWorkspaceError(`${resp.error.code}: ${resp.error.message}`);
+        setWorkspaceError(codedErrorText(resp.error));
         setWorkspaceBusy(false);
         return;
       }

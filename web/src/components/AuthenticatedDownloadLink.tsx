@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { readFrameProof } from "../features/connect/protocol";
 import { useUIStore } from "../stores/useUIStore";
+import { noAnswerText } from "../utils/noAnswer";
 
 // A navigation download leaves the embedded cookie partition. Fetching the
 // authorized resource in the target document preserves its existing session.
@@ -61,7 +62,11 @@ export function AuthenticatedDownloadLink({
             if (!controller.signal.aborted)
               useUIStore
                 .getState()
-                .showError(error instanceof Error ? error.message : t("connectionFailed"));
+                .showError(
+                  error instanceof Error && !(error instanceof TypeError)
+                    ? error.message
+                    : noAnswerText(),
+                );
           })
           .finally(() => {
             request.current = null;

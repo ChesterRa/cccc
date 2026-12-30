@@ -19,6 +19,7 @@ import type {
 } from "../../types";
 import { frameResourceUrl } from "../../features/connect/protocol";
 import { frameAccessPaused } from "../../features/connect/frameAccess";
+import { isGatewayStatus, isTimeout, noAnswerText } from "../../utils/noAnswer";
 
 export type ApiResponse<T> =
   | { ok: true; result: T; error?: null }
@@ -50,13 +51,11 @@ const sharedReadRequests = new Map<string, SharedReadPromise>();
 const recentReadResponses = new Map<string, RecentReadEntry>();
 const recentReadGenerations = new Map<string, number>();
 
-/** Failures of the request itself: CCCC never answered, whatever stood in for it did. */
-export const NO_ANSWER_CODES: ReadonlySet<string> = new Set([
-  "NETWORK_ERROR",
-  "EMPTY_RESPONSE",
-  "HTTP_ERROR",
-  "PARSE_ERROR",
-]);
+export { NO_ANSWER_CODES } from "../../utils/noAnswer";
+
+/** Which sentence a failed request gets: the caller's deadline running out is not "cannot reach". */
+const failed = (error: unknown, what: "read" | "change") =>
+  isTimeout(error) ? (what === "read" ? "slow" : "slowChange") : what;
 
 export const RECENT_BOOTSTRAP_READ_TTL_MS = 1000;
 
@@ -863,7 +862,7 @@ export function normalizePresentationBrowserSurfaceState(
 
 export async function apiJson<T>(path: string, init?: RequestInit): Promise<ApiResponse<T>> {
   if (frameAccessPaused()) {
-    return makeErrorResponse("NETWORK_ERROR", "The remote workspace is reconnecting.");
+    return makeErrorResponse("NETWORK_ERROR", noAnswerText("paused"));
   }
   return apiJsonRequest<T>(path, init, true);
 }
@@ -881,6 +880,7 @@ async function apiJsonRequest<T>(
   init: RequestInit | undefined,
   notifyAuth: boolean,
 ): Promise<ApiResponse<T>> {
+  const what = /^(GET|HEAD)$/i.test(init?.method || "GET") ? "read" : "change";
   let resp: Response;
   try {
     resp = await fetch(path, {
@@ -892,10 +892,7 @@ async function apiJsonRequest<T>(
       },
     });
   } catch (error) {
-    return makeErrorResponse(
-      "NETWORK_ERROR",
-      error instanceof Error ? error.message : "Network request failed",
-    );
+    return makeErrorResponse("NETWORK_ERROR", noAnswerText(failed(error, what)));
   }
 
   if (notifyAuth && resp.status === 401) {
@@ -906,11 +903,7 @@ async function apiJsonRequest<T>(
   try {
     text = await resp.text();
   } catch (error) {
-    return makeErrorResponse(
-      "NETWORK_ERROR",
-      error instanceof Error ? error.message : "Network response was interrupted",
-      resp.status,
-    );
+    return makeErrorResponse("NETWORK_ERROR", noAnswerText(failed(error, what)), resp.status);
   }
   if (!text) {
     if (resp.ok) {
@@ -918,7 +911,9 @@ async function apiJsonRequest<T>(
     }
     return makeErrorResponse(
       "EMPTY_RESPONSE",
-      `Server returned ${resp.status} with empty body`,
+      isGatewayStatus(resp.status)
+        ? noAnswerText(what, resp.status)
+        : `Server returned ${resp.status} with empty body`,
       resp.status,
     );
   }
@@ -940,7 +935,9 @@ async function apiJsonRequest<T>(
       const statusText = resp.statusText ? ` ${resp.statusText}` : "";
       return makeErrorResponse(
         "HTTP_ERROR",
-        `Server returned ${resp.status}${statusText}: ${text.slice(0, 100)}`,
+        isGatewayStatus(resp.status)
+          ? noAnswerText(what, resp.status)
+          : `Server returned ${resp.status}${statusText}: ${text.slice(0, 100)}`,
         resp.status,
       );
     }
@@ -958,7 +955,7 @@ export async function apiForm<T>(
   init?: RequestInit,
 ): Promise<ApiResponse<T>> {
   if (frameAccessPaused()) {
-    return makeErrorResponse("NETWORK_ERROR", "The remote workspace is reconnecting.");
+    return makeErrorResponse("NETWORK_ERROR", noAnswerText("paused"));
   }
   let resp: Response;
   try {
@@ -969,10 +966,7 @@ export async function apiForm<T>(
       headers: { ...getAuthHeaders(), ...(init?.headers || {}) },
     });
   } catch (error) {
-    return makeErrorResponse(
-      "NETWORK_ERROR",
-      error instanceof Error ? error.message : "Network request failed",
-    );
+    return makeErrorResponse("NETWORK_ERROR", noAnswerText(failed(error, "change")));
   }
 
   if (resp.status === 401) {
@@ -983,16 +977,18 @@ export async function apiForm<T>(
   try {
     text = await resp.text();
   } catch (error) {
-    return makeErrorResponse(
-      "NETWORK_ERROR",
-      error instanceof Error ? error.message : "Network request failed",
-    );
+    return makeErrorResponse("NETWORK_ERROR", noAnswerText(failed(error, "change")));
   }
   if (!text) {
     if (resp.ok) {
       return { ok: true, result: {} as T };
     }
-    return makeErrorResponse("EMPTY_RESPONSE", `Server returned ${resp.status} with empty body`);
+    return makeErrorResponse(
+      "EMPTY_RESPONSE",
+      isGatewayStatus(resp.status)
+        ? noAnswerText("change", resp.status)
+        : `Server returned ${resp.status} with empty body`,
+    );
   }
 
   try {
@@ -1002,7 +998,12 @@ export async function apiForm<T>(
     }
     return normalizeApiResponse<T>(data);
   } catch {
-    return makeErrorResponse("PARSE_ERROR", `Invalid JSON response: ${text.slice(0, 100)}`);
+    return makeErrorResponse(
+      "PARSE_ERROR",
+      isGatewayStatus(resp.status)
+        ? noAnswerText("change", resp.status)
+        : `Invalid JSON response: ${text.slice(0, 100)}`,
+    );
   }
 }
 

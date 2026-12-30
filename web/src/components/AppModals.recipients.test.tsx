@@ -739,6 +739,58 @@ describe("AppModals RecipientsModal status refresh", () => {
     expect(latestRecipientsProps().entries[0]?.waitingReason).toBe("group_paused");
   });
 
+  it("checks the current local member for Mail even before status arrives", async () => {
+    const event = sendEvent();
+    event.data = { to: ["worker"], message_mode: "mail" };
+    delete event._obligation_status;
+    await act(async () => {
+      useGroupStore.setState({ selectedGroupActorsHydrating: false });
+      useGroupStore.getState().setEvents([event], "g_a");
+      useModalStore.getState().setRecipientsModal(event.id!);
+    });
+    expect(latestRecipientsProps().disabledMailRecipients?.has("worker")).toBe(true);
+
+    // The process and Group can stay stopped while the member is re-enabled.
+    await act(async () => {
+      useGroupStore.setState({ actors: [workerActor({ enabled: true, running: false })] });
+    });
+    expect(latestRecipientsProps().disabledMailRecipients?.has("worker")).toBe(false);
+
+    await act(async () => {
+      useGroupStore.setState({ actors: [workerActor()] });
+      useGroupStore
+        .getState()
+        .setEvents(
+          [
+            {
+              ...event,
+              data: { dst_group_id: "g_b", dst_to: ["worker"], dst_message_mode: "mail" },
+            },
+          ],
+          "g_a",
+        );
+    });
+    expect(latestRecipientsProps().disabledMailRecipients).toBeUndefined();
+  });
+
+  it("localizes a member disabled during Send now without mislabeling a runtime switch", async () => {
+    await act(async () => {
+      useGroupStore.setState({ actors: [workerActor({ enabled: true })] });
+      useGroupStore.getState().setEvents([sendEvent()], "g_a");
+      useModalStore.getState().setRecipientsModal("evt-send-1");
+    });
+    for (const reason of ["actor_disabled", "runtime_switch"]) {
+      mocks.deliverMessage.mockResolvedValueOnce({
+        ok: false,
+        error: { code: "delivery_blocked", message: reason, details: { reason } },
+      });
+      await act(async () => latestRecipientsProps().onDeliver("worker", false));
+      expect(useUIStore.getState().errorMsg).toContain(
+        reason === "actor_disabled" ? "modals:recipients.memberDisabled" : "runtime_switch",
+      );
+    }
+  });
+
   it("maps actionable Send Now errors to localized text with original code and keeps unmapped errors raw", async () => {
     await i18nReady;
     await act(async () => {

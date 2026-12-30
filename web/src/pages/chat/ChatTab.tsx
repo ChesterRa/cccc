@@ -2346,6 +2346,7 @@ export function ChatTab({
                         destGroupId={destGroupId}
                         setDestGroupId={setDestGroupId}
                         composerGroupSettled={composerGroupSettled}
+                        defaultSendTo={defaultSendTo}
                         composerRouteGroups={composerRouteGroups}
                         destGroupScopeLabel={destGroupScopeLabel}
                         busy={busy}

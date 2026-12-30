@@ -132,6 +132,7 @@
     "legendRead": "Legend: ✓ pending · ✓✓ read",
     "legendDelivery": "Legend: ○ pending · ✓ handed to runtime",
     "inInbox": "In Inbox",
+    "memberDisabled": "This member is disabled. Immediate delivery is unavailable.",
     "notDelivered": "Not delivered",
     "deliveryClaimed": "Sending…",
     "deliveryAccepted": "Sent to runtime",

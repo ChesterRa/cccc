@@ -12,6 +12,21 @@
   color: var(--lcd-sel-fg);
 }
 
+/* With nobody chosen, a line marks who gets the message. A chosen name is filled instead,
+   so choosing someone else does not look like dropping this one. */
+:root[data-ui-style="lcd"]
+  [data-lcd-scope]
+  [data-composer-recipient-row]
+  [data-default-recipient]:not(:hover, :focus-visible) {
+  color: var(--lcd-ink);
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-default-recipient] > span {
+  overflow: visible;
+  text-decoration: underline;
+  text-underline-offset: 0.35em;
+}
+
 :root[data-ui-style="lcd"] [data-lcd-scope] :is([data-composer-attach], [data-composer-templates]) {
   border-color: transparent;
   box-shadow: none;

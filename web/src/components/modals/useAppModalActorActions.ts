@@ -53,6 +53,7 @@ import {
   noticeOutdatedMember,
   noticeRuntimeSessionReplaced,
 } from "../../hooks/runtimeSessionReplacedNotice";
+import { codedErrorText } from "../../utils/noAnswer";
 
 export function useAppModalActorActions(args: {
   selectedGroupId: string;
@@ -217,7 +218,10 @@ export function useAppModalActorActions(args: {
       if (!promptsResp.ok) {
         return {
           ok: false as const,
-          error: `${promptsResp.error?.code || "prompt_fetch_failed"}: ${promptsResp.error?.message || "Failed to load help prompt"}`,
+          error: codedErrorText({
+            code: promptsResp.error?.code || "prompt_fetch_failed",
+            message: promptsResp.error?.message || "Failed to load help prompt",
+          }),
         };
       }
 
@@ -230,7 +234,10 @@ export function useAppModalActorActions(args: {
       if (!helpResp.ok) {
         return {
           ok: false as const,
-          error: `${helpResp.error?.code || "prompt_save_failed"}: ${helpResp.error?.message || "Failed to save help prompt"}`,
+          error: codedErrorText({
+            code: helpResp.error?.code || "prompt_save_failed",
+            message: helpResp.error?.message || "Failed to save help prompt",
+          }),
         };
       }
 

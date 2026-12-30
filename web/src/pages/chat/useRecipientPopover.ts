@@ -88,10 +88,11 @@ export function useRecipientPopover({ isSmallScreen }: { isSmallScreen: boolean 
   );
 
   const selectorTarget = useCallback(
-    (selector: string): RecipientPopoverTarget => ({
+    (selector: string, badgeLabel?: string): RecipientPopoverTarget => ({
       key: `selector:${selector}`,
       label: selector,
       kindLabel: t("recipientSelectorDetail", { defaultValue: "Local selector" }),
+      badgeLabel,
       identifier: formatRecipientIdentifier({ kind: "selector", selector }),
     }),
     [t],

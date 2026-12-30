@@ -132,6 +132,7 @@
     "legendRead": "凡例： ✓ 未読 · ✓✓ 既読",
     "legendDelivery": "凡例： ○ 未配信 · ✓ Runtime に引き渡し済み",
     "inInbox": "受信トレイ内",
+    "memberDisabled": "このメンバーは無効になっているため、今すぐ送信できません。",
     "notDelivered": "未配信",
     "deliveryClaimed": "送信中…",
     "deliveryAccepted": "Runtime に配信済み",

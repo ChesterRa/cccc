@@ -132,6 +132,7 @@
     "legendRead": "图例：✓ 待读 · ✓✓ 已读",
     "legendDelivery": "图例：○ 待投递 · ✓ 已交给 Runtime",
     "inInbox": "已进入收件箱",
+    "memberDisabled": "这位成员已禁用，无法立即发送。",
     "notDelivered": "尚未投递",
     "deliveryClaimed": "正在发送…",
     "deliveryAccepted": "已投递到 Runtime",

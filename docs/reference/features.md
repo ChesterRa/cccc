@@ -11,7 +11,7 @@ Detailed feature documentation for CCCC.
 - Inbox reads are consuming: `cccc_inbox_read` returns the next ordered batch
   and commits its read boundary
 - Reply/quote are structured: `reply_to` + `quote_text`
-- @mention enables precise delivery
+- `to` takes agent IDs and selectors such as `@foreman`; without it the Group's default applies
 
 ### Sending Messages
 

@@ -104,9 +104,9 @@ describe("apiJson", () => {
   it("reports non-JSON HTTP failures as HTTP errors instead of parse errors", async () => {
     vi.stubGlobal("window", { location: { search: "" } });
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("<html><head><title>504 Gateway Time-out</title></head></html>", {
-        status: 504,
-        statusText: "Gateway Time-out",
+      new Response("<html><head><title>413 Request Entity Too Large</title></head></html>", {
+        status: 413,
+        statusText: "Request Entity Too Large",
         headers: { "content-type": "text/html" },
       }),
     );
@@ -115,7 +115,64 @@ describe("apiJson", () => {
 
     expect(resp.ok).toBe(false);
     expect(resp.ok ? "" : resp.error.code).toBe("HTTP_ERROR");
-    expect(resp.ok ? "" : resp.error.message).toContain("504 Gateway Time-out");
+    expect(resp.ok ? "" : resp.error.message).toContain("413 Request Entity Too Large");
+  });
+
+  it("says CCCC was slow, not unreachable, when the caller's own deadline ran out", async () => {
+    vi.stubGlobal("window", { location: { search: "" } });
+    const fetch = vi.spyOn(globalThis, "fetch");
+    fetch.mockImplementation(async () => {
+      throw new DOMException("signal timed out", "TimeoutError");
+    });
+    const slow = "CCCC did not answer in time.";
+    expect(await apiJson("/api/v1/groups")).toEqual({
+      ok: false,
+      error: { code: "NETWORK_ERROR", message: slow },
+    });
+    const change = `${slow} Check whether this went through before you try again.`;
+    expect(await apiJson("/api/v1/groups", { method: "POST" })).toEqual({
+      ok: false,
+      error: { code: "NETWORK_ERROR", message: change },
+    });
+    expect(await apiForm("/api/v1/groups/g1/send_upload", new FormData())).toEqual({
+      ok: false,
+      error: { code: "NETWORK_ERROR", message: change },
+    });
+  });
+
+  it("says that CCCC could not be reached, and to check a change before repeating it", async () => {
+    vi.stubGlobal("window", { location: { search: "" } });
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const read = "Can't reach CCCC.";
+    const change =
+      "Can't reach CCCC. Once it is back, check whether this went through before you try again.";
+    fetch.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    expect(await apiJson("/api/v1/groups")).toEqual({
+      ok: false,
+      error: { code: "NETWORK_ERROR", message: read },
+    });
+    expect(await apiJson("/api/v1/groups", { method: "POST" })).toEqual({
+      ok: false,
+      error: { code: "NETWORK_ERROR", message: change },
+    });
+    expect(await apiForm("/api/v1/groups/g1/send_upload", new FormData())).toEqual({
+      ok: false,
+      error: { code: "NETWORK_ERROR", message: change },
+    });
+    // The page a proxy shows while CCCC is away is not for reading.
+    fetch.mockImplementation(
+      async () => new Response("<!DOCTYPE html><title>502", { status: 502 }),
+    );
+    expect(await apiJson("/api/v1/groups")).toEqual({
+      ok: false,
+      error: { code: "HTTP_ERROR", message: `${read} (HTTP 502)`, httpStatus: 502 },
+    });
+    expect(await apiForm("/api/v1/groups/g1/send_upload", new FormData())).toEqual({
+      ok: false,
+      error: { code: "PARSE_ERROR", message: `${change} (HTTP 502)` },
+    });
   });
 });
 

@@ -44,6 +44,13 @@
   "noFileChosen": "No file chosen",
   "help": "Help",
   "noResults": "No matching results",
+  "noAnswer": {
+    "read": "Can't reach CCCC.",
+    "change": "Can't reach CCCC. Once it is back, check whether this went through before you try again.",
+    "paused": "Reconnecting to the remote workspace. This was not sent.",
+    "slow": "CCCC did not answer in time.",
+    "slowChange": "CCCC did not answer in time. Check whether this went through before you try again."
+  },
   "daemonErrors": {
     "group_not_stopped": "The Foreman can change only while the Group is stopped and no member is running ({{code}}).",
     "invalid_foreman_target": "This member cannot be the Foreman. Choose a member shown in this Group ({{code}}).",

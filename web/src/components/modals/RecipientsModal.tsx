@@ -54,6 +54,7 @@ export interface RecipientsModalProps {
   toLabel: string;
   statusKind: "delivery" | "read" | "reply";
   entries: RecipientEntry[];
+  disabledMailRecipients?: ReadonlySet<string>;
   currentErrors?: ReadonlyMap<string, RecipientError>;
   messageMode: "send" | "request_reply" | "mail";
   busyAction: string;
@@ -71,6 +72,7 @@ export function RecipientsModal({
   toLabel,
   statusKind,
   entries,
+  disabledMailRecipients,
   currentErrors,
   messageMode,
   busyAction,
@@ -154,7 +156,7 @@ export function RecipientsModal({
             {entries.map((entry) => {
               // Chet's intake is not a Group delivery.
               const chet = entry.id === CHET_PRINCIPAL;
-              const canDeliver =
+              const offerDelivery =
                 !remoteDelivery &&
                 entry.id !== "user" &&
                 !chet &&
@@ -163,6 +165,7 @@ export function RecipientsModal({
                 !entry.cancelled &&
                 entry.waitingReason !== "member_disabled" &&
                 !["accepted", "claimed"].includes(entry.deliveryState);
+              const disabled = offerDelivery && disabledMailRecipients?.has(entry.id);
               const error =
                 !isRead && !remoteDelivery && !entry.replied && !entry.cancelled
                   ? currentErrors?.get(entry.id)
@@ -223,6 +226,7 @@ export function RecipientsModal({
                     {chet ? null : (
                       <div className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">
                         {deliveryLabel(entry)}
+                        {disabled && <div>{t("recipients.memberDisabled")}</div>}
                       </div>
                     )}
                     {reasonText ? (
@@ -235,7 +239,7 @@ export function RecipientsModal({
                     ) : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-2" data-recipient-controls>
-                    {canDeliver ? (
+                    {offerDelivery && !disabled ? (
                       <button
                         type="button"
                         data-lcd-key

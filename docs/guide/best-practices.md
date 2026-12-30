@@ -239,7 +239,10 @@ native session uses the separate [Native sessions](./local-sessions) setup.
 ❌ "Make it faster"
 ✅ "Optimize the getUserById query, it's taking 500ms"
 
-### Use @Mentions Wisely
+### Choose Who Gets the Message
+
+In the Web, choose recipients in the row above the message box. `@name` in the text only mentions
+someone.
 
 - `@all` for announcements, urgent shared constraints, or true team-wide questions
 - `@foreman` for coordination decisions, planning, and routing work

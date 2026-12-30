@@ -23,6 +23,7 @@ import type {
   PresentationWorkspaceItem,
   PresentationWorkspaceListing,
 } from "../../types";
+import { noAnswerText } from "../../utils/noAnswer";
 import {
   apiForm,
   apiJson,
@@ -1463,14 +1464,8 @@ export async function exportGroupCopy(
       `cccc-group-${groupId}.zip`,
     );
     return { ok: true, result: { blob: await resp.blob(), filename } };
-  } catch (error) {
-    return {
-      ok: false,
-      error: {
-        code: "NETWORK_ERROR",
-        message: error instanceof Error ? error.message : "Network request failed",
-      },
-    };
+  } catch {
+    return { ok: false, error: { code: "NETWORK_ERROR", message: noAnswerText() } };
   }
 }
 
