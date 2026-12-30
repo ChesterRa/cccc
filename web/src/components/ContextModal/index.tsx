@@ -71,6 +71,9 @@ import {
   parseLineList,
   isVisibleContextAgent,
   subtaskProgressByParent,
+  acceptedOwnMove,
+  draftAfterAcceptedMove,
+  type OwnMove,
   taskDraftChanged,
   taskDraftPatch,
   taskHoldsDraftSave,
@@ -87,6 +90,11 @@ import {
 } from "./model";
 import { createContextModalUi } from "./ui";
 import { newClientId } from "../../utils/clientId";
+import { ActorNamesContext, actorNameFrom } from "./actorNames";
+import { useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
+
+/** Stable while the Group's members are not known yet. */
+const NO_ACTORS: readonly { id: string; title?: string }[] = [];
 
 /** Errors that mean the answer to a write was lost, or did not read as an answer. */
 const ANSWER_UNCONFIRMED = new Set([
@@ -189,6 +197,11 @@ export function ContextModal({
   // A save or delete was refused because the task changed, or a saved task
   // could not be read back: the draft no longer matches what is stored.
   const [taskStale, setTaskStale] = useState<TaskStale>("");
+  // Counts the saves the editor refused, so its notice can be brought into view each time.
+  const [taskRefusals, setTaskRefusals] = useState(0);
+  // The status move this person made from the board and the daemon accepted, for the draft that
+  // was open on that task then: which version it replaced and which it produced.
+  const ownMoveRef = useRef<OwnMove | null>(null);
   const taskTitleRef = useRef<HTMLTextAreaElement>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState("");
@@ -337,6 +350,9 @@ export function ContextModal({
         .sort(),
     [assigneeOptions, groupActors, groupDocLoaded],
   );
+  // The same names the chat shows; none until the Group's members are known.
+  const displayNames = useActorDisplayNameMap(groupDocLoaded ? groupActors : NO_ACTORS);
+  const actorName = useMemo(() => actorNameFrom(displayNames), [displayNames]);
   const unassignedCount = taskFacets.unassigned;
   const activeTaskOptions = useMemo(
     () => taskIndex.filter((task) => taskStatus(task) !== "archived"),
@@ -591,6 +607,18 @@ export function ContextModal({
     // Only forward: a list read before the last save can arrive after it.
     if ((selectedTask.rev ?? 0) < (taskDraft.base.rev ?? 0)) return;
     if (taskDraftChanged(taskDraft)) {
+      const carried = draftAfterAcceptedMove(
+        ownMoveRef.current,
+        editorSessionRef.current,
+        selectedTask,
+        taskDraft,
+      );
+      if (carried) {
+        ownMoveRef.current = null;
+        setTaskStale("");
+        setTaskDraft(carried);
+        return;
+      }
       if (!isTaskRevision(selectedTask.rev) || !taskHoldsDraftSave(selectedTask, taskDraft)) return;
       setSyncError("");
     } else if (taskStale) {
@@ -673,7 +701,11 @@ export function ContextModal({
   // again instead. What it reports stays on the board, as an editor opened
   // while it ran is about another task.
   const writeFromBoard = useCallback(
-    async (task: Task, write: (groupId: string) => Promise<ApiResponse<unknown>>) => {
+    async (
+      task: Task,
+      write: (groupId: string) => Promise<ApiResponse<unknown>>,
+      written?: (result: unknown) => void,
+    ) => {
       if (!groupId) return;
       const visit = modalVisitRef.current;
       const isCurrent = () => modalVisitRef.current === visit;
@@ -701,6 +733,8 @@ export function ContextModal({
           if (isCurrent()) await refreshTasks();
           return;
         }
+        // Before the board is read again, so what that read shows can be told from this write.
+        if (isCurrent()) written?.(resp.result);
         await applyContextWriteback(resp);
         if (!isCurrent()) return;
         await refreshTasks();
@@ -714,7 +748,21 @@ export function ContextModal({
   const moveTaskToStatus = useCallback(
     async (task: Task, nextStatus: BoardStatus) => {
       if (taskStatus(task) === nextStatus) return;
-      await writeFromBoard(task, (id) => moveCoordinationTask(id, task.id, nextStatus, task.rev));
+      const fromRev = task.rev;
+      const editor = editorSessionRef.current;
+      await writeFromBoard(
+        task,
+        (id) => moveCoordinationTask(id, task.id, nextStatus, fromRev),
+        // Only a move the daemon accepted carries a draft over; a refused one leaves it refused.
+        (result) => {
+          ownMoveRef.current = acceptedOwnMove(result, {
+            taskId: task.id,
+            fromRev,
+            to: nextStatus,
+            editor,
+          });
+        },
+      );
     },
     [writeFromBoard],
   );
@@ -1278,6 +1326,7 @@ export function ContextModal({
         const code = String(resp.error?.code || "");
         if (code === "task_conflict") {
           setTaskStale("changed");
+          setTaskRefusals((count) => count + 1);
           void readTaskNow(taskId);
           return;
         }
@@ -1285,6 +1334,7 @@ export function ContextModal({
         // keeping the draft, even if the board cannot be read again.
         if (code === "task_not_found") {
           forgetTask(taskId);
+          setTaskRefusals((count) => count + 1);
           void refreshTasks();
           return;
         }
@@ -1309,6 +1359,7 @@ export function ContextModal({
           setSyncError(tr("context.taskNotSaved", "Your changes were not saved. Try again."));
         } else if (read) {
           setTaskStale("changed");
+          setTaskRefusals((count) => count + 1);
         } else {
           setSyncError(
             tr(
@@ -1639,6 +1690,7 @@ export function ContextModal({
       onTaskTypeChange={(nextTaskTypeId) =>
         setTaskDraft((prev) => (prev ? { ...prev, taskType: nextTaskTypeId } : prev))
       }
+      refusals={taskRefusals}
       onResetTask={() => void handleResetTask()}
       onClose={closeTaskEditor}
       onViewConversation={
@@ -1673,7 +1725,7 @@ export function ContextModal({
   ];
 
   return (
-    <>
+    <ActorNamesContext.Provider value={actorName}>
       <ModalFrame
         isDark={isDark}
         onClose={handleModalClose}
@@ -1946,7 +1998,7 @@ export function ContextModal({
             document.body,
           )
         : null}
-    </>
+    </ActorNamesContext.Provider>
   );
 }
 

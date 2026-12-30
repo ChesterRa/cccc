@@ -317,7 +317,36 @@ def exercise(root, model, binary, chat):
             wait("Claude Code banner", lambda: shell.shows("ClaudeCodev"))
         else:
             wait("Codex hook review in the temporary home", lambda: shell.shows("Trustallandcontinue"))
-            shell.line("2")
+            # The prompt can be drawn before it takes keys, and Enter confirms whatever is
+            # selected: a lost 2 opens the hook list instead. Press 2 until the prompt redraws
+            # that choice, then confirm. Only output drawn after the first press counts.
+            start = len(shell.output)
+
+            def drawn():
+                return "".join(shell.screen(start).split())
+
+            def chosen():
+                shell.keys("2")
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    # Require a selection marker before 2, without assuming its glyph.
+                    # A redraw with the first row selected reads "Reviewhooks2.".
+                    if re.search(r"[^\w.]2\.Trustallandcontinue", drawn()):
+                        return True
+                    time.sleep(0.1)
+                return False
+
+            wait("Codex trust choice", chosen)
+            start = len(shell.output)
+            shell.keys("\r")
+
+            def confirmed():
+                text = drawn()
+                if "hooksneedreview" in text:
+                    raise AssertionError("Codex opened its hook list instead of trusting the hooks")
+                return "Trustinghooks" in text
+
+            wait("Codex hook confirmation", confirmed, timeout=10)
         time.sleep(3)
         chat.start(shell)
         source = wait("native registration", lambda: next(iter(sources()), None))

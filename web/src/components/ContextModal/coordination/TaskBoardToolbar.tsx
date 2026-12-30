@@ -3,6 +3,7 @@ import { classNames } from "../../../utils/classNames";
 import { SelectCombobox } from "../../SelectCombobox";
 import type { ContextTranslator, TaskFilterValue } from "../model";
 import type { ContextModalUi } from "../ui";
+import { useActorName } from "../actorNames";
 
 interface AttentionCounts {
   blocked: number;
@@ -55,6 +56,7 @@ export function TaskBoardToolbar({
   onClearFilters: () => void;
   onArchivedExpandedChange: (value: boolean) => void;
 }) {
+  const actorName = useActorName();
   const filters: Array<[TaskFilterValue, string, number]> = [
     ["all", tr("context.all", "All"), Number(tasksSummary.total || 0)],
     ["blocked", tr("context.blocked", "Blocked"), attentionCounts.blocked],
@@ -83,7 +85,7 @@ export function TaskBoardToolbar({
       items={[
         { value: "__all__", label: tr("context.allAssignees", "All assignees") },
         { value: "__unassigned__", label: tr("context.unassignedOnly", "Unassigned only") },
-        ...assigneeOptions.map((assignee) => ({ value: assignee, label: assignee })),
+        ...assigneeOptions.map((assignee) => ({ value: assignee, label: actorName(assignee) })),
       ]}
       value={assigneeFilter}
       onChange={onAssigneeFilterChange}

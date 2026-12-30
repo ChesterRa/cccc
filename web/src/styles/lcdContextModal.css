@@ -9,9 +9,9 @@
 }
 
 /* ---------- Goal strip ---------- */
-/* The objective and the current focus beside the summary and edit keys. Closed,
-   the objective takes two lines and the focus one; the open summary shows them
-   whole, with the rest of the brief, since a phone has no hover to read them. */
+/* The objective and the current focus, each under its name, beside the summary
+   and edit keys. Each takes up to two lines until expanded. Opening the
+   constraints leaves this choice alone. */
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-strip] {
   display: flex;
   flex-direction: column;
@@ -33,6 +33,23 @@
   min-width: 0;
 }
 
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-lines] {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.125rem 1.5ch;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-lines] > div {
+  display: contents;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-lines] dt {
+  color: var(--lcd-dim);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-objective] {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -44,25 +61,38 @@
   overflow-wrap: anywhere;
 }
 
-:root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-focus] {
-  margin-top: 0.125rem;
-  overflow: hidden;
+/* Nothing set yet is a note, not a goal. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-objective][data-empty] {
   color: var(--lcd-dim);
+  font-weight: 400;
+}
+
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-focus] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   font-size: 0.8125rem;
   line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 :root[data-ui-style="lcd"]
   [data-lcd-scope]
-  [data-goal-strip][data-expanded]
+  [data-goal-lines][data-open]
   :is([data-goal-objective], [data-goal-focus]) {
   display: block;
   -webkit-line-clamp: unset;
   overflow: visible;
-  white-space: normal;
-  overflow-wrap: anywhere;
+}
+
+/* Shown only while a line is cut, or to fold them again. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-more] {
+  margin-top: 0.25rem;
+  color: var(--lcd-ink);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 
 /* A stale summary is noted under the focus; the note opens the editor. */
@@ -127,6 +157,15 @@
 
   :root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-keys] {
     margin-left: 0;
+  }
+
+  /* A name above its line leaves the line the whole width. */
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-lines] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root[data-ui-style="lcd"] [data-lcd-scope] [data-goal-lines] > div + div > dt {
+    margin-top: 0.375rem;
   }
 }
 

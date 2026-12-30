@@ -83,7 +83,9 @@ it("keeps orientation and warnings visible while the summary opens on demand", (
   expect(host.textContent).not.toContain("Full working summary");
 
   act(() => button("Constraints · 1 · Project background").click());
-  expect(host.textContent).toContain("Updated");
+  // The time is the whole brief's: it closes the brief instead of heading one part of it.
+  expect(host.querySelector("[data-goal-edited]")?.textContent).toContain("Last edited");
+  expect(host.textContent).not.toContain("Updated");
   expect(button("Constraints · 1 · Project background").getAttribute("aria-expanded")).toBe("true");
   expect(host.textContent).toContain("Full working summary");
   expect(host.textContent).toContain("Preserve runtime history");
@@ -105,9 +107,8 @@ it("shows and retains the editor even when an external warning opens it", () => 
   // The form holds the objective and focus, so the strip does not repeat the saved ones.
   expect(host.textContent).not.toContain("Ship the maintenance release");
   expect(host.textContent).not.toContain("Review the layout");
-  act(() => button("Constraints · 1 · Project background").click());
-  expect(host.contains(draft!)).toBe(true);
-  expect(button("Constraints · 1 · Project background").getAttribute("aria-expanded")).toBe("true");
+  // The form is the brief while editing, so no key offers to fold it.
+  expect(host.querySelector("[data-goal-summary-key]")).toBeNull();
   act(() => button("Save").click());
   expect(props.onSaveBrief).toHaveBeenCalledOnce();
   props.editingBrief = false;
@@ -152,15 +153,64 @@ it("offers editing for an empty collapsed summary without becoming navigation", 
   expect(props.onSaveBrief).not.toHaveBeenCalled();
 });
 
-it("puts the goal and constraints first and folds the optional fields until they hold text", () => {
+it("names the goal and the focus where they are read", () => {
+  render();
+  const names = [...host.querySelectorAll("[data-goal-lines] dt")].map((el) => el.textContent);
+  expect(names).toEqual(["Objective", "Current focus"]);
+  props.brief = { ...props.brief!, current_focus: "" };
+  render();
+  expect(host.querySelectorAll("[data-goal-lines] dt")).toHaveLength(1);
+});
+
+it("offers the whole text only while a line is cut, and folds it again", () => {
+  const height = vi
+    .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-goal-focus") ? 80 : 0;
+    });
+  render();
+  const lines = host.querySelector("[data-goal-lines]")!;
+  act(() => button("Show more").click());
+  expect(lines.hasAttribute("data-open")).toBe(true);
+  // The constraints stay folded: reading a long line does not open the rest.
+  expect(host.querySelector("[data-goal-summary-key]")?.getAttribute("aria-expanded")).toBe(
+    "false",
+  );
+  act(() => button("Constraints · 1 · Project background").click());
+  act(() => button("Show less").click());
+  expect(lines.hasAttribute("data-open")).toBe(false);
+  expect(host.querySelector("[data-goal-summary-key]")?.getAttribute("aria-expanded")).toBe("true");
+
+  // Another editor can shorten the focus while it is expanded.
+  act(() => button("Show more").click());
+  height.mockRestore();
+  props.brief = { ...props.brief!, current_focus: "Today" };
+  render();
+  expect(host.querySelector("[data-goal-more]")).toBeNull();
+  expect(lines.hasAttribute("data-open")).toBe(false);
+});
+
+it("edits in the order it reads and folds only an empty background", () => {
   props.editingBrief = true;
   props.brief = { objective: "Open on time", constraints: ["Ask before ordering"] };
   props.constraints = constraintsOf(["Ask before ordering"]);
   props.briefDraft = { ...props.briefDraft, currentFocus: "", projectBrief: "" };
   render();
   const optional = () => host.querySelector("details")!;
-  const labels = () => [...host.querySelectorAll("label > span")].map((el) => el.textContent);
-  expect(labels()).toEqual(["Objective", "Constraints", "Current focus", "Project background"]);
+  const labels = [...host.querySelectorAll("label > span, details > summary")].map(
+    (el) => el.textContent,
+  );
+  expect(labels).toEqual([
+    "Objective",
+    "Current focus",
+    "Project background (optional)",
+    "Constraints",
+  ]);
+  // The focus is not in the fold: an empty one is offered where a filled one is read. The
+  // fold's own line names the one field it holds.
+  expect(optional().querySelector("textarea")?.getAttribute("aria-label")).toBe(
+    "Project background",
+  );
   expect(optional().open).toBe(false);
   expect(host.querySelector('input[type="checkbox"]')).toBeNull();
   expect(host.querySelector("[data-goal-unsaved]")).toBeNull();
@@ -168,7 +218,7 @@ it("puts the goal and constraints first and folds the optional fields until they
   // Text typed before another view was shown is visible on return.
   act(() => root.unmount());
   root = createRoot(host);
-  props.briefDraft = { ...props.briefDraft, currentFocus: "Friday first" };
+  props.briefDraft = { ...props.briefDraft, projectBrief: "The shop opens at nine" };
   props.briefUnsaved = true;
   render();
   expect(optional().open).toBe(true);

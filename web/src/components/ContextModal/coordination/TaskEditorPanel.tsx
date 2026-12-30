@@ -31,6 +31,7 @@ import {
   priorityLabel,
   taskIsLive,
   taskOptionLabel,
+  taskWithDescendants,
   type ContextTranslator,
   type TaskDeleteInfo,
   type TaskDraft,
@@ -38,6 +39,7 @@ import {
 } from "../model";
 import type { ContextModalUi } from "../ui";
 import { TaskSubtaskList } from "./TaskSubtaskList";
+import { useActorName } from "../actorNames";
 
 /**
  * Select values for a field that can be empty. An item needs a value, and the
@@ -74,6 +76,8 @@ interface TaskEditorPanelProps {
   /** The task was deleted while it was open. */
   taskGone: boolean;
   taskStale: TaskStale;
+  /** Goes up each time a save was refused: the notice saying why is then brought into view. */
+  refusals?: number;
   selectedTask: Task | null;
   subtasks: readonly Task[];
   assigneeChoices: readonly string[];
@@ -100,9 +104,17 @@ interface TaskEditorPanelProps {
 }
 
 /** The choices for an actor field: none, the given ones, and a value no longer among them. */
-function actorItems(none: string, choices: readonly string[], value: string) {
+function actorItems(
+  none: string,
+  choices: readonly string[],
+  value: string,
+  name: (id: string) => string,
+) {
   const ids = [...new Set([...choices, value].filter(Boolean))];
-  return [{ value: NONE, label: none }, ...ids.map((id) => ({ value: asOption(id), label: id }))];
+  return [
+    { value: NONE, label: none },
+    ...ids.map((id) => ({ value: asOption(id), label: name(id) })),
+  ];
 }
 
 export function TaskEditorPanel({
@@ -116,6 +128,7 @@ export function TaskEditorPanel({
   error,
   taskGone,
   taskStale,
+  refusals = 0,
   selectedTask,
   subtasks,
   assigneeChoices,
@@ -139,6 +152,12 @@ export function TaskEditorPanel({
   backlogLink,
 }: TaskEditorPanelProps) {
   const { i18n } = useTranslation("modals");
+  const actorName = useActorName();
+  // The notice sits at the top of a form that is usually scrolled when Save is pressed.
+  useEffect(() => {
+    if (!refusals) return;
+    document.querySelector("[data-task-editor-alert]")?.scrollIntoView?.({ block: "center" });
+  }, [refusals]);
   // The panel mounts for each opening. Editing or refreshing must not move the field.
   const [outcomeFirst] = useState(
     () => taskEditorMode === "edit" && !!taskDraft?.outcome.trim() && !taskIsLive(taskDraft),
@@ -170,10 +189,12 @@ export function TaskEditorPanel({
     ...PRIORITIES,
     ...(taskDraft.priority && !PRIORITIES.includes(taskDraft.priority) ? [taskDraft.priority] : []),
   ];
+  // A task cannot go under itself or under one of its own subtasks.
+  const underSelf = taskWithDescendants(selectedTask?.id || "", parentChoices);
   const parentItems = [
     { value: NONE, label: tr("context.rootTask", "Root task") },
     ...parentChoices
-      .filter((task) => task.id !== selectedTask?.id)
+      .filter((task) => !underSelf.has(task.id))
       .map((task) => ({ value: asOption(task.id), label: taskOptionLabel(task) })),
     ...(taskDraft.parentId && !parentChoices.some((task) => task.id === taskDraft.parentId)
       ? [{ value: asOption(taskDraft.parentId), label: taskDraft.parentId }]
@@ -218,7 +239,12 @@ export function TaskEditorPanel({
   const handoffField = field(
     tr("context.handoffField", "Hand off to"),
     <SelectCombobox
-      items={actorItems(tr("context.none", "None"), assigneeChoices, taskDraft.handoffTo)}
+      items={actorItems(
+        tr("context.none", "None"),
+        assigneeChoices,
+        taskDraft.handoffTo,
+        actorName,
+      )}
       value={asOption(taskDraft.handoffTo)}
       onChange={(value) => update({ handoffTo: fromOption(value) })}
       ariaLabel={tr("context.handoffField", "Hand off to")}
@@ -459,6 +485,7 @@ export function TaskEditorPanel({
                 tr("context.unassigned", "Unassigned"),
                 assigneeChoices,
                 taskDraft.assignee,
+                actorName,
               )}
               value={asOption(taskDraft.assignee)}
               onChange={(value) => update({ assignee: fromOption(value) })}

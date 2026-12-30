@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon } from "../../Icons";
 import { ConstraintList } from "../../../features/constraints/ConstraintList";
 import { constraintRows } from "../../../features/constraints/rows";
@@ -72,8 +72,12 @@ export function WorkingSummaryPanel({
   // another view was shown is not hidden on return.
   const [optionalChoice, setOptionalChoice] = useState<boolean | null>(null);
   const optionalOpen =
-    optionalChoice ??
-    Boolean(briefDraft.currentFocus || briefDraft.projectBrief || briefDraft.projectBriefStale);
+    optionalChoice ?? Boolean(briefDraft.projectBrief || briefDraft.projectBriefStale);
+  // The goal and the focus are clamped until asked for. Whether a line is cut depends on the
+  // width, so it is measured, and the key that shows them whole appears only then.
+  const [textOpen, setTextOpen] = useState(false);
+  const [textCut, setTextCut] = useState(false);
+  const textRef = useRef<HTMLDListElement>(null);
   const summaryId = useId();
   const summaryOpen = summaryExpanded || editingBrief;
   const editBrief = () => {
@@ -89,6 +93,24 @@ export function WorkingSummaryPanel({
   );
   const rows = useMemo(() => constraintRows(constraints, withdrawn), [constraints, withdrawn]);
   const hasSummary = Boolean(brief?.project_brief || rows.length);
+  useEffect(() => {
+    const lines = textRef.current;
+    if (!lines) return;
+    const measure = () => {
+      const canFold = [...lines.querySelectorAll("dd")].some((line) => {
+        // Once expanded, compare with the two lines the collapsed view would show.
+        const height = textOpen ? 2 * parseFloat(getComputedStyle(line).lineHeight) : 0;
+        return line.scrollHeight > (height || line.clientHeight) + 1;
+      });
+      setTextCut(canFold);
+      if (!canFold) setTextOpen(false);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(lines);
+    return () => observer.disconnect();
+  }, [brief?.objective, brief?.current_focus, hasOverview, editingBrief, textOpen]);
   // The key names what it hides. It always says constraints: whoever adds the first one, or
   // takes back removing the last, looks for that word too.
   const inside = [
@@ -111,12 +133,6 @@ export function WorkingSummaryPanel({
                     "context.emptySummaryHint",
                     "Add constraints that agents must follow, for example: Ask me before ordering.",
                   )}
-                </p>
-              ) : brief?.updated_at ? (
-                <p className={classNames("text-xs", ui.mutedTextClass)}>
-                  {tr("context.updated", "Updated {{time}}", {
-                    time: noteTimestamp({ at: brief.updated_at }, i18n?.language),
-                  })}
                 </p>
               ) : null}
             </div>
@@ -179,17 +195,17 @@ export function WorkingSummaryPanel({
                     ui.mutedTextClass,
                   )}
                 >
-                  {tr("context.constraints", "Constraints")}
+                  {tr("context.currentFocus", "Current focus")}
                 </span>
-                <textarea
-                  value={briefDraft.constraints}
+                <input
+                  value={briefDraft.currentFocus}
                   onChange={(event) =>
-                    onBriefDraftChange((prev) => ({ ...prev, constraints: event.target.value }))
+                    onBriefDraftChange((prev) => ({ ...prev, currentFocus: event.target.value }))
                   }
-                  className={classNames(ui.textareaClass, "min-h-[110px]")}
+                  className={ui.inputClass}
                   placeholder={tr(
-                    "context.constraintsPlaceholder",
-                    "One per line, for example: Ask me before ordering",
+                    "context.currentFocusPlaceholder",
+                    "Only when work competes, for example: Check the upgrade first, wording can wait",
                   )}
                 />
               </label>
@@ -198,52 +214,22 @@ export function WorkingSummaryPanel({
                 onToggle={(event) => setOptionalChoice(event.currentTarget.open)}
               >
                 <summary className={classNames("cursor-pointer text-sm", ui.subtleTextClass)}>
-                  {tr(
-                    "context.optionalBriefFields",
-                    "Current focus and project background (optional)",
-                  )}
+                  {tr("context.optionalBackground", "Project background (optional)")}
                 </summary>
                 <div className="mt-3 space-y-3">
-                  <label className="block text-sm">
-                    <span
-                      className={classNames(
-                        "mb-1 block text-xs font-medium uppercase tracking-wide",
-                        ui.mutedTextClass,
-                      )}
-                    >
-                      {tr("context.currentFocus", "Current focus")}
-                    </span>
-                    <input
-                      value={briefDraft.currentFocus}
-                      onChange={(event) =>
-                        onBriefDraftChange((prev) => ({
-                          ...prev,
-                          currentFocus: event.target.value,
-                        }))
-                      }
-                      className={ui.inputClass}
-                    />
-                  </label>
-                  <label className="block text-sm">
-                    <span
-                      className={classNames(
-                        "mb-1 block text-xs font-medium uppercase tracking-wide",
-                        ui.mutedTextClass,
-                      )}
-                    >
-                      {tr("context.projectBrief", "Project background")}
-                    </span>
-                    <textarea
-                      value={briefDraft.projectBrief}
-                      onChange={(event) =>
-                        onBriefDraftChange((prev) => ({
-                          ...prev,
-                          projectBrief: event.target.value,
-                        }))
-                      }
-                      className={classNames(ui.textareaClass, "min-h-[110px]")}
-                    />
-                  </label>
+                  {/* The fold's own line names the field. */}
+                  <textarea
+                    aria-label={tr("context.projectBrief", "Project background")}
+                    value={briefDraft.projectBrief}
+                    onChange={(event) =>
+                      onBriefDraftChange((prev) => ({ ...prev, projectBrief: event.target.value }))
+                    }
+                    className={classNames(ui.textareaClass, "min-h-[110px]")}
+                    placeholder={tr(
+                      "context.projectBriefPlaceholder",
+                      "Facts every agent needs, for example: The customer's computers are offline",
+                    )}
+                  />
                   {brief?.project_brief_stale ? (
                     <label className="flex items-center gap-2 text-sm text-[var(--color-text-primary)]">
                       <input
@@ -258,19 +244,30 @@ export function WorkingSummaryPanel({
                   ) : null}
                 </div>
               </details>
+              <label className="block text-sm">
+                <span
+                  className={classNames(
+                    "mb-1 block text-xs font-medium uppercase tracking-wide",
+                    ui.mutedTextClass,
+                  )}
+                >
+                  {tr("context.constraints", "Constraints")}
+                </span>
+                <textarea
+                  value={briefDraft.constraints}
+                  onChange={(event) =>
+                    onBriefDraftChange((prev) => ({ ...prev, constraints: event.target.value }))
+                  }
+                  className={classNames(ui.textareaClass, "min-h-[110px]")}
+                  placeholder={tr(
+                    "context.constraintsPlaceholder",
+                    "One per line, for example: Ask me before ordering",
+                  )}
+                />
+              </label>
             </div>
           ) : !hasSummary ? null : (
             <div className="mt-3 space-y-3">
-              {rows.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  <ConstraintList
-                    groupId={groupId}
-                    rows={rows}
-                    readOnly={readOnly}
-                    onOpenMessage={onOpenMessage}
-                  />
-                </div>
-              ) : null}
               {brief?.project_brief ? (
                 <div>
                   <div
@@ -289,6 +286,31 @@ export function WorkingSummaryPanel({
                   </div>
                 </div>
               ) : null}
+              {rows.length ? (
+                <div className="flex flex-wrap gap-1.5">
+                  <div
+                    className={classNames(
+                      "w-full text-xs font-medium uppercase tracking-wide",
+                      ui.mutedTextClass,
+                    )}
+                  >
+                    {tr("context.constraints", "Constraints")}
+                  </div>
+                  <ConstraintList
+                    groupId={groupId}
+                    rows={rows}
+                    readOnly={readOnly}
+                    onOpenMessage={onOpenMessage}
+                  />
+                </div>
+              ) : null}
+              {brief?.updated_at ? (
+                <p data-goal-edited className={classNames("text-xs", ui.mutedTextClass)}>
+                  {tr("context.briefEdited", "Last edited {{time}}", {
+                    time: noteTimestamp({ at: brief.updated_at }, i18n?.language),
+                  })}
+                </p>
+              ) : null}
             </div>
           )}
         </>
@@ -296,18 +318,40 @@ export function WorkingSummaryPanel({
     </section>
   );
 
-  // One strip: the objective and focus beside the brief and edit keys, clamped
-  // until the brief opens, which shows them whole with the rest of the brief.
-  // While editing, the form holds them, so the strip does not repeat them.
+  // One strip: the objective and focus under their names beside the brief and edit keys,
+  // clamped until their own key shows them whole. While editing, the
+  // form holds them in the same order, so the strip does not repeat them.
   return (
     <section data-goal-strip data-expanded={summaryOpen || undefined}>
       <div data-goal-head>
         {hasOverview && !editingBrief ? (
           <div data-goal-text>
-            <p data-goal-objective>
-              {brief?.objective || tr("context.noObjective", "No objective set")}
-            </p>
-            {brief?.current_focus ? <p data-goal-focus>{brief.current_focus}</p> : null}
+            <dl ref={textRef} data-goal-lines data-open={textOpen || undefined}>
+              <div>
+                <dt>{tr("context.objective", "Objective")}</dt>
+                <dd data-goal-objective data-empty={brief?.objective ? undefined : ""}>
+                  {brief?.objective || tr("context.noObjective", "No objective set")}
+                </dd>
+              </div>
+              {brief?.current_focus ? (
+                <div>
+                  <dt>{tr("context.currentFocus", "Current focus")}</dt>
+                  <dd data-goal-focus>{brief.current_focus}</dd>
+                </div>
+              ) : null}
+            </dl>
+            {textCut ? (
+              <button
+                type="button"
+                data-goal-more
+                aria-expanded={textOpen}
+                onClick={() => setTextOpen((open) => !open)}
+              >
+                {textOpen
+                  ? tr("context.showLess", "Show less")
+                  : tr("context.showMore", "Show more")}
+              </button>
+            ) : null}
             {brief?.project_brief_stale ? (
               <button type="button" onClick={editBrief} data-goal-stale>
                 {tr("context.projectBriefNeedsRefresh", "Project background needs refresh")}
@@ -316,26 +360,26 @@ export function WorkingSummaryPanel({
           </div>
         ) : null}
         <div data-goal-keys>
-          <button
-            type="button"
-            aria-expanded={summaryOpen}
-            aria-controls={summaryId}
-            onClick={() => {
-              if (!editingBrief) setSummaryExpanded((expanded) => !expanded);
-            }}
-            data-goal-summary-key
-          >
-            {inside}
-            <ChevronDownIcon
-              size={14}
-              aria-hidden="true"
-              className={summaryOpen ? "rotate-180" : ""}
-            />
-          </button>
           {editingBrief ? null : (
-            <button type="button" onClick={editBrief} disabled={!loaded} data-goal-edit-key>
-              {tr("context.editButton", "Edit")}
-            </button>
+            <>
+              <button
+                type="button"
+                aria-expanded={summaryOpen}
+                aria-controls={summaryId}
+                onClick={() => setSummaryExpanded((expanded) => !expanded)}
+                data-goal-summary-key
+              >
+                {inside}
+                <ChevronDownIcon
+                  size={14}
+                  aria-hidden="true"
+                  className={summaryOpen ? "rotate-180" : ""}
+                />
+              </button>
+              <button type="button" onClick={editBrief} disabled={!loaded} data-goal-edit-key>
+                {tr("context.editButton", "Edit")}
+              </button>
+            </>
           )}
         </div>
       </div>

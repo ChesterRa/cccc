@@ -1,16 +1,21 @@
 import { expect, it } from "vite-plus/test";
 import type { Task } from "../../types";
 import {
+  acceptedOwnMove,
   briefChanges,
   briefToDraft,
   directSubtasks,
+  draftAfterAcceptedMove,
+  draftAfterOwnMove,
   nextChecklistItemId,
   parseLineList,
   parseLines,
   priorityLabel,
   subtaskProgressByParent,
+  taskDraftChanged,
   taskStatusLabel,
   taskToDraft,
+  taskWithDescendants,
 } from "./model";
 
 const task = (id: string, parentId: string | null, status?: Task["status"]): Task => ({
@@ -120,4 +125,58 @@ it("saves the constraints the user left alone exactly as they are stored", () =>
   expect(briefChanges(draft, edited, stored)).toEqual({
     constraints: ["No Chinese in notes", "Cash only", stored[1]],
   });
+});
+
+it("carries unsaved edits over a status move the same person made from the board", () => {
+  const opened: Task = { id: "T7", title: "Ship", status: "planned", notes: "old", rev: 4 };
+  const draft = { ...taskToDraft(opened), notes: "typed while it was planned" };
+  const moved: Task = { ...opened, status: "active", rev: 5 };
+  const carried = draftAfterOwnMove(moved, draft, "active");
+  // The typed text stays, the status follows the move, and saving is fenced on the new version.
+  expect(carried?.notes).toBe("typed while it was planned");
+  expect(carried?.status).toBe("active");
+  expect(carried?.base.rev).toBe(5);
+  expect(taskDraftChanged(carried)).toBe(true);
+  // A status the person chose in the editor is one of the edits and stays.
+  expect(draftAfterOwnMove(moved, { ...draft, status: "done" }, "active")?.status).toBe("done");
+  // Someone else wrote as well, or the move did not land: the draft stays refused.
+  expect(draftAfterOwnMove({ ...moved, notes: "an agent's" }, draft, "active")).toBeNull();
+  expect(draftAfterOwnMove({ ...moved, title: "Renamed" }, draft, "active")).toBeNull();
+  expect(draftAfterOwnMove({ ...opened, rev: 5 }, draft, "active")).toBeNull();
+});
+
+it("finds a task with everything under it, which cannot be its parent", () => {
+  const tree: Task[] = [
+    { id: "A", title: "A" },
+    { id: "B", title: "B", parent_id: "A" },
+    { id: "C", title: "C", parent_id: "B" },
+    { id: "D", title: "D" },
+    { id: "E", title: "E", parent_id: "D" },
+  ];
+  expect([...taskWithDescendants("A", tree)].sort()).toEqual(["A", "B", "C"]);
+  expect([...taskWithDescendants("C", tree)]).toEqual(["C"]);
+  expect(taskWithDescendants("", tree).size).toBe(0);
+});
+
+it("carries a draft only over a move the daemon accepted, at the version it reported", () => {
+  const opened: Task = { id: "T7", title: "Ship", status: "planned", notes: "old", rev: 4 };
+  // The person changed the status in the editor too, then pressed Start on the card.
+  const draft = { ...taskToDraft(opened), notes: "typed", status: "done" as const };
+  const move = { taskId: "T7", fromRev: 4, to: "active", editor: 3 };
+  const accepted = acceptedOwnMove({ task_revisions: { T7: 5 } }, move);
+  expect(accepted).toEqual({ ...move, toRev: 5 });
+  const mine: Task = { ...opened, status: "active", rev: 5 };
+  expect(draftAfterAcceptedMove(accepted, 3, mine, draft)?.base.rev).toBe(5);
+
+  // Refused: someone else had already made it active. The same status on the task is theirs,
+  // and saving the draft's "done" over it stays refused.
+  expect(acceptedOwnMove(null, move)).toBeNull();
+  expect(acceptedOwnMove({ changes: [] }, move)).toBeNull();
+  expect(draftAfterAcceptedMove(null, 3, mine, draft)).toBeNull();
+  // Accepted, but the task moved on again before it was read back.
+  expect(draftAfterAcceptedMove(accepted, 3, { ...mine, rev: 6 }, draft)).toBeNull();
+  // Another task was opened in the editor meanwhile, or the draft is of another version.
+  expect(draftAfterAcceptedMove(accepted, 4, mine, draft)).toBeNull();
+  const later = { ...draft, base: { ...draft.base, rev: 5 } };
+  expect(draftAfterAcceptedMove(accepted, 3, mine, later)).toBeNull();
 });

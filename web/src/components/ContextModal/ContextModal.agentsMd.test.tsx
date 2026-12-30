@@ -293,10 +293,9 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
     });
     await renderModal();
     await clickButton("Edit");
-    await changeText(
-      host.querySelector<HTMLTextAreaElement>("textarea")!,
-      "Unsaved summary constraint",
-    );
+    const constraintDraft = () =>
+      host.querySelector<HTMLTextAreaElement>("[data-goal-strip] label > textarea")!;
+    await changeText(constraintDraft(), "Unsaved summary constraint");
     await clickTab("AGENTS.md");
     await clickButton("Edit");
     await changeText(
@@ -304,10 +303,9 @@ describe("ContextModal AGENTS.md loading and ownership", () => {
       "Unsaved repository rules",
     );
     await clickTab("Tasks");
-    expect([...host.querySelectorAll("textarea")].map((el) => el.value)).toContain(
-      "Unsaved summary constraint",
-    );
-    expect(host.querySelector('button[aria-expanded="true"]')).not.toBeNull();
+    expect(constraintDraft().value).toBe("Unsaved summary constraint");
+    // Still the form: the key that folds the brief is offered only when it is read.
+    expect(host.querySelector("[data-goal-summary-key]")).toBeNull();
     await clickTab("AGENTS.md");
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="AGENTS.md"]')?.value).toBe(
       "Unsaved repository rules",

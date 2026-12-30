@@ -30,6 +30,21 @@ def _leaf_string_values(value: Any, prefix: str = "") -> dict[str, str]:
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*[^}]+\s*\}\}|</?\d+>")
 
 
+def _load(path: Path) -> Any:
+    """Read one locale file. A key written twice in one object is an error:
+    the later value silently replaces the earlier one."""
+
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in out:
+                raise AssertionError(f"{path.parent.name}/{path.name} repeats a key in one object: {key}")
+            out[key] = value
+        return out
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
 class TestWebI18nLocalesParity(unittest.TestCase):
     def test_locales_keep_same_namespaces_and_key_paths(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
@@ -48,11 +63,11 @@ class TestWebI18nLocalesParity(unittest.TestCase):
             )
 
         for namespace_file in baseline_files:
-            baseline_data = json.loads((locales_root / "en" / namespace_file).read_text(encoding="utf-8"))
+            baseline_data = _load(locales_root / "en" / namespace_file)
             baseline_paths = _leaf_key_paths(baseline_data)
 
             for locale in locales[1:]:
-                locale_data = json.loads((locales_root / locale / namespace_file).read_text(encoding="utf-8"))
+                locale_data = _load(locales_root / locale / namespace_file)
                 locale_paths = _leaf_key_paths(locale_data)
                 missing_paths = sorted(baseline_paths - locale_paths)
                 extra_paths = sorted(locale_paths - baseline_paths)
@@ -75,11 +90,11 @@ class TestWebI18nLocalesParity(unittest.TestCase):
         namespace_files = sorted(p.name for p in (locales_root / "en").glob("*.json"))
 
         for namespace_file in namespace_files:
-            baseline_data = json.loads((locales_root / "en" / namespace_file).read_text(encoding="utf-8"))
+            baseline_data = _load(locales_root / "en" / namespace_file)
             baseline_values = _leaf_string_values(baseline_data)
 
             for locale in locales[1:]:
-                locale_data = json.loads((locales_root / locale / namespace_file).read_text(encoding="utf-8"))
+                locale_data = _load(locales_root / locale / namespace_file)
                 locale_values = _leaf_string_values(locale_data)
                 for key_path, baseline_text in baseline_values.items():
                     baseline_tokens = sorted(_PLACEHOLDER_RE.findall(baseline_text))

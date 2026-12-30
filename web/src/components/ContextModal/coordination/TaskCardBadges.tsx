@@ -10,6 +10,7 @@ import {
   type ContextTranslator,
   type SubtaskProgress,
 } from "../model";
+import { useActorName } from "../actorNames";
 
 function latestAttemptLabel(verdict: TaskAttemptVerdict, tr: ContextTranslator): string {
   if (verdict === "keep") return tr("context.latestAttemptKeep", "Latest keep");
@@ -30,6 +31,7 @@ export function TaskCardBadges({
   compact?: boolean;
   subtasks?: SubtaskProgress;
 }) {
+  const actorName = useActorName();
   const live = taskIsLive(task);
   const openBlockedBy = task.open_blocked_by ?? task.blocked_by ?? [];
   const blocked = live && openBlockedBy.length > 0;
@@ -63,7 +65,9 @@ export function TaskCardBadges({
   return (
     <>
       {task.assignee ? (
-        <span data-task-note="assignee">{task.assignee}</span>
+        <span data-task-note="assignee" title={task.assignee}>
+          {actorName(task.assignee)}
+        </span>
       ) : !compact ? (
         note("unassigned", tr("context.unassigned", "Unassigned"))
       ) : null}

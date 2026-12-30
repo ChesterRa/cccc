@@ -14,6 +14,7 @@ import {
   isAgentStale,
   recoverySummary,
 } from "../model";
+import { useActorName } from "../actorNames";
 
 function clampTextStyle(lines: number): CSSProperties {
   return {
@@ -93,6 +94,7 @@ export function AgentStateCard({
   subtleTextClass,
 }: AgentStateCardProps) {
   const { i18n } = useTranslation("modals");
+  const actorName = useActorName();
   const hot = agentHot(agent);
   const warm = agentWarm(agent);
   const stale = isAgentStale(agent);
@@ -125,7 +127,7 @@ export function AgentStateCard({
               "text-[var(--color-text-primary)]",
             )}
           >
-            {agent.id}
+            {actorName(agent.id)}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <span

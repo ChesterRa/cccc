@@ -2039,12 +2039,14 @@ A single navigation row opens **Tasks**, **AGENTS.md**, **Agent State**, or
 keyboard users can move focus with Left/Right or Home/End and activate with
 Enter/Space. Switching sections retains brief and file drafts as well as task filters.
 
-- **Tasks** is the default section. The goal, current focus and warnings stay
-  visible above the board, except while editing, when the form holds them.
+- **Tasks** is the default section. The objective and current focus appear
+  above the board. If either runs past two lines, **Show more** reveals the
+  full text. You can expand or collapse it independently of the constraints.
   **Constraints**, beside **Edit**, shows how many there are and says when it also
-  holds a project background. Expand it to read them, or use Edit directly. The disclosure stays open while editing. The form puts the
-  goal and constraints first; current focus and project background are optional,
-  and start folded when both are empty and the background isn't marked out of
+  holds a project background. Expand it to read them, or use Edit directly. The
+  time at the end of the open brief is when any part of it last changed. Edit
+  the fields in the same order you read them, with the project background
+  before the constraints. The background starts folded when it is empty and isn't marked out of
   date. Each constraint shows the day you said it, or the day it was recorded,
   when CCCC knows it; a day you can select opens your message. **Remove** withdraws
   one at once, and **Undo** stays in its place until you leave the Group. After

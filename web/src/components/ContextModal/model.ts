@@ -656,6 +656,88 @@ export function taskOptionLabel(task: Task): string {
 }
 
 /** Whether a task, at the revision a draft was made from, still reads as that draft's base. */
+/**
+ * A draft with edits, carried over a status move the same person just made from the board. The
+ * task as it is now may differ from what the draft was opened on in that status alone; anything
+ * else means someone else wrote as well, and the draft stays refused. The edits are kept, and the
+ * status follows the move unless it was one of the edits.
+ */
+export function draftAfterOwnMove(task: Task, draft: TaskDraft, movedTo: string): TaskDraft | null {
+  const now = taskDraftFields(task);
+  const opened = draft.base.fields;
+  if (now.status !== movedTo || !sameTaskDraftFields({ ...now, status: opened.status }, opened)) {
+    return null;
+  }
+  return {
+    ...draft,
+    status: draft.status === opened.status ? now.status : draft.status,
+    base: { rev: task.rev, fields: now },
+  };
+}
+
+/** A status move from the board that the daemon accepted: the version it replaced and the one it made. */
+export type OwnMove = {
+  taskId: string;
+  fromRev: number;
+  toRev: number;
+  to: string;
+  editor: number;
+};
+
+/**
+ * What an accepted move leaves to go by. A refused move, or an answer without the task's new
+ * version, leaves nothing: the status the task shows next may then be someone else's.
+ */
+export function acceptedOwnMove(
+  result: unknown,
+  move: { taskId: string; fromRev: unknown; to: string; editor: number },
+): OwnMove | null {
+  const revisions =
+    result && typeof result === "object"
+      ? (result as { task_revisions?: Record<string, unknown> }).task_revisions
+      : undefined;
+  const toRev = revisions?.[move.taskId];
+  const whole = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  return whole(move.fromRev) && whole(toRev)
+    ? { taskId: move.taskId, fromRev: move.fromRev, toRev, to: move.to, editor: move.editor }
+    : null;
+}
+
+/**
+ * The draft carried over that move, only for the editor that was open then, the version the draft
+ * was opened on and the very version the move produced.
+ */
+export function draftAfterAcceptedMove(
+  own: OwnMove | null,
+  editor: number,
+  task: Task,
+  draft: TaskDraft,
+): TaskDraft | null {
+  return own &&
+    own.editor === editor &&
+    own.taskId === task.id &&
+    own.fromRev === draft.base.rev &&
+    own.toRev === task.rev
+    ? draftAfterOwnMove(task, draft, own.to)
+    : null;
+}
+
+/** A task and everything under it: none of them can be its parent. */
+export function taskWithDescendants(taskId: string, tasks: readonly Task[]): Set<string> {
+  const found = new Set<string>([String(taskId || "").trim()].filter(Boolean));
+  for (let grew = found.size > 0; grew; ) {
+    grew = false;
+    for (const task of tasks) {
+      if (task.id && !found.has(task.id) && found.has(liveParentId(task))) {
+        found.add(task.id);
+        grew = true;
+      }
+    }
+  }
+  return found;
+}
+
 export function taskMatchesDraftBase(task: Task, draft: TaskDraft): boolean {
   return (
     task.rev === draft.base.rev && sameTaskDraftFields(taskDraftFields(task), draft.base.fields)
