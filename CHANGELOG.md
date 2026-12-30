@@ -6,6 +6,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.96]
+
+### Changed
+
+- Read-only exhibits now apply the terminal setting to recent output and history as well as live
+  terminals. Exhibits also refuse requests for developer diagnostics.
+- When you save a different runtime without restarting an agent, the Web UI distinguishes the
+  current runtime from the one saved for the next start. The confirmation for **Relaunch** and
+  **New session** names the replacement runtime.
+- The message box marks the default recipient and explains that typing an @mention in the text
+  does not select a recipient. The IM guide explains when messages go to the lead.
+- The task board labels the objective and current focus. The task panel shows agents by name.
+- Editing only one agent's notes can now notify just that agent. The automatic review reminder
+  after ten completed tasks has been removed.
+
+### Fixed
+
+- A running terminal can reconnect after you save a different runtime for the next start.
+- Once CCCC confirms that an earlier managed session has stopped, an agent saved as a Web Model
+  can collect pending messages without a pause and re-enable. A late worker handing back a message
+  checks that its channel still holds the claim.
+- Task edits survive a status change made from the same editor when nothing else has changed.
+  A refused save brings the reason into view.
+- Closing an edited quick reply or Agent Notes asks before discarding changes. Escape keeps an
+  edited runtime profile open. Numeric settings can be cleared and retyped.
+- Warnings about retired runtimes follow the default recipient. When a proxy returns an error
+  page and delivery is uncertain, chat shows the same notice with or without a file.
+
 ## [0.4.95]
 
 ### Added
