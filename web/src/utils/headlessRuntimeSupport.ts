@@ -18,6 +18,30 @@ export function getEffectiveActorRunner(actor: RunnerSource): ActorRunner {
   return normalizeActorRunner(actor.runner_effective || actor.runner || "pty");
 }
 
+type RuntimeSource =
+  | { running?: unknown; runtime?: unknown; effective_runtime?: unknown }
+  | null
+  | undefined;
+
+/**
+ * The runtime of the process running now. Saving another runtime without a
+ * restart leaves the old process in place, so the saved one names only the
+ * next start. Without an observed running process this is the saved runtime.
+ */
+export function getRunningActorRuntime(actor: RuntimeSource): string {
+  if (!actor) return "";
+  const saved = String(actor.runtime || "").trim();
+  if (actor.running !== true) return saved;
+  return String(actor.effective_runtime || "").trim() || saved;
+}
+
+/** The saved runtime a restart would start when another one is running now; else "". */
+export function getNextStartActorRuntime(actor: RuntimeSource): string {
+  if (!actor) return "";
+  const saved = String(actor.runtime || "").trim();
+  return saved && getRunningActorRuntime(actor) !== saved ? saved : "";
+}
+
 export function isHeadlessActorRunner(actor: RunnerSource): boolean {
   return getEffectiveActorRunner(actor) === "headless";
 }

@@ -42,14 +42,14 @@ fn stale_startup_input() -> OpError {
 
 pub(super) fn status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let (group_id, actor_id) = ids(request)?;
-    load_pty_target(home, &group_id, &actor_id)?;
+    load_pty_target(home, request, &group_id, &actor_id)?;
     let status = cccc_runtime::status(&group_id, &actor_id).map_err(runtime_error)?;
     object(json!({"session": status}))
 }
 
 pub(super) fn attachment_status(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let (group_id, actor_id) = ids(request)?;
-    load_pty_target(home, &group_id, &actor_id)?;
+    load_pty_target(home, request, &group_id, &actor_id)?;
     let attachment_id = request
         .args
         .get("attachment_id")
@@ -71,7 +71,7 @@ pub(super) fn write(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let data = string_arg(request, "data")
         .filter(|value| !value.is_empty())
         .ok_or_else(|| OpError::new("invalid_args", "data is required"))?;
-    load_pty_target(home, &group_id, &actor_id)?;
+    load_pty_target(home, request, &group_id, &actor_id)?;
     cccc_runtime::write(&group_id, &actor_id, data.as_bytes()).map_err(runtime_error)?;
     object(json!({"written": data.len()}))
 }
@@ -95,7 +95,7 @@ pub(super) fn resize(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             )
         })?),
     };
-    load_pty_target(home, &group_id, &actor_id)?;
+    load_pty_target(home, request, &group_id, &actor_id)?;
     require_active_session(&group_id, &actor_id)?;
     let cols = cols as u16;
     let rows = rows as u16;

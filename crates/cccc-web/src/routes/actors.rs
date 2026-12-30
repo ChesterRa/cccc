@@ -67,6 +67,7 @@ async fn list(
             "by":"user",
             "include_unread":query.include_unread,
             "include_internal":query.include_internal,
+            "include_terminal_runtime":true,
             // The manual-start hint asks the user to check settings, which exhibit readers
             // cannot do.
             "include_manual_start":!state.web_mode.is_read_only(),

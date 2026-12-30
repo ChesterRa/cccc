@@ -95,8 +95,9 @@ pub fn daemon_call(
             return Ok((op, args));
         }
         "cccc_actor" => {
-            // The manual-start hint belongs to the interactive Web member list.
+            // Web list options do not change the member tool's response.
             args.remove("include_manual_start");
+            args.remove("include_terminal_runtime");
             return action(args, actions::actor);
         }
         "cccc_actor_notes" => return action(args, actions::actor_notes),
@@ -487,11 +488,11 @@ mod tests {
     use serde_json::{Map, Value, json};
 
     #[test]
-    fn actor_list_does_not_request_the_web_manual_start_hint() {
+    fn actor_list_does_not_request_web_list_options() {
         for action in ["get", "list"] {
             let input = json!({
                 "action":action, "group_id":"g_example", "include_unread":true,
-                "include_manual_start":true
+                "include_manual_start":true, "include_terminal_runtime":true
             });
             let (op, args) =
                 daemon_call("cccc_actor", input.as_object().expect("arguments").clone())

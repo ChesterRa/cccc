@@ -14,7 +14,7 @@ import {
   hasPendingActorSwitch,
   openWebSetup,
 } from "../../features/runtimeSwitch/runtimeSwitchState";
-import { isRetiredRuntime, supportsAcpMode } from "../../types";
+import { isRetiredRuntime, RUNTIME_INFO, supportsAcpMode } from "../../types";
 import { GrokActorSetup } from "../webModel/GrokActorSetup";
 import { isWebModelRuntime } from "../../types";
 import { actorGenerationIdentity } from "../../utils/actorIdentity";
@@ -41,6 +41,10 @@ import { CommandErrorBody } from "../CommandErrorBody";
 import { actorProfileIdentityKey } from "../../utils/actorProfiles";
 import { formatRuntimeCommand, runtimeCommandHint } from "./runtimeProfileControlsModel";
 import { commandChangesWithMode, initialRuntimeMode } from "../../utils/runtimeModes";
+import {
+  getNextStartActorRuntime,
+  getRunningActorRuntime,
+} from "../../utils/headlessRuntimeSupport";
 import { CapabilityPicker } from "../CapabilityPicker";
 import { ActorAvatarField } from "../ActorAvatarField";
 import { Button } from "../ui/button";
@@ -2165,6 +2169,16 @@ function EditActorConfigModal({
     (editMode === "custom" && effectiveLinked) ||
     (editMode === "custom" && requireCommand && !command.trim()) ||
     (editMode === "profile" && !String(attachProfileId || "").trim());
+  // Saved for the next start while another runtime still runs: name both here, the one
+  // place that shows the saved configuration.
+  const nextStartRuntime = getNextStartActorRuntime(savedActor);
+  const runtimeName = (id: string) => RUNTIME_INFO[id]?.label || id;
+  const runningNextStart = nextStartRuntime
+    ? {
+        current: runtimeName(getRunningActorRuntime(savedActor)),
+        next: runtimeName(nextStartRuntime),
+      }
+    : null;
   function closeEdit() {
     if (busy === "actor-update" || secretsBusy || connectionBusy || avatarBusy !== "") return;
     // Ask only for the notes, the long text typed by hand.
@@ -2491,6 +2505,14 @@ function EditActorConfigModal({
                     onChange={changeCategory}
                   />
                 </div>
+                {runningNextStart ? (
+                  <p
+                    className="mt-3 text-xs text-[var(--color-text-secondary)]"
+                    data-running-next-start
+                  >
+                    {t("runningNextStart", runningNextStart)}
+                  </p>
+                ) : null}
                 {nativeSwitchVisited && canSwitch ? (
                   <div className="mt-4" hidden={category !== "native"}>
                     {renderSwitchControls("native")}

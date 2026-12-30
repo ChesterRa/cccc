@@ -157,6 +157,7 @@ fn prepare(
         || actor.runner == RunnerKind::Headless
         || crate::ops::actor_runtime::is_structured(actor))
         && !crate::ops::actor_runtime::has_primary_pty(&group_id, &actor_id)
+        && !crate::ops::local_headless::has_managed_pty(&group_id, actor)
     {
         let mut response = DaemonResponse::failure(
             "not_pty_actor",

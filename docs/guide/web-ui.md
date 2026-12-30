@@ -1696,8 +1696,14 @@ first message after a relaunch brings the full text again, but check first
 [whether CCCC can resume its conversation](runtimes.md#resume-a-managed-conversation).
 A session you opened yourself can get the text again with a later message.
 
-Open an existing Agent to inspect its Runtime and use its available lifecycle
-actions. The Group status button controls the whole Group's enabled Agents and
+Open an existing Agent to inspect its Runtime. When changing the Runtime,
+choose **Save** to keep the current process or **Save & Restart** to switch
+immediately. When CCCC detects a difference, the editor shows both Runtimes
+and the agent tab labels the button **Relaunch as …**. The compact menu
+keeps **Relaunch**. In either layout, if the Runtimes differ, **Relaunch**
+and **New session** name the next Runtime and ask before stopping the process.
+
+The Group status button controls the whole Group's enabled Agents and
 message delivery; pausing delivery does not stop work already in progress.
 
 DeepSeek has a **DeepSeek connection** form in its Runtime settings. Enter an

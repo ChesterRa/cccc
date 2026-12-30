@@ -187,7 +187,7 @@ fn authorize_transcript(
     group_id: &str,
     target_actor_id: &str,
 ) -> Result<(), OpError> {
-    let group = load_pty_target(home, group_id, target_actor_id)?;
+    let group = load_pty_target(home, request, group_id, target_actor_id)?;
     let by = string_arg(request, "by").unwrap_or_else(|| "user".into());
     if by.is_empty() || by == "user" {
         return Ok(());
@@ -215,14 +215,24 @@ fn authorize_transcript(
     Err(error)
 }
 
-fn load_pty_target(home: &HomeLayout, group_id: &str, actor_id: &str) -> Result<GroupDoc, OpError> {
+fn load_pty_target(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+    group_id: &str,
+    actor_id: &str,
+) -> Result<GroupDoc, OpError> {
     let group = GroupStore::new(home.clone())
         .map_err(OpError::io)?
         .load(group_id)
         .map_err(|_| OpError::new("group_not_found", format!("group not found: {group_id}")))?;
     let actor = cccc_core::actors::find(&group, actor_id)
         .ok_or_else(|| OpError::new("actor_not_found", format!("actor not found: {actor_id}")))?;
-    if actor.runner != RunnerKind::Pty && !super::actor_runtime::has_primary_pty(group_id, actor_id)
+    // Only explicit user operations follow a managed viewer across a saved
+    // runner change. Keep member transcript and control eligibility unchanged.
+    if actor.runner != RunnerKind::Pty
+        && !super::actor_runtime::has_primary_pty(group_id, actor_id)
+        && !(request.args.get("by").and_then(Value::as_str) == Some("user")
+            && super::local_headless::has_managed_pty(group_id, actor))
     {
         let mut error = OpError::new(
             "not_pty_actor",

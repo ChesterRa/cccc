@@ -44,22 +44,31 @@ pub fn routes() -> Router<AppState> {
         .merge(super::terminal_ws::routes())
 }
 
+async fn transcript(state: &AppState, op: &str, body: Value) -> ApiResult {
+    let mut args = object(body);
+    // Only request the live managed viewer where the Web terminal is enabled.
+    // Other exhibits retain the daemon's existing transcript behavior.
+    if !super::terminal_ws::terminal_disabled(state.web_mode, state.exhibit_allow_terminal) {
+        args.insert("by".into(), json!("user"));
+    }
+    call(state, op, args).await
+}
+
 async fn tail(
     State(state): State<AppState>,
     Path(group_id): Path<String>,
     Query(query): Query<TerminalQuery>,
 ) -> ApiResult {
-    call(
+    transcript(
         &state,
         "terminal_tail",
-        object(json!({
+        json!({
             "group_id": group_id,
             "actor_id": query.actor_id,
             "max_chars": query.max_chars.unwrap_or(8_000),
             "strip_ansi": query.strip_ansi,
             "compact": query.compact,
-            "by": "user",
-        })),
+        }),
     )
     .await
 }
@@ -69,10 +78,10 @@ async fn history(
     Path(group_id): Path<String>,
     Query(query): Query<TerminalQuery>,
 ) -> ApiResult {
-    call(
+    transcript(
         &state,
         "terminal_history",
-        object(json!({
+        json!({
             "group_id": group_id,
             "actor_id": query.actor_id,
             "before": query.before,
@@ -80,8 +89,7 @@ async fn history(
             "limit_bytes": query.limit_bytes.unwrap_or(64_000),
             "strip_ansi": query.strip_ansi,
             "compact": query.compact,
-            "by": "user",
-        })),
+        }),
     )
     .await
 }

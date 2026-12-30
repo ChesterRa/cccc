@@ -116,6 +116,40 @@ describe("group selection", () => {
     expect(actor.runtime_observation_error).toBeUndefined();
   });
 
+  it("drops what described a process once it is reported stopped, keeping a native session's source", () => {
+    const process = {
+      runtime: "web_model",
+      running: true,
+      runner_effective: "pty",
+      effective_runtime: "claude",
+      effective_runtime_mode: "default",
+    };
+    useGroupStore.setState({
+      actors: [
+        { ...actors[0], ...process, runtime_state_source: "managed_session" },
+        { ...actors[0], ...process, id: "native", runtime_state_source: "external_session" },
+      ],
+    });
+    useGroupStore.getState().updateActorActivity(
+      ["implementer", "native"].map((id) => ({ id, running: false })),
+      "g_active",
+    );
+    const [stopped, native] = useGroupStore.getState().actors;
+    expect(stopped.running).toBe(false);
+    for (const key of [
+      "runtime_state_source",
+      "runner_effective",
+      "effective_runtime",
+      "effective_runtime_mode",
+    ]) {
+      expect(stopped).not.toHaveProperty(key);
+    }
+    // The saved runtime is all that is left to name it.
+    expect(stopped.runtime).toBe("web_model");
+    expect(native.runtime_state_source).toBe("external_session");
+    expect(native.effective_runtime).toBe("claude");
+  });
+
   it("replaces the Group's running observation when the daemon reports it unobservable", () => {
     const observed = {
       lifecycle_state: "active",

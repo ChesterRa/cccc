@@ -69,6 +69,7 @@ where
                 context.state,
                 "term_resize",
                 json!({
+                    "by":"user",
                     "group_id":context.group_id,
                     "actor_id":context.actor_id,
                     "attachment_id":context.attachment_id,
@@ -136,6 +137,7 @@ pub(super) async fn terminal_attachment_status(
         state,
         "term_attachment_status",
         json!({
+            "by": "user",
             "group_id": group_id,
             "actor_id": actor_id,
             "attachment_id": attachment_id,

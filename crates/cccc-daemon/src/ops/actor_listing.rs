@@ -24,6 +24,7 @@ fn list_snapshot(
     let include_internal = bool_arg(request, "include_internal");
     let include_unread = bool_arg(request, "include_unread");
     let include_manual_start = bool_arg(request, "include_manual_start");
+    let include_terminal_runtime = bool_arg(request, "include_terminal_runtime");
     let actor_ids = group
         .actors
         .iter()
@@ -46,6 +47,7 @@ fn list_snapshot(
             let status = actor_runtime_status::resolve(home, group, &actor);
             let mut value = super::actor_runtime::actor_response(home, &group.group_id, &actor);
             if let Some(object) = value.as_object_mut() {
+                let mut saved_surface = None;
                 if status.available {
                     object.extend(runtime_session::listed_actor_fields(home, group, &actor));
                     object.insert("running".into(), Value::Bool(status.running));
@@ -58,9 +60,26 @@ fn list_snapshot(
                     }
                     let actual =
                         super::local_headless::structured_state(&group.group_id, &actor.id);
-                    let retained_pty = cccc_runtime::status(&group.group_id, &actor.id)
-                        .is_ok_and(|status| status.running);
-                    if let Some(actual) = actual {
+                    // A Web Model can already be enabled while an exited provider
+                    // is still registered. Its old PTY no longer describes the
+                    // member. Preserve an unconfirmed teardown's error, though.
+                    if include_terminal_runtime
+                        && actor.runner == cccc_contracts::RunnerKind::Headless
+                        && actor.external_session_id.is_empty()
+                        && status.pid.is_none()
+                        && actual
+                            .as_ref()
+                            .is_some_and(|state| state["running"] == false)
+                        && super::local_headless::status(&group.group_id, &actor.id).is_none()
+                    {
+                        saved_surface = Some(super::working_state::fields(
+                            home,
+                            &actor,
+                            group,
+                            status.running,
+                            "headless",
+                        ));
+                    } else if let Some(actual) = actual {
                         object.insert("runtime_state_source".into(), json!("managed_session"));
                         object.insert("runner_effective".into(), actual["runner"].clone());
                         object.insert(
@@ -73,10 +92,19 @@ fn list_snapshot(
                             },
                         );
                         object.insert("effective_runtime".into(), actual["runtime"].clone());
-                    } else if retained_pty {
+                    } else if let Ok(terminal) = cccc_runtime::status(&group.group_id, &actor.id)
+                        && terminal.running
+                    {
                         object.insert("runtime_state_source".into(), json!("terminal"));
                         object.insert("runner_effective".into(), json!("pty"));
                         object.insert("effective_runtime_mode".into(), json!("default"));
+                        if include_terminal_runtime
+                            && actor.external_session_id.is_empty()
+                            && terminal.actor_generation == actors::generation_identity(&actor)
+                            && let Some(launch) = terminal.launch
+                        {
+                            object.insert("effective_runtime".into(), json!(launch.runtime));
+                        }
                     }
                     object.insert(
                         "pid".into(),
@@ -96,12 +124,9 @@ fn list_snapshot(
                         .map(super::actor_runtime::displayed_scope)
                         .map_or_else(|| json!({}), |scope| json!(scope)),
                 );
-                object.extend(super::working_state::runtime_actor_fields(
-                    home,
-                    &actor,
-                    group,
-                    status.running,
-                ));
+                object.extend(saved_surface.unwrap_or_else(|| {
+                    super::working_state::runtime_actor_fields(home, &actor, group, status.running)
+                }));
                 if actor.runtime.is_web_model() {
                     object.extend(web_model_queue_fields(home, group, &actor)?);
                 }

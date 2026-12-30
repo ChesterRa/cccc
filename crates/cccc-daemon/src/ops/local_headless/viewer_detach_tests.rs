@@ -66,6 +66,7 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
             Ok(())
         })
         .expect("actor");
+    let launch_group = store.load(&group.group_id).expect("launch group");
     let viewer = super::super::ViewerLaunch {
         command: vec![
             "sh".into(),
@@ -92,7 +93,11 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
         home: home.clone(),
         group_id: group.group_id.clone(),
         actor_id: "claude-1".into(),
-        workspace: Default::default(),
+        workspace: crate::ops::actor_runtime::LaunchWorkspace::capture(
+            &launch_group,
+            &launch_group.actors[0],
+            &config,
+        ),
         managed: Arc::new(AnalystSession::claude_for_shutdown_test(
             &config,
             "abcdef01",
@@ -137,7 +142,9 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
     // Saved settings may already target a different backend; the live owner wins.
     store
         .mutate(&group.group_id, |document| {
-            document.actors[0].runtime = ActorRuntime::Custom;
+            document.actors[0].runtime = ActorRuntime::WebModel;
+            document.actors[0].runner = cccc_contracts::RunnerKind::Headless;
+            document.actors.push(Actor::new("teammate"));
             Ok(())
         })
         .expect("change next-launch runtime");
@@ -164,6 +171,35 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
     let control = attach_request(&home, &group.group_id, "control").await;
     assert!(control.ok, "{control:?}");
     assert!(item.has_terminal());
+    let mut replacement = launch_group.actors[0].clone();
+    replacement.generation = "new-generation".into();
+    assert!(!has_managed_pty(&group.group_id, &replacement));
+    for op in ["terminal_tail", "terminal_history", "terminal_status"] {
+        let mut request = cccc_contracts::DaemonRequest {
+            v: 1,
+            op: op.into(),
+            args: json!({"group_id":group.group_id,"actor_id":"claude-1"})
+                .as_object()
+                .expect("args")
+                .clone(),
+        };
+        for by in [None, Some("claude-1"), Some("teammate"), Some("user")] {
+            if let Some(by) = by {
+                request.args.insert("by".into(), json!(by));
+            }
+            let response = crate::handle_request(&home, &request);
+            if by == Some("user") {
+                assert!(response.ok, "{op}: {response:?}");
+            } else {
+                let error = response.error.expect("unchanged eligibility");
+                assert_eq!(error.code, "not_pty_actor");
+                assert_eq!(
+                    error.message,
+                    "terminal operation is only available for PTY actors"
+                );
+            }
+        }
+    }
     assert!(
         cccc_runtime::status(&group.group_id, "claude-1")
             .expect("reattached viewer")
@@ -248,6 +284,24 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
     .expect("reconcile provider exit");
     assert!(item.stopped.load(std::sync::atomic::Ordering::Acquire));
     assert!(!item.running());
+    // A retained registration can outlive its provider. The Web list must
+    // follow the saved Web Model now, even when collaboration stays enabled.
+    let list = |requested: bool| {
+        let response = crate::handle_request(&home, &cccc_contracts::DaemonRequest {
+            v: 1,
+            op: "actor_list".into(),
+            args: json!({"group_id":group.group_id,"by":"user","include_terminal_runtime":requested})
+                .as_object().expect("args").clone(),
+        });
+        assert!(response.ok, "{response:?}");
+        response.result["actors"][0].clone()
+    };
+    assert_eq!(list(false)["effective_runtime"], "claude");
+    let web = list(true);
+    assert_eq!(web["runtime"], "web_model");
+    assert_eq!(web["runner_effective"], "headless");
+    assert!(web.get("effective_runtime").is_none());
+    assert!(web.get("effective_runtime_mode").is_none());
     let resumed = crate::ops::runtime_session::prepare_claude_managed_session(
         &home,
         &group.group_id,

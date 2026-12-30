@@ -5137,7 +5137,7 @@ receive `permission_denied`.
 
 Args:
 ```ts
-{ group_id: string; include_unread?: boolean; include_manual_start?: boolean }
+{ group_id: string; include_unread?: boolean; include_manual_start?: boolean; include_terminal_runtime?: boolean }
 ```
 
 Result:
@@ -5152,6 +5152,15 @@ or `null` when no such refusal is known. Its values are the five
 This field describes a launch decision, not a provider failure. An existing
 owner may still be running with earlier settings. Listing members MUST NOT
 start a runtime or perform a new launch precheck.
+
+`runtime` describes the saved configuration. A running managed session reports
+its registered runtime in `effective_runtime` independently of the request flags.
+With `include_terminal_runtime: true`, a running primary PTY also reports
+`effective_runtime` from the launch record for this member. The field is
+omitted for a plain PTY by default or when that record cannot be matched.
+This option also shows the saved headless runner once its previous managed
+provider has exited, omitting that provider's runtime and mode.
+The Web member list requests this detail. The MCP member list does not.
 
 With `include_manual_start: true`, a row may include
 `runtime_manual_start_required: true` for an enabled, stopped, observable
@@ -10188,6 +10197,11 @@ Notes:
 - `term_resize` MUST be sent over a separate daemon connection (the PTY stream is not NDJSON).
 - `term_attach` returns `not_pty_actor` when the actor is not effectively running on the PTY runner. An Actor's own PTY stays reachable, running or kept after it exited, until a launch replaces it, whatever Runtime was saved since.
 - Control mode MAY recreate a missing native terminal for an already-running managed Actor whose current owner exposes a native terminal, without replacing its provider. Viewer mode only attaches to an existing terminal; it MUST NOT launch one. Neither mode starts a stopped provider.
+- Saving a headless runner for the next launch does not disconnect a running
+  managed session's PTY. Terminal attachment and terminal operations with
+  explicit `by: "user"` follow that session's actual surface. The Web port
+  requests this for transcript reads only where terminal viewing is enabled.
+  This does not grant member tools additional transcript or terminal access.
 - `attachment_id` and `initial_output` are optional extensions. Callers MUST
   consult `ping.capabilities.term_attachment_status` and
   `ping.capabilities.term_attach_snapshot_v1` before depending on them. The

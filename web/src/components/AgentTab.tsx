@@ -75,6 +75,8 @@ import { runtimeConfirmationKeys } from "../utils/runtimeConfirmationKeys";
 import { resumeRefusalReason, resumeRefusalText } from "../utils/resumeRefusal";
 import {
   getEffectiveActorRunner,
+  getNextStartActorRuntime,
+  getRunningActorRuntime,
   hasManagedRuntimeControls,
 } from "../utils/headlessRuntimeSupport";
 import { getStoppedTerminalOutputText } from "../utils/stoppedTerminalOutput";
@@ -175,9 +177,13 @@ export function AgentTab({
   const startupWaiting = useStartupInputWaiting(groupId, actor);
   const effectiveRunner = getEffectiveActorRunner(actor);
   const isHeadless = effectiveRunner === "headless";
-  const isWebModel = isWebModelRuntime(actor.runtime);
-  const isDots = actor.runtime === "chatgpt_dots";
-  const isGrok = actor.runtime === "grok_web_model";
+  // The title, the keys and the panel describe the process running now; the
+  // saved runtime applies from the next start and is named on Restart.
+  const runningRuntime = getRunningActorRuntime(actor);
+  const nextStartRuntime = getNextStartActorRuntime(actor);
+  const isWebModel = isWebModelRuntime(runningRuntime);
+  const isDots = runningRuntime === "chatgpt_dots";
+  const isGrok = runningRuntime === "grok_web_model";
   const isEventActor = isDots || isGrok;
   const isNativeSession = Boolean(actor.external_session_id);
   const accessOnly = isWebModel || isNativeSession;
@@ -408,7 +414,21 @@ export function AgentTab({
   }, [activated, actor.enabled, isBusy, isRunning, isVisible, onStatusChange]);
 
   const rtInfo =
-    actor.runtime && RUNTIME_INFO[actor.runtime] ? RUNTIME_INFO[actor.runtime] : RUNTIME_INFO.codex;
+    runningRuntime && RUNTIME_INFO[runningRuntime]
+      ? RUNTIME_INFO[runningRuntime]
+      : RUNTIME_INFO.codex;
+  const nextStartLabel = nextStartRuntime
+    ? RUNTIME_INFO[nextStartRuntime]?.label || nextStartRuntime
+    : "";
+  // Restart stops this process and starts the saved runtime: say which, and ask first.
+  const relaunchLabel = nextStartLabel
+    ? t("relaunchAs", { runtime: nextStartLabel })
+    : t("relaunchAgent");
+  const relaunch = () => {
+    if (nextStartLabel && !window.confirm(t("relaunchAsConfirm", { runtime: nextStartLabel })))
+      return;
+    onRelaunch();
+  };
   const unreadCount = actor.unread_count ?? 0;
   const statusClamp2Style: CSSProperties = {
     display: "-webkit-box",
@@ -461,8 +481,9 @@ export function AgentTab({
       );
     const deliveryAttention = webModelDeliveryAttention(actor, Boolean(isRunning));
     if (deliveryAttention) return t(`chat:webModelDelivery.activity.${deliveryAttention}`);
-    if (isWebModel) return t(actor.enabled ? "webAccessEnabled" : "webAccessPaused");
+    // Unobserved comes first: the saved runtime cannot say what is running.
     if (workingState === UNOBSERVABLE_WORKING_STATE) return t("statusUnknown");
+    if (isWebModel) return t(actor.enabled ? "webAccessEnabled" : "webAccessPaused");
     if (!isRunning) return t("stopped");
     if (terminalReport) return t(terminalProgramStatusLabelKey(terminalReport));
     if (workingState === "error") return t("common:error");
@@ -500,7 +521,11 @@ export function AgentTab({
     .filter(Boolean)
     .join("\n");
   const handleNewSession = () => {
-    if (!window.confirm(t("newSessionConfirm"))) return;
+    // Like Restart, a new session starts the saved runtime: one question, naming it.
+    const question = nextStartLabel
+      ? t("newSessionAsConfirm", { runtime: nextStartLabel })
+      : t("newSessionConfirm");
+    if (!window.confirm(question)) return;
     onNewSession();
   };
   const stoppedTerminalOutputText = getStoppedTerminalOutputText(stoppedTerminalText, workingState);
@@ -804,7 +829,7 @@ export function AgentTab({
                 <ActorAvatar
                   avatarUrl={actor.avatar_url || undefined}
                   avatarBadge={actor.avatar_badge || undefined}
-                  runtime={actor.runtime}
+                  runtime={runningRuntime}
                   title={actor.title || actor.id}
                   isDark={isDark}
                   sizeClassName="h-7 w-7"
@@ -860,7 +885,7 @@ export function AgentTab({
             onReconnect={requestReconnect}
             onTakeover={requestTakeover}
             onNewSession={handleNewSession}
-            onRestart={onRelaunch}
+            onRestart={relaunch}
             onStop={onQuit}
             onEdit={onEdit}
             onInbox={onInbox}
@@ -889,7 +914,7 @@ export function AgentTab({
               <ActorAvatar
                 avatarUrl={actor.avatar_url || undefined}
                 avatarBadge={actor.avatar_badge || undefined}
-                runtime={actor.runtime}
+                runtime={runningRuntime}
                 title={actor.title || actor.id}
                 isDark={isDark}
                 sizeClassName={isSmallScreen ? "h-8 w-8" : "h-9 w-9"}
@@ -1374,14 +1399,15 @@ export function AgentTab({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={onRelaunch}
+                  onClick={relaunch}
                   disabled={isBusy}
                   data-lcd-key
                   className="flex-shrink-0"
-                  aria-label={t("relaunchAgent")}
+                  aria-label={relaunchLabel}
+                  title={nextStartLabel ? relaunchLabel : undefined}
                 >
                   <RefreshIcon size={16} />
-                  {!isSmallScreen && t("relaunch")}
+                  {!isSmallScreen && (nextStartLabel ? relaunchLabel : t("relaunch"))}
                 </Button>
               ) : null}
               {canStartNewSession ? (

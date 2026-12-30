@@ -36,7 +36,8 @@ pub(crate) use supervisor::{
     cancel_turn, respond_interaction, respond_permission, structured_state,
 };
 pub(crate) use supervisor::{
-    pauses_after_confirmation, registered_generation, registered_running, registered_workspace,
+    has_managed_pty, pauses_after_confirmation, registered_generation, registered_running,
+    registered_workspace,
 };
 
 use cccc_contracts::event::DeliveryEvidence;

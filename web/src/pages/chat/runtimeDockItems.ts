@@ -1,5 +1,8 @@
 import { isBrowserWebModelRuntime, type Actor } from "../../types";
-import { getEffectiveActorRunner } from "../../utils/headlessRuntimeSupport";
+import {
+  getEffectiveActorRunner,
+  getRunningActorRuntime,
+} from "../../utils/headlessRuntimeSupport";
 import type { LiveWorkCard } from "./liveWorkCards";
 
 export type RuntimeDockRunner = "pty" | "headless";
@@ -38,10 +41,10 @@ export function buildRuntimeDockItems(args: {
       actor,
       actorId,
       actorLabel: String(actor.title || actorId).trim() || actorId,
-      runtime: String(actor.runtime || "custom").trim() || "custom",
+      runtime: getRunningActorRuntime(actor) || "custom",
       runner: getRuntimeDockRunner(actor),
       unreadCount: Math.max(0, Number(actor.unread_count || 0)),
-      webModelQueuedCount: isBrowserWebModelRuntime(actor.runtime)
+      webModelQueuedCount: isBrowserWebModelRuntime(getRunningActorRuntime(actor))
         ? Math.max(0, Number(actor.web_model_queued_count || 0))
         : 0,
       liveWorkCard: liveWorkCardByActorId.get(actorId) || null,

@@ -7,6 +7,7 @@ import type { Actor, GroupDoc } from "../types";
 const mocks = vi.hoisted(() => ({
   pause: vi.fn(),
   launch: vi.fn(),
+  relaunch: vi.fn(),
   edit: vi.fn(),
   browser: vi.fn(),
   settings: vi.fn(),
@@ -172,7 +173,7 @@ async function render(
         actorStatusProvisional={false}
         onQuit={mocks.pause}
         onLaunch={mocks.launch}
-        onRelaunch={vi.fn()}
+        onRelaunch={mocks.relaunch}
         onNewSession={vi.fn()}
         onEdit={mocks.edit}
         onRemove={vi.fn()}
@@ -184,6 +185,65 @@ async function render(
     ),
   );
 }
+
+it("describes the process running now when another runtime is saved for the next start", async () => {
+  // Saved as Web Model without a restart: Claude Code still runs and still receives.
+  const live: Actor = {
+    id: "claude",
+    title: "Claude",
+    runtime: "web_model",
+    effective_runtime: "claude",
+    runner_effective: "pty",
+    enabled: true,
+    running: true,
+    runtime_state_source: "managed_session",
+  };
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  mocks.relaunch.mockClear();
+  await render(false, live, "g_next_start");
+  const key = (label: string) =>
+    host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  // It is a running process: Quit, not the Web Model access pause.
+  expect(key("quitAgent")).not.toBeNull();
+  expect(key("dotsPause")).toBeNull();
+  expect(host.textContent).toContain("Claude Code");
+  expect(host.textContent).not.toContain("webAccessEnabled");
+  // Restart would stop it and start what is saved, so the key says so and asks first.
+  expect(key("relaunchAgent")).toBeNull();
+  const restart = key("relaunchAs")!;
+  expect(restart.textContent).toBe("relaunchAs");
+  await act(async () => restart.click());
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("relaunchAsConfirm");
+  expect(mocks.relaunch).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  await act(async () => restart.click());
+  expect(mocks.relaunch).toHaveBeenCalledOnce();
+
+  // New session starts the saved runtime too: its one question names it.
+  confirm.mockClear();
+  await render(false, { ...live, runtime: "codex" }, "g_next_start");
+  await act(async () => key("newSessionAgent")!.click());
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("newSessionAsConfirm");
+  await render(false, { ...live, runtime: "claude" }, "g_next_start");
+  await act(async () => key("newSessionAgent")!.click());
+  expect(confirm).toHaveBeenLastCalledWith("newSessionConfirm");
+  confirm.mockReturnValue(true);
+
+  // With nothing different saved, Restart is the plain key and asks nothing.
+  confirm.mockClear();
+  mocks.relaunch.mockClear();
+  await render(false, { ...live, runtime: "claude" }, "g_next_start");
+  await act(async () => key("relaunchAgent")!.click());
+  expect(confirm).not.toHaveBeenCalled();
+  expect(mocks.relaunch).toHaveBeenCalledOnce();
+
+  // Stopped, the old observation no longer names it: it is the saved Web Model member.
+  await render(false, { ...live, running: false }, "g_next_start");
+  expect(key("relaunchAs")).toBeNull();
+  expect(key("quitAgent")).toBeNull();
+  vi.unstubAllGlobals();
+});
 
 it("marks the central reconnect control as the terminal's primary recovery action", async () => {
   const running: Actor = {

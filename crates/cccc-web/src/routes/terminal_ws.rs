@@ -299,7 +299,7 @@ async fn serve(
     }
 }
 
-fn terminal_disabled(web_mode: crate::WebMode, exhibit_allow_terminal: bool) -> bool {
+pub(super) fn terminal_disabled(web_mode: crate::WebMode, exhibit_allow_terminal: bool) -> bool {
     web_mode.is_read_only() && !exhibit_allow_terminal
 }
 

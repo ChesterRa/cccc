@@ -804,6 +804,32 @@ pub(crate) fn registered_generation(group_id: &str, actor_id: &str) -> Option<(S
     Some((item.managed.generation().to_owned(), item.running()))
 }
 
+/// A managed viewer belongs to the running provider, even if the next launch
+/// will be headless. A temporary setup terminal alone is not such a viewer.
+pub(crate) fn has_managed_pty(group: &str, actor: &Actor) -> bool {
+    if !actor.external_session_id.is_empty() {
+        return false;
+    }
+    let identity = cccc_core::actors::generation_identity(actor);
+    match crate::session_owner::snapshot(group, &actor.id) {
+        Ok(Some(snapshot)) => {
+            snapshot.actor.actor_created_at == actor.created_at
+                && snapshot
+                    .workspace
+                    .is_some_and(|ws| ws.actor_generation == identity)
+                && snapshot
+                    .structured
+                    .is_some_and(|state| state["running"] == true && state["runner"] == "pty")
+        }
+        Ok(None) => lookup(&(group.to_owned(), actor.id.clone())).is_some_and(|item| {
+            item.workspace.actor_generation == identity
+                && item.running()
+                && item.managed.tui_ready()
+        }),
+        Err(_) => false,
+    }
+}
+
 pub(crate) fn registered_workspace(
     group_id: &str,
     actor_id: &str,

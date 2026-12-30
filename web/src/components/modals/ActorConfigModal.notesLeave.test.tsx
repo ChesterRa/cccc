@@ -108,6 +108,18 @@ describe("Leaving the Agent editor with typed notes", () => {
     expect(p.onCancel).toHaveBeenCalledOnce();
   });
 
+  it("says what runs now and what the next start uses, only while they differ", async () => {
+    const line = () => host.querySelector("[data-running-next-start]");
+    const running = { ...savedActor, runtime: "codex", effective_runtime: "claude", running: true };
+    await show(props({ savedActor: running as Actor }));
+    expect(line()?.textContent).toBe("runningNextStart");
+    // Stopped, or running what is saved: there is nothing to tell apart.
+    await show(props({ savedActor: { ...running, running: false } as Actor }));
+    expect(line()).toBeNull();
+    await show(props({ savedActor: { ...running, runtime: "claude" } as Actor }));
+    expect(line()).toBeNull();
+  });
+
   it("does not ask while a save is running", async () => {
     const p = props();
     await show(p);

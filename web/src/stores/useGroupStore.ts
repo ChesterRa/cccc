@@ -103,6 +103,23 @@ function withoutRuntimeObservation<T extends object>(actor: T): T {
   return next as T;
 }
 
+// What described a CCCC-started process that has now stopped. Only a list brings these, so
+// without this a stopped agent would keep the old process's runtime until the next one.
+// A native session is not a process CCCC started and keeps its source.
+const STOPPED_PROCESS_KEYS = [
+  "runtime_state_source",
+  "runner_effective",
+  "effective_runtime",
+  "effective_runtime_mode",
+] as const;
+
+function withoutStoppedProcess<T extends { runtime_state_source?: string }>(actor: T): T {
+  if (actor.runtime_state_source === "external_session") return actor;
+  const next = { ...actor } as Record<string, unknown>;
+  for (const key of STOPPED_PROCESS_KEYS) delete next[key];
+  return next as T;
+}
+
 // An empty recipient set from a ledger read is authoritative too.
 function hasRecipientStatus(row: LedgerEvent): boolean {
   return row._obligation_status !== undefined || row._read_status !== undefined;
@@ -830,7 +847,8 @@ export const useGroupStore = create<GroupState>((set, get) => ({
                   ? 0
                   : a.web_model_queued_count,
             };
-            return isRuntimeUnobservable(u) ? withoutRuntimeObservation(merged) : merged;
+            if (isRuntimeUnobservable(u)) return withoutRuntimeObservation(merged);
+            return u.running === false ? withoutStoppedProcess(merged) : merged;
           }
           return a;
         });

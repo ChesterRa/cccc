@@ -243,6 +243,14 @@ fn a_running_terminal_stays_reachable_until_a_launch_replaces_it() {
         json!({"actor_id":"member","patch":{"runtime":"web_model"},"by":"user"}),
     );
     fixture.call("terminal_tail", json!({"actor_id":"member","by":"user"}));
+    let ordinary = fixture.call("actor_list", json!({"by":"user"}));
+    assert!(ordinary["actors"][0].get("effective_runtime").is_none());
+    let listed = fixture.call(
+        "actor_list",
+        json!({"by":"user","include_terminal_runtime":true}),
+    );
+    assert_eq!(listed["actors"][0]["runtime"], "web_model");
+    assert_eq!(listed["actors"][0]["effective_runtime"], "custom");
 
     fixture.call("actor_restart", json!({"actor_id":"member","by":"user"}));
     let replaced = fixture.request("terminal_tail", json!({"actor_id":"member","by":"user"}));
