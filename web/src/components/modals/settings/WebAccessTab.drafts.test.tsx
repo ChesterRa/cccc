@@ -104,6 +104,32 @@ describe("Web Access connection drafts", () => {
   const choose = async (goal: string) => click(`webAccess.goals.${goal}.title`);
   const refresh = async () => click("webAccess.refresh");
 
+  it("rejects partial port numbers without saving and accepts surrounding spaces", async () => {
+    await render();
+    const input = host.querySelector<HTMLInputElement>('input[placeholder="8848"]')!;
+    const savePort = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await click("webAccess.saveChanges");
+    };
+    for (const value of ["18901/", "18902.5", "18903a", "192.168.1.5:18905"]) {
+      await savePort(value);
+      expect(api.updateRemoteAccessConfig).not.toHaveBeenCalled();
+      expect(host.querySelector('[data-settings-notice][role="alert"]')?.textContent).toBe(
+        "webAccess.invalidPort",
+      );
+    }
+    await savePort(" 18904 ");
+    expect(api.updateRemoteAccessConfig).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ webPort: 18904 }),
+    );
+  });
+
   it("distinguishes the selected draft from the saved access goal", async () => {
     await render();
     const local = button("webAccess.goals.local.title");

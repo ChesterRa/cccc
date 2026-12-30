@@ -213,6 +213,27 @@ it("disables an occupied source and switches the selected session with confirmed
   expect(mocks.refresh).toHaveBeenCalledWith("g");
 });
 
+it("says why there is nothing to choose only once every list is read and empty", async () => {
+  await render();
+  expect(host.textContent).toContain("runtimeSwitch.sourceHint");
+  expect(host.textContent).not.toContain("runtimeSwitch.sourceEmpty");
+  await act(async () => root.unmount());
+  root = createRoot(host);
+
+  // A failed read is not an empty list: the failure is what gets reported.
+  mocks.fetchLocalSessions.mockResolvedValue({ ok: true, result: { sources: [] } });
+  mocks.fetchDeviceSessionSources.mockRejectedValueOnce(new Error("Device directory unavailable"));
+  await render();
+  expect(host.textContent).toContain("runtimeSwitch.sourceLoadFailed");
+  expect(host.textContent).not.toContain("runtimeSwitch.sourceEmpty");
+  await act(async () => root.unmount());
+  root = createRoot(host);
+
+  await render();
+  expect(host.textContent).toContain("runtimeSwitch.sourceEmpty");
+  expect(host.textContent).not.toContain("runtimeSwitch.sourceHint");
+});
+
 it("keeps local targets usable when the device directory fails", async () => {
   mocks.fetchDeviceSessionSources.mockRejectedValueOnce(new Error("Device directory unavailable"));
   await render();

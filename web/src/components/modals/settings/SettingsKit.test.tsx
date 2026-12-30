@@ -6,7 +6,7 @@ import type { Actor } from "../../../types";
 import { DeliveryTab } from "./DeliveryTab";
 import { MessagingTab } from "./MessagingTab";
 import { SettingsNavigation } from "./SettingsNavigation";
-import { SettingsSaveBar, SettingsSwitch } from "./SettingsKit";
+import { SettingsNumberInput, SettingsSaveBar, SettingsSwitch } from "./SettingsKit";
 import { TranscriptTab } from "./TranscriptTab";
 
 vi.mock("react-i18next", () => ({
@@ -87,6 +87,78 @@ describe("settings kit", () => {
     expect(button.textContent).toBe("save");
     await click(button);
     expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
+describe("settings number field", () => {
+  const type = (input: HTMLInputElement, text: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("lets a number be cleared and retyped when the page falls back to a default", async () => {
+    const seen: number[] = [];
+    let held = 0;
+    function Page() {
+      const [chars, setChars] = useState(8000);
+      held = chars;
+      return (
+        <SettingsNumberInput
+          id="chars"
+          value={chars}
+          onChange={(value) => {
+            seen.push(value);
+            setChars(value || 8000);
+          }}
+        />
+      );
+    }
+    await render(<Page />);
+    const input = host.querySelector<HTMLInputElement>("#chars")!;
+    expect(input.value).toBe("8000");
+
+    // Emptied: the field stays empty and the default does not come back under
+    // the cursor, so the digits typed next are the whole number.
+    await type(input, "");
+    expect(input.value).toBe("");
+    await type(input, "1200");
+    expect(input.value).toBe("1200");
+    expect(held).toBe(1200);
+    await act(async () => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+
+    // Backspaced digit by digit and left empty: the page holds the number from
+    // before this edit already, without waiting for the field to lose focus.
+    for (const text of ["120", "12", "1", ""]) await type(input, text);
+    expect(seen.slice(-4)).toEqual([120, 12, 1, 1200]);
+    expect(input.value).toBe("");
+    expect(held).toBe(1200);
+    await act(async () => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(input.value).toBe("1200");
+    expect(held).toBe(1200);
+  });
+
+  it("still takes a typed zero as a value", async () => {
+    const onChange = vi.fn();
+    await render(<SettingsNumberInput id="wait" value={900} onChange={onChange} />);
+    const input = host.querySelector<HTMLInputElement>("#wait")!;
+    await type(input, "0");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it("follows a value changed from outside once it is not being edited", async () => {
+    let set = (_: number) => {};
+    function Page() {
+      const [lines, setLines] = useState(200);
+      set = setLines;
+      return <SettingsNumberInput id="lines" value={lines} onChange={setLines} />;
+    }
+    await render(<Page />);
+    const input = host.querySelector<HTMLInputElement>("#lines")!;
+    await type(input, "350");
+    await act(async () => input.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    await act(async () => set(500));
+    expect(input.value).toBe("500");
   });
 });
 

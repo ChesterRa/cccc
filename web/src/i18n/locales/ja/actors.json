@@ -375,6 +375,7 @@
   "actorCreatedSetupFailed": "エージェント「{{actor}}」は作成されましたが、後続の設定に失敗しました: {{details}}",
   "loadingActorNotes": "エージェントノートを読み込み中…",
   "actorNotesLoadFailed": "エージェントノートを読み込めません。保存や切り替えの前に再試行してください。",
+  "actorNotesDiscardConfirm": "未保存のエージェントノートを破棄しますか？",
   "loadingLastTerminalOutput": "最後のターミナル出力を読み込み中…",
   "noRecentTerminalOutput": "表示できるターミナル出力はありません。",
   "headlessTraceLiveTrace": "ライブトレース",

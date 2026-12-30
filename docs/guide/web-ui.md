@@ -222,8 +222,8 @@ In Group settings, refreshing data or saving a different section preserves edite
 updates fields you have not changed. Delivery, Messaging and Transcript display save results
 in the current settings view; a failed save leaves your changes available for retry.
 Notebook refresh also preserves a pending notebook choice. Changing Groups starts from that
-Group's saved settings. Closing settings still discards unsaved form edits; Guidance, Automation and Voice
-ask before they do.
+Group's saved settings. Closing settings discards unsaved form edits. Guidance,
+Automation, Voice and Quick Replies ask before discarding your changes.
 Web Access refresh preserves the selected access goal together with edited connection fields.
 Saving or resetting one Guidance document updates that document without reloading the other
 editor; **Discard changes** remains explicit.
@@ -1679,8 +1679,12 @@ saved for a different host even when their Runtime is not detected on this one.
 **Agent Notes** hold what this one agent should always do, for example "Review
 changes only. Do not edit files." From CCCC 0.4.95 on, the agent gets this text
 word for word with its first message each time it starts. In earlier versions it
-had to look the text up. When you change it, running agents are asked to read
-the update. Removing an agent keeps its notes, so you need not write them again
+had to look the text up. If you close the agent editor with unsaved notes,
+CCCC asks before discarding them. When CCCC can verify that only one agent's
+notes changed, it asks just that agent to reread the help if it is running.
+The first change from built-in to custom help, edits to shared text and
+changes made in the full-text editor still notify all running agents.
+Removing an agent keeps its notes, so you need not write them again
 when you add one with the same ID for the same job. Clear the field if they no
 longer fit.
 

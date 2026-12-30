@@ -375,6 +375,7 @@
   "actorCreatedSetupFailed": "Agent \"{{actor}}\" was created, but follow-up setup failed: {{details}}",
   "loadingActorNotes": "Loading agent notes…",
   "actorNotesLoadFailed": "Could not load agent notes. Retry before saving or switching.",
+  "actorNotesDiscardConfirm": "Discard your unsaved Agent Notes?",
   "loadingLastTerminalOutput": "Loading last terminal output…",
   "noRecentTerminalOutput": "No saved terminal output to show.",
   "headlessTraceLiveTrace": "Live trace",

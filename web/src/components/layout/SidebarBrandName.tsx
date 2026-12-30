@@ -66,7 +66,8 @@ export function SidebarBrandName({
   if (!instanceLabel) {
     return (
       <div className={PLAIN_WRAP_CLASS}>
-        <div className={NAME_CLASS} data-brand-name>
+        {/* A custom name is often cut short here; hovering shows all of it. */}
+        <div className={NAME_CLASS} data-brand-name title={productName}>
           {productName}
         </div>
       </div>

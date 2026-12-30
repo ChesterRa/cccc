@@ -375,6 +375,7 @@
   "actorCreatedSetupFailed": "智能体“{{actor}}”已创建，但后续设置失败：{{details}}",
   "loadingActorNotes": "正在加载智能体提示词……",
   "actorNotesLoadFailed": "无法加载智能体提示词，请重试后再保存或切换。",
+  "actorNotesDiscardConfirm": "确认放弃未保存的智能体提示词？",
   "loadingLastTerminalOutput": "正在加载最近终端输出……",
   "noRecentTerminalOutput": "没有可显示的终端输出。",
   "headlessTraceLiveTrace": "实时轨迹",

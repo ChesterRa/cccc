@@ -325,11 +325,9 @@ export function useSettingsDiagnostics(args: {
     const n = Math.max(1, Math.min(200, Number(lineCount || 0) || 50));
     const text = String(tailText || "");
     if (!text.trim()) return;
-    const lines = text.split("\n");
-    const payload = lines
-      .slice(Math.max(0, lines.length - n))
-      .join("\n")
-      .trimEnd();
+    // A final line break is not a line of its own.
+    const lines = text.trimEnd().split("\n");
+    const payload = lines.slice(Math.max(0, lines.length - n)).join("\n");
     if (!payload) return;
 
     const setToast = (msg: string) => {

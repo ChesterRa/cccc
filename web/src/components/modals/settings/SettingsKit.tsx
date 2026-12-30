@@ -1,7 +1,7 @@
 // Shared building blocks for every settings page: a titled page, grouped sections,
 // "label left, control right" rows, a switch, a compact number field and a
 // sticky save bar. Pages compose these instead of styling their own layout.
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { classNames } from "../../../utils/classNames";
 import { Switch } from "../../ui/switch";
@@ -238,6 +238,13 @@ export function SettingsNumberInput({
   showDuration?: boolean;
 }) {
   const { t } = useTranslation("settings");
+  // While it is being edited the field shows what was typed, so a caller that
+  // falls back to a default cannot put that default under the cursor and have
+  // the next digits appended to it. An emptied field stands for the number it
+  // had before the edit, at once: saving from the keyboard must not store the
+  // last digit that was on the way out.
+  const [draft, setDraft] = useState<string | null>(null);
+  const before = useRef<number | null>(null);
   return (
     <>
       <input
@@ -245,9 +252,19 @@ export function SettingsNumberInput({
         type="number"
         min={min}
         max={max}
-        value={value}
+        value={draft ?? value}
         disabled={disabled}
-        onChange={(event) => onChange(Number(event.target.value))}
+        onChange={(event) => {
+          const text = event.target.value;
+          before.current ??= value;
+          setDraft(text);
+          const typed = text.trim() === "" ? before.current : Number(text);
+          if (typed !== null && Number.isFinite(typed)) onChange(typed);
+        }}
+        onBlur={() => {
+          before.current = null;
+          setDraft(null);
+        }}
         className="glass-input h-9 w-28 rounded-[9px] px-2.5 text-[13px] pointer-fine:text-sm text-[var(--color-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
       />
       {showDuration ? (

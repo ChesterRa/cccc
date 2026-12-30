@@ -4,7 +4,7 @@
 // one draft and saved over the revision the edit started from, so a save made in another window
 // or device in between is reported instead of overwritten.
 import { Undo2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDownIcon, LcdIcon, PlusIcon, TrashIcon } from "../../Icons";
 import { IconButton } from "../../ui/icon-button";
@@ -80,7 +80,9 @@ function draftOf(row: Row): QuickReplyDraftEntry {
     : { name: row.name, text: row.text };
 }
 
-export function QuickRepliesTab() {
+export function QuickRepliesTab({
+  onBeforeLeaveChange,
+}: { onBeforeLeaveChange?: (guard: () => boolean) => void } = {}) {
   const { t } = useTranslation(["settings", "common"]);
   const { t: tChat } = useTranslation("chat");
   const defaults = Object.fromEntries(
@@ -101,6 +103,15 @@ export function QuickRepliesTab() {
   const mounted = useRef(true);
   const focusRow = useRef<string | null>(null);
   const dirty = differs(rows, base.replies);
+  // Templates are typed by hand: ask before closing or changing page drops them.
+  const mayLeave = useCallback(
+    () => !dirty || window.confirm(t("quickReplies.discardChanges")),
+    [dirty, t],
+  );
+  useEffect(() => {
+    onBeforeLeaveChange?.(mayLeave);
+    return () => onBeforeLeaveChange?.(() => true);
+  }, [mayLeave, onBeforeLeaveChange]);
   const shown = (row: Row) =>
     "builtin" in row
       ? {

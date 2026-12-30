@@ -942,7 +942,9 @@ export function SettingsModal({
 
                 {activeTab === "notifications" && notificationsAllowed && <NotificationsTab />}
 
-                {activeTab === "quickReplies" && <QuickRepliesTab />}
+                {activeTab === "quickReplies" && (
+                  <QuickRepliesTab onBeforeLeaveChange={registerBeforeLeave} />
+                )}
 
                 {activeTab === "branding" && (
                   <BrandingTab

@@ -2167,6 +2167,11 @@ function EditActorConfigModal({
     (editMode === "profile" && !String(attachProfileId || "").trim());
   function closeEdit() {
     if (busy === "actor-update" || secretsBusy || connectionBusy || avatarBusy !== "") return;
+    // Ask only for the notes, the long text typed by hand.
+    const notesEdited =
+      baseline.current.notesLoaded &&
+      trimBlock(actorNotes) !== trimBlock(baseline.current.actorNotes);
+    if (notesEdited && !window.confirm(t("actorNotesDiscardConfirm"))) return;
     onCancel();
   }
   function openSwitchedWebSetup(runtime: string) {

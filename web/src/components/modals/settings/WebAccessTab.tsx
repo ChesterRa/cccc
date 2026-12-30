@@ -696,7 +696,7 @@ export function WebAccessTab({
     setSaveBusy(true);
     setError("");
     try {
-      const parsedPort = Number.parseInt(webPort, 10);
+      const parsedPort = /^\d+$/.test(webPort.trim()) ? Number(webPort) : NaN;
       if (!Number.isFinite(parsedPort) || parsedPort <= 0 || parsedPort > 65535) {
         setError(t("webAccess.invalidPort"));
         return;

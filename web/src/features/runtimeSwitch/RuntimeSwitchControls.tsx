@@ -366,7 +366,12 @@ export function RuntimeSwitchControls({
             className="w-full min-h-11 rounded-xl border px-4 py-2.5 text-sm pointer-fine:min-h-9 pointer-fine:py-1.5 glass-input text-[var(--color-text-primary)]"
             contentClassName="[&_[role=option]_.truncate]:whitespace-normal"
           />
-          <p className="text-xs text-[var(--color-text-muted)]">{t("runtimeSwitch.sourceHint")}</p>
+          {/* An empty list cannot be opened, so say here why there is nothing to choose. */}
+          <p className="text-xs text-[var(--color-text-muted)]">
+            {members && !loading && !loadError && choices.length === 0
+              ? t("runtimeSwitch.sourceEmpty")
+              : t("runtimeSwitch.sourceHint")}
+          </p>
           {loadError ? (
             <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
               {t("runtimeSwitch.sourceLoadFailed")}

@@ -342,6 +342,14 @@ describe("SidebarBrandName", () => {
     expect(host.querySelector("button")).toBeNull();
   });
 
+  it("shows the whole plain name on hover, since a long custom name is cut short", async () => {
+    const name = "Shop Assistant Console";
+    await act(async () => root.render(<SidebarBrandName productName={name} />));
+    const shown = host.querySelector<HTMLElement>("[data-brand-name]");
+    expect(shown?.classList.contains("truncate")).toBe(true);
+    expect(shown?.title).toBe(name);
+  });
+
   // Narrow headers fold the "New" label first (at 13rem) so the plain brand name stays
   // visible down to 10.5rem (covering the 200 px sidebar at 100% text). Below 10.5rem a
   // plain name gives way to the logo, while a name that opens the instance card stays

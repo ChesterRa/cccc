@@ -349,3 +349,43 @@ it("keeps a stored change that reads like the default of the language shown now"
   await click(saveButton());
   expect(api.save).toHaveBeenCalledWith(2, [stored, { name: "Mine", text: "My text" }]);
 });
+
+it("asks before an unsaved template is dropped, and only then", async () => {
+  let mayLeave = () => true;
+  const register = vi.fn((guard: () => boolean) => {
+    mayLeave = guard;
+  });
+  const confirm = vi.fn(() => true);
+  vi.stubGlobal("confirm", confirm);
+  api.fetch.mockResolvedValue(list([...DEFAULTS, ALPHA], 3));
+  await act(async () => root.render(<QuickRepliesTab onBeforeLeaveChange={register} />));
+
+  // Nothing edited: closing or changing page is not questioned.
+  expect(mayLeave()).toBe(true);
+  expect(confirm).not.toHaveBeenCalled();
+
+  const alpha = rows().find((row) => nameOf(row).value === "Alpha")!;
+  await type(textOf(alpha), "A long answer typed by hand");
+  confirm.mockReturnValueOnce(false);
+  expect(mayLeave()).toBe(false);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("quickReplies.discardChanges");
+  expect(textOf(alpha).value).toBe("A long answer typed by hand");
+  confirm.mockReturnValueOnce(true);
+  expect(mayLeave()).toBe(true);
+
+  // Once saved there is nothing to lose.
+  api.save.mockResolvedValue(
+    list([...DEFAULTS, { ...ALPHA, text: "A long answer typed by hand" }], 4),
+  );
+  await click(saveButton());
+  confirm.mockClear();
+  expect(mayLeave()).toBe(true);
+  expect(confirm).not.toHaveBeenCalled();
+
+  // An edit that is discarded with the page does not follow to the next one.
+  await type(textOf(rows().find((row) => nameOf(row).value === "Alpha")!), "Dropped");
+  await act(async () => root.render(null));
+  expect(mayLeave()).toBe(true);
+  expect(confirm).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
