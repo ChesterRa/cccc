@@ -1186,7 +1186,7 @@ fn browser_turn_needs_review(
 /// from before a saved change keeps the work, and a pending switch holds it.
 pub(super) fn pull_admitted(group: &GroupDoc, actor: &Actor) -> bool {
     cccc_core::runtime_switches::pending_for(group, actor).is_none()
-        && super::actor_runtime::delivery_owner(&group.group_id, &actor.id)
+        && super::actor_runtime::delivery_owner(&group.group_id, actor)
             .is_ok_and(|owner| owner.is_none())
 }
 

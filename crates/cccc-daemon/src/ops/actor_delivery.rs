@@ -515,6 +515,27 @@ pub(super) fn finish_native_before_submit_failure(
     }
 }
 
+/// A deferred worker can outlive its claim. A pull may have collected
+/// this source or even completed its turn before the worker wakes or
+/// shuts down. Recheck under the lock used by every new claim.
+pub(super) fn return_claim(
+    job: &DeliveryJob,
+    outcome: CompletedDelivery,
+    owner: crate::ops::runtime_delivery::OwnerAcknowledgement,
+) -> std::io::Result<()> {
+    use crate::ops::runtime_delivery::{latest_state, with_delivery_lock};
+    with_delivery_lock(&job.home, &job.group.group_id, || {
+        let latest = latest_state(&job.home, &job.group.group_id, &job.actor.id, &job.event.id)
+            .map_err(|error| std::io::Error::other(error.message))?;
+        if latest.is_some_and(|(state, channel)| state == "claimed" && channel == job.transport) {
+            finish_job_with_owner(job, outcome, owner);
+        } else {
+            release_in_flight(job);
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn finish_job_with_owner(
     job: &DeliveryJob,
     outcome: CompletedDelivery,
@@ -827,7 +848,7 @@ fn configured_for_push(actor: &Actor) -> bool {
 
 fn running_push_owner(group: &GroupDoc, actor: &Actor) -> std::io::Result<bool> {
     use crate::ops::actor_runtime::{OwnerState, delivery_owner};
-    Ok(delivery_owner(&group.group_id, &actor.id)?
+    Ok(delivery_owner(&group.group_id, actor)?
         .is_some_and(|owner| owner.state == OwnerState::Running))
 }
 
@@ -1074,7 +1095,7 @@ fn dispatch_to_inner_outcome(
             (true, false)
         } else {
             use super::actor_runtime::{OwnerState, delivery_owner};
-            match source.observe(|| delivery_owner(&group.group_id, &actor.id)) {
+            match source.observe(|| delivery_owner(&group.group_id, actor)) {
                 Ok(Some(owner)) => (owner.state == OwnerState::Running, false),
                 Ok(None) => (false, true),
                 Err(_) => (false, false),
@@ -1282,7 +1303,7 @@ pub fn dispatch_unread(home: &HomeLayout, group: &GroupDoc, actor_id: &str) -> u
     // Pull members need no pending-page read unless a running push owner takes their work.
     let saved_push = configured_for_push(actor);
     let observed =
-        (!saved_push).then(|| crate::ops::actor_runtime::delivery_owner(&group.group_id, actor_id));
+        (!saved_push).then(|| crate::ops::actor_runtime::delivery_owner(&group.group_id, actor));
     if let Some(Ok(owner)) = &observed
         && !owner
             .as_ref()
@@ -1360,9 +1381,8 @@ pub fn dispatch_unread(home: &HomeLayout, group: &GroupDoc, actor_id: &str) -> u
     let transport = if native {
         "local_session"
     } else {
-        let owner = observed.unwrap_or_else(|| {
-            crate::ops::actor_runtime::delivery_owner(&group.group_id, actor_id)
-        });
+        let owner = observed
+            .unwrap_or_else(|| crate::ops::actor_runtime::delivery_owner(&group.group_id, actor));
         let owner = match owner {
             Ok(owner) => owner,
             Err(error) => {
@@ -1439,7 +1459,7 @@ pub(super) fn delivery_transport(
     if !actor.external_session_id.is_empty() {
         return Ok("local_session");
     }
-    let owner = crate::ops::actor_runtime::delivery_owner(&group.group_id, &actor.id)?;
+    let owner = crate::ops::actor_runtime::delivery_owner(&group.group_id, actor)?;
     Ok(owner_transport(home, group, actor, owner.as_ref()))
 }
 
@@ -1734,13 +1754,20 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                 release_in_flight(&job);
                 continue;
             }
+            let settle = |outcome, acknowledgement| {
+                if let Err(error) = return_claim(&job, outcome, acknowledgement) {
+                    // No worker remains to retry. Leave the durable claim for
+                    // recovery instead of guessing that it is still ours.
+                    tracing::warn!(%error, event_id = %job.event.id, "cannot verify claim on worker shutdown");
+                    release_in_flight(&job);
+                }
+            };
             if crate::session_owner::enabled(&job.home)
                 && crate::session_owner::maintenance_selected(&job.home)
                 && job.actor.external_session_id.is_empty()
             {
                 if !attempted.contains(&job.event.id) {
-                    finish_job_with_owner(
-                        &job,
+                    settle(
                         CompletedDelivery::Unsubmitted(reason),
                         OwnerAcknowledgement::NotOffered,
                     );
@@ -1778,7 +1805,7 @@ fn spawn_worker(key: &Key) -> DeliveryWorker {
                     OwnerAcknowledgement::NotOffered,
                 )
             };
-            finish_job_with_owner(&job, outcome, acknowledgement);
+            settle(outcome, acknowledgement);
         }
     });
     let thread = match thread {

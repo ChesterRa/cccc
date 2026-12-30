@@ -156,6 +156,18 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
     );
     assert!(!item.stopped.load(std::sync::atomic::Ordering::Acquire));
     assert!(!item.has_terminal());
+    let saved = store
+        .load(&group.group_id)
+        .expect("saved group")
+        .actors
+        .remove(0);
+    let delivery_owner = |actor: &Actor| {
+        crate::ops::actor_runtime::delivery_owner(&group.group_id, actor).expect("delivery owner")
+    };
+    assert!(
+        delivery_owner(&saved).is_some(),
+        "a viewer exit cannot release work"
+    );
     let ledger =
         cccc_core::ledger::read_all(&store.ledger_path(&group.group_id).expect("ledger path"))
             .expect("ledger");
@@ -284,6 +296,20 @@ async fn a_reaped_viewer_detaches_without_stopping_the_provider_job() {
     .expect("reconcile provider exit");
     assert!(item.stopped.load(std::sync::atomic::Ordering::Acquire));
     assert!(!item.running());
+    assert!(
+        delivery_owner(&saved).is_none(),
+        "a confirmed exit admits the saved pull"
+    );
+    assert!(
+        delivery_owner(&launch_group.actors[0]).is_some(),
+        "a pushed runtime retains its registration"
+    );
+    replacement.runtime = ActorRuntime::WebModel;
+    replacement.runner = cccc_contracts::RunnerKind::Headless;
+    assert!(
+        delivery_owner(&replacement).is_some(),
+        "a replacement cannot inherit the stop"
+    );
     // A retained registration can outlive its provider. The Web list must
     // follow the saved Web Model now, even when collaboration stays enabled.
     let list = |requested: bool| {

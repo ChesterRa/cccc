@@ -302,6 +302,75 @@ fn the_sender_hears_how_each_message_ended_once() {
 }
 
 #[test]
+fn stopping_a_deferred_worker_cannot_reopen_a_completed_pull() {
+    use crate::ops::runtime_delivery::DeliveryOutcome;
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let store = GroupStore::new(home.clone()).expect("store");
+    let mut group = store.create("pause after pull", "").expect("group");
+    let mut actor = Actor::new("peer1");
+    actor.runtime = ActorRuntime::WebModel;
+    actor.runner = cccc_contracts::RunnerKind::Headless;
+    group.actors.push(actor.clone());
+    group.running = true;
+    store.save(&group).expect("save");
+    let path = store.ledger_path(&group.group_id).expect("ledger");
+    let event = append_send(&path, &group.group_id, &actor.id, "deferred");
+    let job = DeliveryJob {
+        home: home.clone(),
+        group: group.clone(),
+        actor: actor.clone(),
+        event: event.clone(),
+        claimed: true,
+        transport: "managed_session",
+    };
+    append_job_state(&job, DeliveryOutcome::Claimed).expect("claim");
+    append_job_state(&job, DeliveryOutcome::Unsubmitted("waiting for input")).expect("defer");
+    let request = |op: &str, args: serde_json::Value| {
+        let response = crate::handle_request(
+            &home,
+            &cccc_contracts::DaemonRequest {
+                v: 1,
+                op: op.into(),
+                args: args.as_object().expect("args").clone(),
+            },
+        );
+        assert!(response.ok, "{response:?}");
+        response.result
+    };
+    let pull = || {
+        request(
+            "runtime_wait_next_turn",
+            json!({"group_id":group.group_id,"actor_id":actor.id}),
+        )
+    };
+    let turn = pull();
+    assert_eq!(turn["turn"]["event_ids"], json!([event.id]));
+    request(
+        "runtime_complete_turn",
+        json!({"group_id":group.group_id,"actor_id":actor.id,
+        "turn_id":turn["turn"]["turn_id"],"event_ids":[event.id]}),
+    );
+
+    // Resume the stale worker with the group paused so it can only settle
+    // the outstanding job on shutdown, never submit it.
+    let mut paused = group.clone();
+    paused.state = cccc_contracts::GroupState::Paused;
+    store.save(&paused).expect("pause");
+    assert_eq!(enqueue(job), Offer::Queued);
+    pause_group(&group.group_id);
+    store.save(&group).expect("resume");
+    let again = pull();
+    assert_eq!(
+        again["status"],
+        "idle",
+        "same event offered twice: {}",
+        again["turn"]["event_ids"] == turn["turn"]["event_ids"]
+    );
+    shutdown_group(&group.group_id);
+}
+
+#[test]
 fn scopeless_worker_records_failure_and_releases_claim() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
@@ -322,7 +391,7 @@ fn scopeless_worker_records_failure_and_releases_claim() {
         actor: actor.clone(),
         event: event.clone(),
         claimed: true,
-        transport: "pty",
+        transport: delivery_transport(&home, &group, &actor).expect("owner"),
     };
     let key = (group.group_id.clone(), actor.id.clone(), event.id.clone());
     in_flight().lock().expect("claims").insert(key.clone());
@@ -332,7 +401,7 @@ fn scopeless_worker_records_failure_and_releases_claim() {
         &actor.id,
         &actor.created_at,
         &event.id,
-        delivery_transport(&home, &group, &actor).expect("owner"),
+        job.transport,
         crate::ops::runtime_delivery::DeliveryOutcome::Claimed,
     )
     .expect("claim");
@@ -911,19 +980,20 @@ fn worker_shutdown_releases_claims_as_retryable_failures() {
         &event,
     )
     .expect("append source");
+    let transport = delivery_transport(&home, &group, &actor).expect("owner");
     crate::ops::runtime_delivery::append_state(
         &home,
         &group.group_id,
         &actor.id,
         &actor.created_at,
         &event.id,
-        delivery_transport(&home, &group, &actor).expect("owner"),
+        transport,
         crate::ops::runtime_delivery::DeliveryOutcome::Claimed,
     )
     .expect("claim");
 
     assert_eq!(
-        offer_delivery(&home, &group, &actor, &event, "pty", true, None),
+        offer_delivery(&home, &group, &actor, &event, transport, true, None),
         Offer::Queued
     );
     shutdown_actor(&group.group_id, &actor.id);
@@ -964,19 +1034,20 @@ fn work_a_switch_fence_refuses_is_given_back_before_the_fence_lifts() {
     )
     .expect("append source");
     // Claimed by a dispatch that passed its check just before the fence.
+    let transport = delivery_transport(&home, &group, &actor).expect("owner");
     crate::ops::runtime_delivery::append_state(
         &home,
         &group.group_id,
         &actor.id,
         &actor.created_at,
         &event.id,
-        delivery_transport(&home, &group, &actor).expect("owner"),
+        transport,
         crate::ops::runtime_delivery::DeliveryOutcome::Claimed,
     )
     .expect("claim");
     let fence = fence_actor(&group.group_id, &actor.id);
 
-    let offered = offer_delivery(&home, &group, &actor, &event, "pty", true, None);
+    let offered = offer_delivery(&home, &group, &actor, &event, transport, true, None);
     drop(fence);
 
     assert_eq!(offered, Offer::Held);

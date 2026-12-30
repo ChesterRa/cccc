@@ -242,7 +242,7 @@ fn prepare_member(
             {
                 return Ok(None);
             }
-            let owner = delivery_owner(&group.group_id, actor_id).map_err(OpError::io)?;
+            let owner = delivery_owner(&group.group_id, actor).map_err(OpError::io)?;
             if (!configured_for_push(actor)
                 && !owner
                     .as_ref()

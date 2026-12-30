@@ -783,25 +783,44 @@ pub(crate) fn registered_running(group_id: &str, actor_id: &str) -> Option<bool>
     lookup(&(group_id.to_owned(), actor_id.to_owned())).map(|item| item.running())
 }
 
-/// The registered session's generation, and whether it is running.
+#[cfg(test)]
 pub(crate) fn registered_generation(group_id: &str, actor_id: &str) -> Option<(String, bool)> {
-    match crate::session_owner::snapshot(group_id, actor_id) {
-        Ok(Some(snapshot)) => {
-            return snapshot.owner.and_then(|owner| match owner.identity {
-                super::super::actor_runtime::OwnerIdentity::Managed {
-                    generation: Some(generation),
-                } => Some((
-                    generation,
-                    owner.state == super::super::actor_runtime::OwnerState::Running,
-                )),
-                _ => None,
-            });
-        }
-        Err(_) => return None,
-        Ok(None) => {}
+    use super::super::actor_runtime::{OwnerIdentity, OwnerState, registered_owner};
+    let owner = registered_owner(group_id, actor_id).ok()??;
+    match owner.identity {
+        OwnerIdentity::Managed {
+            generation: Some(generation),
+        } => Some((generation, owner.state == OwnerState::Running)),
+        _ => None,
     }
-    let item = lookup(&(group_id.to_owned(), actor_id.to_owned()))?;
-    Some((item.managed.generation().to_owned(), item.running()))
+}
+
+pub(crate) struct LocalRegistration {
+    pub generation: String,
+    pub running: bool,
+    pub stopped_actor_generation: Option<String>,
+}
+
+/// Read one session even if a replacement is registered during the lookup.
+/// A disconnected provider alone is not evidence of a confirmed stop.
+pub(crate) fn local_registration(
+    group_id: &str,
+    actor_id: &str,
+) -> io::Result<Option<LocalRegistration>> {
+    let key = (group_id.to_owned(), actor_id.to_owned());
+    let item = sessions()
+        .read()
+        .map_err(|_| poisoned())?
+        .get(&key)
+        .cloned();
+    Ok(item.map(|item| LocalRegistration {
+        generation: item.managed.generation().to_owned(),
+        running: item.running(),
+        stopped_actor_generation: item
+            .stopped
+            .load(std::sync::atomic::Ordering::Acquire)
+            .then(|| item.workspace.actor_generation.clone()),
+    }))
 }
 
 /// A managed viewer belongs to the running provider, even if the next launch

@@ -352,7 +352,7 @@ fn entering_a_web_model_starts_nothing_and_waits_for_its_connection() {
     assert!(actor.enabled);
     assert!(actor.command.is_empty());
     assert!(
-        crate::ops::actor_runtime::delivery_owner(&fixture.group_id, "x")
+        crate::ops::actor_runtime::delivery_owner(&fixture.group_id, &fixture.actor())
             .expect("owner")
             .is_none()
     );

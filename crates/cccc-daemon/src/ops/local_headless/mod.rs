@@ -25,6 +25,8 @@ pub(crate) use events::append as append_event;
 pub(crate) use events::contains_dedupe as contains_event_dedupe;
 pub(crate) use notice_gate::held_batch;
 pub(super) use output::journal_private_values;
+#[cfg(test)]
+pub(crate) use supervisor::registered_generation;
 pub(crate) use supervisor::{legacy_codex_server, precheck_config};
 pub(crate) use supervisor::{start_deepseek, submit_prepared};
 
@@ -36,7 +38,7 @@ pub(crate) use supervisor::{
     cancel_turn, respond_interaction, respond_permission, structured_state,
 };
 pub(crate) use supervisor::{
-    has_managed_pty, pauses_after_confirmation, registered_generation, registered_running,
+    has_managed_pty, local_registration, pauses_after_confirmation, registered_running,
     registered_workspace,
 };
 

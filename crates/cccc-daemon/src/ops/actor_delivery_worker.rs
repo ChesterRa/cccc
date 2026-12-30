@@ -8,10 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::ops::actor_delivery::{
-    CompletedDelivery, DeliveryJob, append_job_state, complete_job, finish_job, tell_sender,
+    CompletedDelivery, DeliveryJob, append_job_state, complete_job, finish_job, return_claim,
+    tell_sender,
 };
 use crate::ops::actor_runtime;
-use crate::ops::runtime_delivery::DeliveryReason;
+use crate::ops::runtime_delivery::{DeliveryReason, OwnerAcknowledgement};
 use crate::ops::runtime_session::decision::Conflict;
 
 const PREAMBLE_DELAY: Duration = Duration::from_millis(500);
@@ -141,19 +142,13 @@ pub(super) fn process_batch_tracked(
     // the switch has written its handoff, nothing reaches the new owner: the
     // work goes back unsubmitted and follows the handoff once it is written.
     if cccc_core::runtime_switches::pending_for(&current_group, &current_actor).is_some() {
-        for job in jobs.drain(..) {
-            if job.claimed {
-                finish_job(
-                    &job,
-                    CompletedDelivery::Unsubmitted(
-                        "held until the member's runtime switch is completed".into(),
-                    ),
-                );
-            } else {
-                super::actor_delivery::release_in_flight(&job);
-            }
-        }
-        return BatchOutcome::Delivered;
+        return give_back(jobs, |job| {
+            job.claimed.then(|| {
+                CompletedDelivery::Unsubmitted(
+                    "held until the member's runtime switch is completed".into(),
+                )
+            })
+        });
     }
     // A later Mail read cannot turn a DeepSeek attempt into "never sent";
     // retain it for fact settlement before considering another submission.
@@ -198,8 +193,7 @@ pub(super) fn process_batch_tracked(
                     false
                 }
             });
-            return_to_queue(jobs, attempted, "its runtime was retired");
-            return BatchOutcome::Delivered;
+            return return_to_queue(jobs, attempted, "its runtime was retired");
         }
         Ok(None) => {}
         Err(_) => return BatchOutcome::Retry,
@@ -218,8 +212,7 @@ pub(super) fn process_batch_tracked(
         return BatchOutcome::Retry;
     }
     // What runs now takes the work, whatever was saved for the next launch.
-    let observe_owner =
-        || actor_runtime::delivery_owner(&current_group.group_id, &current_actor.id);
+    let observe_owner = || actor_runtime::delivery_owner(&current_group.group_id, &current_actor);
     let owner = match target
         .as_ref()
         .map_or_else(observe_owner, |target| target.observe(observe_owner))
@@ -244,7 +237,9 @@ pub(super) fn process_batch_tracked(
         owner.as_ref(),
     );
     if jobs.iter().any(|job| job.transport != transport) {
-        return_to_queue(jobs, attempted, "its owner stopped");
+        if return_to_queue(jobs, attempted, "its owner stopped") == BatchOutcome::Retry {
+            return BatchOutcome::Retry;
+        }
         refill_released_jobs(&job.home, &current_group, &current_actor);
         return BatchOutcome::Delivered;
     }
@@ -651,27 +646,46 @@ fn process_owned_pty_batch(
     }
 }
 
-/// The owner that took this work is gone. The next owner claims what was never
-/// written; a handoff that may have been written stays for review, like any other
-/// replaced owner's.
-fn return_to_queue(jobs: &mut Vec<DeliveryJob>, attempted: &HashSet<String>, reason: &str) {
-    for job in jobs.drain(..) {
-        if attempted.contains(&job.event.id) {
-            finish_job(
-                &job,
-                CompletedDelivery::Ambiguous(
-                    format!("{reason} while this delivery was being submitted").into(),
-                ),
-            );
-        } else {
-            finish_job(
-                &job,
-                CompletedDelivery::Unsubmitted(
-                    format!("{reason} before this delivery was submitted").into(),
-                ),
-            );
+/// Leave only the jobs whose current claim could not be checked for retry.
+fn give_back(
+    jobs: &mut Vec<DeliveryJob>,
+    outcome: impl Fn(&DeliveryJob) -> Option<CompletedDelivery>,
+) -> BatchOutcome {
+    jobs.retain(|job| {
+        let Some(result) = outcome(job) else {
+            super::actor_delivery::release_in_flight(job);
+            return false;
+        };
+        if let Err(error) = return_claim(job, result, OwnerAcknowledgement::KnownAttempt) {
+            tracing::warn!(%error, event_id = %job.event.id, "cannot verify deferred delivery claim");
+            return true;
         }
+        false
+    });
+    if jobs.is_empty() {
+        BatchOutcome::Delivered
+    } else {
+        BatchOutcome::Retry
     }
+}
+
+/// Give back only work known never written. An uncertain handoff stays for review.
+fn return_to_queue(
+    jobs: &mut Vec<DeliveryJob>,
+    attempted: &HashSet<String>,
+    reason: &str,
+) -> BatchOutcome {
+    give_back(jobs, |job| {
+        Some(if attempted.contains(&job.event.id) {
+            CompletedDelivery::Ambiguous(
+                format!("{reason} while this delivery was being submitted").into(),
+            )
+        } else {
+            CompletedDelivery::Unsubmitted(
+                format!("{reason} before this delivery was submitted").into(),
+            )
+        })
+    })
 }
 
 fn refill_released_jobs(home: &cccc_core::HomeLayout, group: &cccc_core::GroupDoc, actor: &Actor) {
@@ -996,7 +1010,11 @@ fn refresh_claims(
             Ok(state) => state,
             Err(_) => return false,
         };
-        if state.as_ref().is_some_and(|(state, _)| state == "claimed") && job.claimed {
+        if state
+            .as_ref()
+            .is_some_and(|(state, channel)| state == "claimed" && channel == job.transport)
+            && job.claimed
+        {
             index += 1;
             continue;
         }
@@ -1069,7 +1087,9 @@ fn settle_deepseek_attempts(
             Ok(RetainedDelivery::Accepted(evidence)) => complete_job(&jobs.remove(0), evidence),
             Ok(RetainedDelivery::Unsubmitted) => {
                 attempted.remove(&job.event.id);
-                return_to_queue(jobs, attempted, "its owner stopped");
+                if return_to_queue(jobs, attempted, "its owner stopped") == BatchOutcome::Retry {
+                    return Some(BatchOutcome::Retry);
+                }
                 refill_released_jobs(home, group, actor);
                 return Some(BatchOutcome::Delivered);
             }
@@ -1275,7 +1295,7 @@ pub(super) fn merges_batches(job: &DeliveryJob) -> bool {
     if !job.actor.external_session_id.is_empty() {
         return false;
     }
-    let observe = || actor_runtime::delivery_owner(&job.group.group_id, &job.actor.id);
+    let observe = || actor_runtime::delivery_owner(&job.group.group_id, &job.actor);
     let owner = crate::session_owner::running_target(&job.home, &job.group.group_id, &job.actor)
         .and_then(|target| {
             target
@@ -2058,12 +2078,33 @@ mod tests {
 
     #[test]
     fn work_left_by_a_terminal_returns_to_a_saved_pull_on_its_own_channel() {
+        work_left_for_pull("pty", true);
+    }
+
+    #[test]
+    fn a_managed_handoff_only_returns_work_known_never_submitted() {
+        work_left_for_pull("managed_session", true);
+    }
+
+    #[test]
+    fn a_late_terminal_worker_cannot_block_completion_of_a_pulled_turn() {
+        work_left_for_pull("pty", false);
+    }
+
+    #[test]
+    fn a_late_managed_worker_cannot_block_completion_of_a_pulled_turn() {
+        work_left_for_pull("managed_session", false);
+    }
+
+    fn work_left_for_pull(transport: &'static str, complete_first: bool) {
         let temp = tempfile::tempdir().expect("tempdir");
         let home = cccc_core::HomeLayout::from_path(temp.path().join("home")).expect("home");
         let store = GroupStore::new(home.clone()).expect("store");
         let mut group = store.create("saved pull", "").expect("group");
         let mut actor = Actor::new("peer1");
         actor.runtime = ActorRuntime::WebModel;
+        actor.runner = cccc_contracts::RunnerKind::Headless;
+        group.running = true;
         group.actors.push(actor.clone());
         store.save(&group).expect("save group");
         let ledger_path = store.ledger_path(&group.group_id).expect("ledger path");
@@ -2075,7 +2116,7 @@ mod tests {
                 .cloned()
                 .expect("event data");
             cccc_core::ledger::append(&ledger_path, &event).expect("event");
-            crate::ops::runtime_delivery::claim(&home, &group, &actor, &event.id, "pty", false)
+            crate::ops::runtime_delivery::claim(&home, &group, &actor, &event.id, transport, false)
                 .expect("claim");
             DeliveryJob {
                 home: home.clone(),
@@ -2083,9 +2124,138 @@ mod tests {
                 actor: actor.clone(),
                 event,
                 claimed: true,
-                transport: "pty",
+                transport,
             }
         };
+        let request = |op: &str, extra: serde_json::Value| {
+            let mut args = serde_json::json!({
+                "group_id": group.group_id, "actor_id": actor.id, "by": actor.id,
+            });
+            args.as_object_mut()
+                .expect("args")
+                .extend(extra.as_object().expect("fields").clone());
+            let response = crate::handle_request(
+                &home,
+                &cccc_contracts::DaemonRequest {
+                    v: 1,
+                    op: op.into(),
+                    args: args.as_object().expect("args").clone(),
+                },
+            );
+            assert!(response.ok, "{response:?}");
+            response.result
+        };
+        let pull = || {
+            request(
+                "runtime_wait_next_turn",
+                serde_json::json!({"transport":"web_model_pull"}),
+            )
+        };
+
+        // The controller can prove non-submission while the worker still
+        // holds the job for retry. Wake it either side of turn completion.
+        let deferred_job = || {
+            let late = job("deferred before input");
+            crate::ops::runtime_delivery::append_state(
+                &home,
+                &group.group_id,
+                &actor.id,
+                &actor.created_at,
+                &late.event.id,
+                transport,
+                crate::ops::runtime_delivery::DeliveryOutcome::Unsubmitted("waiting for input"),
+            )
+            .expect("deferred");
+            late
+        };
+        let late = deferred_job();
+        let taken = pull();
+        assert_eq!(taken["status"], "work_available");
+        assert_eq!(
+            taken["turn"]["event_ids"],
+            serde_json::json!([late.event.id])
+        );
+        let complete = || {
+            request(
+                "runtime_complete_turn",
+                serde_json::json!({
+                    "turn_id": taken["turn"]["turn_id"], "event_ids": taken["turn"]["event_ids"],
+                }),
+            )
+        };
+        if complete_first {
+            complete();
+        }
+        let mut deferred = vec![late.clone()];
+        assert_eq!(
+            process_batch(&mut deferred, &mut String::new(), &AtomicBool::new(false)),
+            BatchOutcome::Delivered
+        );
+        assert!(deferred.is_empty());
+        if !complete_first {
+            complete();
+        }
+        let next = pull();
+        assert_eq!(
+            next["status"],
+            "idle",
+            "same event offered twice: {}",
+            next["turn"]["event_ids"] == taken["turn"]["event_ids"]
+        );
+
+        if !complete_first && transport == "managed_session" {
+            // A browser claims before it submits. The old job must not
+            // replace even that intermediate receipt on another channel.
+            let staged = job("waiting for viewer");
+            let mut held = vec![staged.clone()];
+            assert_eq!(
+                settle_managed_batch(
+                    &mut held,
+                    crate::ops::local_headless::BatchSubmission::ViewerHeld
+                ),
+                BatchOutcome::Retry
+            );
+            assert!(!held[0].claimed);
+            let browser = request(
+                "runtime_wait_next_turn",
+                serde_json::json!({"transport":"web_model_browser"}),
+            );
+            assert_eq!(
+                browser["turn"]["event_ids"],
+                serde_json::json!([staged.event.id])
+            );
+            let mut stale = vec![staged.clone()];
+            assert!(refresh_claims(&mut stale, &group, &actor, true));
+            assert!(
+                stale.is_empty(),
+                "a browser claim is not the worker's claim"
+            );
+            assert_eq!(
+                process_batch(&mut held, &mut String::new(), &AtomicBool::new(false)),
+                BatchOutcome::Delivered
+            );
+            assert_eq!(
+                crate::ops::runtime_delivery::latest_state(
+                    &home,
+                    &group.group_id,
+                    &actor.id,
+                    &staged.event.id
+                )
+                .expect("browser claim"),
+                Some(("claimed".into(), "web_model_browser".into()))
+            );
+            return;
+        }
+
+        // If no pull beat the worker, the existing retryable failure
+        // already puts the source back in the queue. Do not append another.
+        let unclaimed = deferred_job();
+        let mut queued = vec![unclaimed.clone()];
+        assert_eq!(
+            process_batch(&mut queued, &mut String::new(), &AtomicBool::new(false)),
+            BatchOutcome::Delivered
+        );
+        assert!(queued.is_empty());
         let never_written = job("never written");
         let maybe_written = job("maybe written");
         let mut attempted = HashSet::from([maybe_written.event.id.clone()]);
@@ -2113,17 +2283,61 @@ mod tests {
             .expect("delivery state")
             .expect("settled")
         };
-        assert_eq!(settled(&never_written).1, "pty");
+        assert_eq!(
+            settled(&never_written),
+            ("failed".to_owned(), transport.to_owned())
+        );
         assert_eq!(
             settled(&maybe_written),
-            ("ambiguous".to_owned(), "pty".to_owned())
+            ("ambiguous".to_owned(), transport.to_owned())
         );
         // Only what was never written is offered to the next pull.
         let pending = crate::ops::runtime_delivery::pending_sources(&home, &group, &actor, 10)
             .expect("pending work");
         assert_eq!(
             pending.iter().map(|event| &event.id).collect::<Vec<_>>(),
-            [&never_written.event.id]
+            [&unclaimed.event.id, &never_written.event.id]
+        );
+
+        let first = pull();
+        assert_eq!(first["status"], "work_available");
+        assert_eq!(
+            first["turn"]["event_ids"],
+            serde_json::json!([unclaimed.event.id, never_written.event.id])
+        );
+        assert_eq!(pull()["status"], "turn_in_progress");
+        let ledger = cccc_core::ledger::read_all(&ledger_path).expect("receipts");
+        let history = |job: &DeliveryJob| {
+            ledger
+                .iter()
+                .filter(|event| {
+                    event.kind == "runtime.delivery"
+                        && event.data["source_event_id"] == job.event.id
+                })
+                .map(|event| {
+                    (
+                        event.data["transport"]
+                            .as_str()
+                            .expect("delivery transport"),
+                        event.data["state"].as_str().expect("delivery state"),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(history(&late), history(&never_written));
+        assert_eq!(history(&unclaimed), history(&never_written));
+        assert_eq!(
+            history(&never_written),
+            [
+                (transport, "claimed"),
+                (transport, "failed"),
+                ("web_model_pull", "claimed"),
+                ("web_model_pull", "accepted")
+            ]
+        );
+        assert_eq!(
+            history(&maybe_written),
+            [(transport, "claimed"), (transport, "ambiguous")]
         );
     }
 

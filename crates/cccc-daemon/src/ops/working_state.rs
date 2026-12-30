@@ -3,11 +3,13 @@ use cccc_contracts::{Actor, ActorRuntime, RunnerKind};
 use cccc_core::{GroupDoc, HomeLayout};
 use serde_json::{Map, Value, json};
 
-use super::actor_runtime::{OwnerIdentity, OwnerState, RegisteredOwner, delivery_owner};
+use super::actor_runtime::{
+    OwnerIdentity, OwnerState, RegisteredOwner, delivery_owner, registered_owner,
+};
 
 fn live_primary_terminal(group_id: &str, actor_id: &str) -> bool {
     matches!(
-        delivery_owner(group_id, actor_id),
+        registered_owner(group_id, actor_id),
         Ok(Some(RegisteredOwner {
             identity: OwnerIdentity::Pty { .. },
             state: OwnerState::Running,
@@ -455,7 +457,7 @@ fn state_fields(
         && actor.runtime.is_web_model()
         // A push session started before the Actor was saved as a Web Model
         // keeps serving it, and its turns are not CCCC's to report.
-        && delivery_owner(group_id, &actor.id).is_ok_and(|owner| owner.is_none())
+        && delivery_owner(group_id, actor).is_ok_and(|owner| owner.is_none())
     {
         web_model_turn_state(home, group, actor)
     } else if runner_effective == "headless" {
