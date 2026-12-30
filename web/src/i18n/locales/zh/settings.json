@@ -1154,7 +1154,7 @@
     "title": "消息路由",
     "description": "配置未选择明确收件人时的消息路由方式。",
     "defaultRecipient": "默认收件人",
-    "defaultRecipientDescription": "当 <0>to</0> 为空时应用（Web 发送无收件人、IM <0>/send</0> 无 <0>@targets</0>、MCP/CLI/SDK 无 <0>to</0>）。",
+    "defaultRecipientDescription": "从网页、MCP、CLI 或 SDK 发普通消息时，没选收件人就按这里的设置发送。「发送 + 回复」、IM 普通消息和 IM <0>/send</0> 没指定收件人时都发给领班。",
     "foremanOnly": "仅发送给领班",
     "broadcastAll": "广播给所有已启用的智能体",
     "tip": "提示：使用明确的收件人以确保路由准确。",

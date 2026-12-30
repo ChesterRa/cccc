@@ -994,19 +994,6 @@ export function ChatComposer({
   }, [held, onHoldChange, selectedGroupId]);
   const visibleUnavailableRecipients =
     selectedGroupActorsHydrating || recipientActorsBusy ? [] : unavailableRecipients;
-  // Delivery to a member on a retired runtime is on hold; say so where the recipients are
-  // chosen, with the way to switch. With no recipient chosen, the message goes to the Foreman.
-  const retiredRecipients = useMemo(() => {
-    if (thread || (destGroupId && destGroupId !== selectedGroupId)) return [];
-    const toForeman = toTokens.length === 0 || toTokens.includes("@foreman");
-    return actors.filter(
-      (actor) =>
-        actor.runtime_retired === true &&
-        (toTokens.includes(actor.id) ||
-          toTokens.includes("@all") ||
-          (actor.role === "foreman" ? toForeman : toTokens.includes("@peers"))),
-    );
-  }, [actors, destGroupId, selectedGroupId, thread, toTokens]);
   const defaultRecipient = composerDefaultRecipient({
     defaultSendTo,
     ordinaryMessage:
@@ -1015,6 +1002,20 @@ export function ChatComposer({
     hasMembers: actors.length > 0,
     hasRecipients: toTokens.length > 0 || unavailableRecipients.length > 0,
   });
+  // Delivery to a member on a retired runtime is on hold; say so where the recipients are
+  // chosen, with the way to switch. With no recipient chosen, the message goes to this Group's
+  // default, which the composer marks; while that default is not known, nobody is guessed.
+  const retiredRecipients = useMemo(() => {
+    if (thread || (destGroupId && destGroupId !== selectedGroupId)) return [];
+    const to = toTokens.length > 0 ? toTokens : defaultRecipient ? [defaultRecipient] : [];
+    return actors.filter(
+      (actor) =>
+        actor.runtime_retired === true &&
+        (to.includes(actor.id) ||
+          to.includes("@all") ||
+          to.includes(actor.role === "foreman" ? "@foreman" : "@peers")),
+    );
+  }, [actors, defaultRecipient, destGroupId, selectedGroupId, thread, toTokens]);
   const recipientTitles = thread
     ? []
     : [

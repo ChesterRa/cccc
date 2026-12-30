@@ -1157,7 +1157,7 @@
     "title": "メッセージルーティング",
     "description": "明示的な受信者が選択されていない場合にメッセージをルーティングする方法を構成します。",
     "defaultRecipient": "デフォルトの受信者",
-    "defaultRecipientDescription": "<0>to</0> が空の場合に適用されます (受信者なしの Web 送信、<0>@targets</0> なしの IM <0>/send</0>、<0>to</0> なしの MCP/CLI/SDK)。",
+    "defaultRecipientDescription": "Web、MCP、CLI、SDK から宛先を指定せずに通常のメッセージを送るときに適用されます。「送信 + 返信」、IM の通常のメッセージ、IM の <0>/send</0> は、宛先を省略するとフォアマンに届きます。",
     "foremanOnly": "フォアマンにのみ送信",
     "broadcastAll": "有効なすべてのエージェントにブロードキャストする",
     "tip": "ヒント： 明確なルーティングには、明示的な受信者を使用します。",

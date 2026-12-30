@@ -328,7 +328,11 @@ it("ignores metadata from a closed editor when it is subsequently reopened as a 
   expect(dialog().textContent).not.toContain("A_KEY");
 });
 
-it("closes from outside only while nothing in the editor has changed", async () => {
+it("lets Escape and outside clicks close only an unchanged editor", async () => {
+  const escape = () =>
+    act(async () => {
+      dialog().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
   const outside = () =>
     act(async () => {
       dialog()
@@ -341,12 +345,14 @@ it("closes from outside only while nothing in the editor has changed", async () 
 
   await render("A", 2);
   await input("DRAFT_SETTING=synthetic");
+  await escape();
+  expect(dialog().querySelector("textarea")!.value).toBe("DRAFT_SETTING=synthetic");
   await outside();
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 
   // A request that replaces the open editor starts a new unchanged baseline.
   await render("B", 3);
-  await outside();
+  await escape();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 
   await render("C", 4);
@@ -358,6 +364,8 @@ it("closes from outside only while nothing in the editor has changed", async () 
     );
     name.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  await escape();
+  expect(dialog().querySelector("input")!.value).toBe("Renamed");
   await outside();
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 });

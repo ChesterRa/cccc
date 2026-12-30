@@ -145,8 +145,8 @@ export function ActorProfilesTab({
   const [duplicateSourceProfileId, setDuplicateSourceProfileId] = useState("");
   const [sessionUserId, setSessionUserId] = useState("");
   // The editor as it opened, set in the same update as the editor. Closing discards
-  // edits and typed secrets, so a click outside closes only an unchanged editor; a
-  // changed one closes by its key or Esc.
+  // edits and typed secrets, so a click outside or Esc closes only an unchanged editor; a
+  // changed one closes by its close key or Cancel.
   const [editorBaseline, setEditorBaseline] = useState("");
   const editorChanged =
     JSON.stringify(editor) !== editorBaseline ||
@@ -224,7 +224,9 @@ export function ActorProfilesTab({
     setEditorOpen(false);
     onEditorClose?.();
   };
-  const { modalRef: editorRef } = useModalA11y(editorOpen, closeEditor);
+  const { modalRef: editorRef } = useModalA11y(editorOpen, () => {
+    if (!editorChanged) closeEditor();
+  });
 
   const editorModal = editorOpen ? (
     <div

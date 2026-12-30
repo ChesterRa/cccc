@@ -159,6 +159,9 @@ it.each(["before", "after", "hidden"])(
 
 it.each([
   ["HTTP_ERROR", 504, true],
+  // A proxy's 4xx page reads like a lost answer, but the page does not look for the event.
+  ["HTTP_ERROR", 413, false],
+  ["PARSE_ERROR", undefined, true],
   ["permission_denied", 403, false],
 ] as const)(
   "reconciles an ambiguous gateway failure but respects a refusal (%s)",

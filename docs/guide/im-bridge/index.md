@@ -36,7 +36,7 @@ Once authorized, these commands work across platforms:
 
 | Command | Description |
 |---------|-------------|
-| `/send <message>` | Send to foreman (default) |
+| `/send <message>` | Send to the foreman, even if the group defaults to broadcast |
 | `/send @<actor> <message>` | Send to specific agent |
 | `/send @all <message>` | Send to all agents |
 | `/send @peers <message>` | Send to non-foreman agents |
@@ -46,8 +46,12 @@ Once authorized, these commands work across platforms:
 | `/pause` | Pause delivery for this chat or thread |
 | `/resume` | Resume delivery for this chat or thread |
 | `/verbose [on\|off]` | Enable verbose delivery, or disable it with `off` |
-| `/relay all\|mentions\|to_user_only` | Choose all outbound traffic, normal user-facing traffic, or only explicitly user-addressed messages |
+| `/relay all\|mentions\|to_user_only` | Choose which messages the bridge forwards to this chat |
 | `/help` | Show help |
+
+`to_user_only` forwards messages addressed to you or to `@all`.
+`mentions` also forwards messages with no listed recipient.
+`all` includes conversations between agents.
 
 `/verbose on` selects `all`. `/verbose off` returns `all` to `mentions` and
 preserves the quieter `to_user_only` selection. Each chat's forwarding choice in

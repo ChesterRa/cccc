@@ -26,7 +26,11 @@ export function formatSendMessageError(args: {
 }): string {
   const code = String(args.code || "").trim();
   const message = String(args.message || "").trim();
-  if (isSendResultUnknown(code)) {
+  // An answer that is not CCCC's own, such as a proxy's error page, says nothing certain about
+  // the message. A send with an attachment already reads it this way; a plain send used to
+  // show the page's status line and markup. This is the wording only: whether the ledger is
+  // checked for the message stays with the caller.
+  if (isSendResultUnknown(code) || code === "HTTP_ERROR") {
     return args.t("sendResultUnknown");
   }
   if (code === "attachment_too_large") return args.t("attachmentsTooLarge");

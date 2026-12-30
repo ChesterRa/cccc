@@ -42,3 +42,24 @@ it("routes mapped daemon errors through formatDaemonError while preserving origi
   expect(formatted).not.toContain("No recipients remain");
   expect(formatted).toContain("（no_enabled_recipients）");
 });
+
+it("reads a proxy's error page the same for a plain send as for one with an attachment", () => {
+  const t = (key: string) => key;
+  // What the two request paths hand back for the same 404 or 413 page.
+  const plain = formatSendMessageError({
+    code: "HTTP_ERROR",
+    message: "Server returned 413 Payload Too Large: <html>local test response</html>",
+    t,
+  });
+  const withAttachment = formatSendMessageError({
+    code: "PARSE_ERROR",
+    message: "Invalid JSON response: <html>local test response</html>",
+    t,
+  });
+  expect(plain).toBe("sendResultUnknown");
+  expect(plain).toBe(withAttachment);
+  // A refusal CCCC itself reports keeps its own words.
+  expect(
+    formatSendMessageError({ code: "permission_denied", message: "Not allowed", t }),
+  ).toContain("Not allowed");
+});

@@ -141,7 +141,10 @@ fn inbound_decision_blocking_for_thread(
                 },
             ),
             Err(()) => InboundDecision::Reply(
-                "Usage: /relay all|mentions|to_user_only\n`all` relays every group message, `mentions` relays messages addressed to you or broadcast, `to_user_only` relays only messages addressed to you."
+                "Usage: /relay all|mentions|to_user_only\n\
+                 `to_user_only` forwards messages addressed to you or to `@all`. \
+                 `mentions` also forwards messages with no listed recipient. \
+                 `all` includes conversations between agents."
                     .into(),
             ),
         },

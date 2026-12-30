@@ -1157,7 +1157,7 @@
     "title": "Messaging",
     "description": "Configure how messages are routed when no explicit recipient is selected.",
     "defaultRecipient": "Default Recipient",
-    "defaultRecipientDescription": "Applies when <0>to</0> is empty (Web send with no recipients, IM <0>/send</0> with no <0>@targets</0>, MCP/CLI/SDK without <0>to</0>).",
+    "defaultRecipientDescription": "Applies to ordinary messages sent without recipients from the Web, MCP, CLI or SDK. With no recipient, Send + Reply, plain IM messages and IM <0>/send</0> go to the foreman.",
     "foremanOnly": "Send to foreman only",
     "broadcastAll": "Broadcast to all enabled agents",
     "tip": "Tip: Use explicit recipients for unambiguous routing.",

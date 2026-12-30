@@ -30,8 +30,10 @@ function Harness({
   unavailableRecipients = [],
   sendInFlight = false,
   actors = [],
+  defaultSendTo,
 }: {
   actors?: Actor[];
+  defaultSendTo?: "foreman" | "broadcast";
   mode?: "send" | "request_reply" | "mail";
   initialTokens?: string[];
   replyTarget?: ReplyTarget;
@@ -51,6 +53,7 @@ function Harness({
       destGroupId="g"
       setDestGroupId={noop}
       composerGroupSettled
+      defaultSendTo={defaultSendTo}
       busy=""
       sendInFlight={sendInFlight}
       replyTarget={replyTarget}
@@ -468,8 +471,10 @@ it("names a retired recipient under the recipients and opens its settings", asyn
   document.body.append(host);
   const root = createRoot(host);
   try {
-    // No recipient reaches the Foreman, which is retired.
-    await act(async () => root.render(<Harness actors={[foreman, peer]} />));
+    // No recipient reaches the Foreman, which is retired, in a Group that defaults to it.
+    await act(async () =>
+      root.render(<Harness actors={[foreman, peer]} defaultSendTo="foreman" />),
+    );
     const notice = host.querySelector("[data-composer-retired-recipients]");
     expect(notice?.textContent).toContain("retiredRecipients");
     await act(async () => notice!.querySelector("button")!.click());
@@ -477,6 +482,33 @@ it("names a retired recipient under the recipients and opens its settings", asyn
     await act(async () =>
       root.render(<Harness key="peer" actors={[foreman, peer]} initialTokens={["peer"]} />),
     );
+    expect(host.querySelector("[data-composer-retired-recipients]")).toBeNull();
+    // A broadcast Group sends an unaddressed message to everyone, a retired peer included,
+    // the same as choosing @all by hand.
+    const retiredPeer = { ...peer, runtime: "cursor", runtime_retired: true } as Actor;
+    const lead = { id: "lead", title: "Lead", role: "foreman", runtime: "codex" } as Actor;
+    for (const tokens of [[], ["@all"]]) {
+      await act(async () =>
+        root.render(
+          <Harness
+            key={`broadcast-${tokens.length}`}
+            actors={[lead, retiredPeer]}
+            defaultSendTo="broadcast"
+            initialTokens={tokens}
+          />,
+        ),
+      );
+      expect(host.querySelector("[data-composer-retired-recipients]")?.textContent).toContain(
+        "retiredRecipients",
+      );
+    }
+    // In a Group that defaults to the Foreman the same peer is not reached.
+    await act(async () =>
+      root.render(<Harness key="to-lead" actors={[lead, retiredPeer]} defaultSendTo="foreman" />),
+    );
+    expect(host.querySelector("[data-composer-retired-recipients]")).toBeNull();
+    // Before the Group's default is known, nobody is guessed.
+    await act(async () => root.render(<Harness key="unknown" actors={[foreman, peer]} />));
     expect(host.querySelector("[data-composer-retired-recipients]")).toBeNull();
   } finally {
     await act(async () => root.unmount());
