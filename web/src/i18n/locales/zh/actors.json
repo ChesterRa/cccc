@@ -319,6 +319,7 @@
   "profileControlsRuntimeFields": "运行时和命令由 runtime profile 控制。如需编辑请先转为自定义。",
   "linkedSecretsHint": "密钥由已关联的 runtime profile 管理，请到“设置 > 整个实例 > 智能体配置库”中编辑。",
   "connectionLost": "连接已断开",
+  "exhibitTerminalDisabled": "这个展示页没有开放终端。",
   "connectionLostDescription": "终端连接失败。智能体进程可能已停止或服务器不可达。",
   "connectionRejectedHint": "如果持续重连失败，请检查 Web 登录会话以及反向代理的 Origin 转发头。",
   "reconnect": "重新连接",

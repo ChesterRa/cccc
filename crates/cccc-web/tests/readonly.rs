@@ -31,6 +31,57 @@ async fn exhibit_mode_rejects_writes_with_stable_error() {
 }
 
 #[tokio::test]
+async fn exhibit_mode_does_not_serve_developer_diagnostics() {
+    let (_temp, home) = home();
+    let app = auth_support::authenticated_app_with_mode(home, cccc_web::WebMode::Exhibit);
+    for path in [
+        "/api/v1/debug/snapshot?group_id=g_one",
+        "/api/v1/debug/tail_logs?component=daemon",
+    ] {
+        let response = app
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).expect("request"))
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let payload: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(payload["error"]["code"], "read_only", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn exhibit_without_terminal_access_rejects_both_transcript_reads_before_dispatch() {
+    let (_temp, home) = home();
+    let app = auth_support::authenticated_app_with_mode(home, cccc_web::WebMode::Exhibit);
+    for read in ["tail", "history"] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/v1/groups/g_one/terminal/{read}?actor_id=one"))
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let payload: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(payload["error"]["code"], "read_only_terminal");
+    }
+}
+
+#[tokio::test]
 async fn normal_mode_does_not_apply_read_only_guard() {
     let (_temp, home) = home();
     let response = auth_support::authenticated_app_with_mode(home, cccc_web::WebMode::Normal)

@@ -764,6 +764,7 @@ cccc mcp                           # Start MCP server (stdio mode)
 | `CCCC_WEB_PORT` | saved setting, then `8848` | Web UI port; `--port` overrides both |
 | `CCCC_WEB_MODE` | `normal` | Set to `exhibit` for a read-only Web UI |
 | `CCCC_WEB_READONLY` | unset | Truthy value also enables read-only exhibit mode |
+| `CCCC_WEB_EXHIBIT_ALLOW_TERMINAL` | unset | Set to `1` to let exhibit visitors view live agent terminals and saved terminal output |
 
 `CCCC_HOME`, `CCCC_GROUP_ID` and `CCCC_ACTOR_ID` reserve two exact values each
 as an MCP placeholder that a runtime could not fill, such as `${env:CCCC_HOME}`

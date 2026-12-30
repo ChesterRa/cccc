@@ -102,6 +102,68 @@ const EMPTY_STREAMING_EVENTS: LedgerEvent[] = [];
 const STOPPED_TAIL_FETCH_DELAY_MS = 350;
 const STOPPED_ACTOR_STATUS_REFRESH_MS = 3000;
 
+function StoppedTerminalOutput({
+  groupId,
+  actorId,
+  workingState,
+}: {
+  groupId: string;
+  actorId: string;
+  workingState?: string;
+}) {
+  const { t } = useTranslation("actors");
+  const [output, setOutput] = useState<{ text: string; disabled: boolean } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      fetchTerminalTail(groupId, actorId, 8000, true, true)
+        .then((resp) => {
+          if (cancelled) return;
+          setOutput({
+            disabled: !resp.ok && resp.error?.code === "read_only_terminal",
+            text: resp.ok ? getStoppedTerminalOutputText(resp.result.text, workingState) : "",
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setOutput({ text: "", disabled: false });
+        });
+    }, STOPPED_TAIL_FETCH_DELAY_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [groupId, actorId, workingState]);
+
+  if (output?.disabled) {
+    return (
+      <div className="mt-3 text-center text-sm text-[var(--color-text-secondary)]">
+        {t("exhibitTerminalDisabled")}
+      </div>
+    );
+  }
+  if (output && !output.text) {
+    return (
+      <div className="mt-3 text-xs text-[var(--color-text-tertiary)]">
+        {t("noRecentTerminalOutput")}
+      </div>
+    );
+  }
+  return (
+    <div className="mt-6 w-full max-w-xl flex-shrink-0 text-sm text-[var(--color-text-secondary)]">
+      {!output ? (
+        t("loadingLastTerminalOutput")
+      ) : (
+        // Keep the end of the output in view even when the font arrives and lines wrap.
+        <div className="flex max-h-64 flex-col-reverse overflow-auto">
+          <pre className="shrink-0 whitespace-pre-wrap break-words text-left font-mono text-xs leading-relaxed">
+            {output.text}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function normalizeActorGroupRole(role: unknown): "foreman" | "peer" {
   return String(role || "")
     .trim()
@@ -321,8 +383,6 @@ export function AgentTab({
   const [activated, setActivated] = useState(false);
   // Bumped to trigger a fresh WebSocket connection from the reconnect button
   const [reconnectTrigger, setReconnectTrigger] = useState(0);
-  const [stoppedTerminalText, setStoppedTerminalText] = useState("");
-  const [stoppedTerminalLoading, setStoppedTerminalLoading] = useState(false);
 
   // Activate the terminal only after the user has visited this actor tab at least once.
   // The work area retains visited terminals and connections for bounded navigation reuse.
@@ -331,59 +391,6 @@ export function AgentTab({
     const timer = window.setTimeout(() => setActivated(true), 0);
     return () => window.clearTimeout(timer);
   }, [isVisible]);
-
-  useEffect(() => {
-    let cancelled = false;
-    let loadingTimer: number | null = null;
-    const clearTextTimer = window.setTimeout(() => {
-      if (!cancelled) setStoppedTerminalText("");
-    }, 0);
-    if (
-      !shouldFetchStoppedTerminalTail({
-        activated,
-        isRunning,
-        isHeadless,
-        groupId,
-        actorId: actor.id,
-        isActorBusy: isBusy,
-      })
-    ) {
-      loadingTimer = window.setTimeout(() => {
-        if (!cancelled) setStoppedTerminalLoading(false);
-      }, 0);
-      return () => {
-        cancelled = true;
-        window.clearTimeout(clearTextTimer);
-        if (loadingTimer) window.clearTimeout(loadingTimer);
-      };
-    }
-
-    loadingTimer = window.setTimeout(() => {
-      if (!cancelled) setStoppedTerminalLoading(true);
-    }, 0);
-    const timer = window.setTimeout(() => {
-      fetchTerminalTail(groupId, actor.id, 8000, true, true)
-        .then((resp) => {
-          if (cancelled) return;
-          setStoppedTerminalText(
-            resp.ok ? getStoppedTerminalOutputText(resp.result.text || "", workingState) : "",
-          );
-        })
-        .catch(() => {
-          if (!cancelled) setStoppedTerminalText("");
-        })
-        .finally(() => {
-          if (!cancelled) setStoppedTerminalLoading(false);
-        });
-    }, STOPPED_TAIL_FETCH_DELAY_MS);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(clearTextTimer);
-      if (loadingTimer) window.clearTimeout(loadingTimer);
-      window.clearTimeout(timer);
-    };
-  }, [activated, actor.id, groupId, isBusy, isHeadless, isRunning, termEpoch, workingState]);
 
   useEffect(() => {
     if (!activated || observabilityLoaded) return;
@@ -528,7 +535,6 @@ export function AgentTab({
     if (!window.confirm(question)) return;
     onNewSession();
   };
-  const stoppedTerminalOutputText = getStoppedTerminalOutputText(stoppedTerminalText, workingState);
   const resumeFailureNotice = hasRuntimeResumeFailure ? (
     <div
       className={classNames(
@@ -659,6 +665,7 @@ export function AgentTab({
   const {
     connectionStatus,
     connectionFailed,
+    attachErrorCode,
     terminalReady,
     terminalWritable,
     canSendInput,
@@ -787,10 +794,11 @@ export function AgentTab({
   const titleTouchAction = pageFromTitle ? { touchAction: "pan-y pinch-zoom" } : undefined;
   const actorTitle = actor.title || actor.id;
 
+  const exhibitTerminalDisabled = !isHeadless && attachErrorCode === "read_only_terminal";
   const compactStatusText =
     actor.runtime_confirmation_required || startupWaiting || isNativeSession || isEventActor
       ? runtimeStatusText
-      : !isRunning || workingState === UNOBSERVABLE_WORKING_STATE
+      : !isRunning || exhibitTerminalDisabled || workingState === UNOBSERVABLE_WORKING_STATE
         ? runtimeStatusText
         : !isHeadless && connectionStatus !== "connected"
           ? t(connectionStatus === "disconnected" ? "connectionLost" : "chat:workView.connecting")
@@ -871,7 +879,7 @@ export function AgentTab({
             running={lifecycleActive}
             busy={isBusy}
             readOnly={!canControl}
-            hasTerminal={!isHeadless}
+            hasTerminal={!isHeadless && !exhibitTerminalDisabled}
             writable={terminalWritable}
             connected={terminalReady && connectionStatus === "connected"}
             connectionFailed={connectionFailed}
@@ -1233,44 +1241,51 @@ export function AgentTab({
                 overscrollBehavior: terminalWritable ? undefined : "contain",
                 // Also under the last whole row of a fitted writer, where the pane would show.
                 backgroundColor: getTerminalTheme().background,
-                opacity: terminalReady ? 1 : 0,
+                opacity: terminalReady && !exhibitTerminalDisabled ? 1 : 0,
               }}
             />
             {/* Connection error overlay — shown when all reconnect attempts failed and terminal never became ready */}
-            {connectionStatus === "disconnected" && !terminalReady && (
-              <div
-                className={classNames(
-                  compact
-                    ? "absolute inset-0 flex flex-col items-center overflow-y-auto p-2 text-xs"
-                    : "absolute inset-0 flex flex-col items-center justify-center p-8",
-                  "text-[var(--color-text-tertiary)] bg-[var(--glass-panel-bg)]",
-                )}
-              >
-                <div className="mb-4">
-                  <TerminalIcon size={48} />
-                </div>
-                <div className="text-lg font-medium mb-2">{t("connectionLost")}</div>
-                <div className="text-sm text-center max-w-md mb-4">
-                  {t("connectionLostDescription")}
-                </div>
-                {connectionFailed ? (
-                  <div className="mb-4 max-w-md text-center text-xs text-amber-700 dark:text-amber-300">
-                    {t("connectionRejectedHint")}
-                  </div>
-                ) : null}
-                {canControl && (
-                  <Button
-                    type="button"
-                    variant="default"
-                    onClick={requestReconnect}
-                    data-lcd-primary
-                    data-terminal-primary-action
-                  >
-                    <RefreshIcon size={16} />
-                    {t("reconnect")}
-                  </Button>
-                )}
+            {exhibitTerminalDisabled ? (
+              <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-[var(--color-text-secondary)]">
+                {t("exhibitTerminalDisabled")}
               </div>
+            ) : (
+              connectionStatus === "disconnected" &&
+              !terminalReady && (
+                <div
+                  className={classNames(
+                    compact
+                      ? "absolute inset-0 flex flex-col items-center overflow-y-auto p-2 text-xs"
+                      : "absolute inset-0 flex flex-col items-center justify-center p-8",
+                    "text-[var(--color-text-tertiary)] bg-[var(--glass-panel-bg)]",
+                  )}
+                >
+                  <div className="mb-4">
+                    <TerminalIcon size={48} />
+                  </div>
+                  <div className="text-lg font-medium mb-2">{t("connectionLost")}</div>
+                  <div className="text-sm text-center max-w-md mb-4">
+                    {t("connectionLostDescription")}
+                  </div>
+                  {connectionFailed ? (
+                    <div className="mb-4 max-w-md text-center text-xs text-amber-700 dark:text-amber-300">
+                      {t("connectionRejectedHint")}
+                    </div>
+                  ) : null}
+                  {canControl && (
+                    <Button
+                      type="button"
+                      variant="default"
+                      onClick={requestReconnect}
+                      data-lcd-primary
+                      data-terminal-primary-action
+                    >
+                      <RefreshIcon size={16} />
+                      {t("reconnect")}
+                    </Button>
+                  )}
+                </div>
+              )
             )}
             {!compact &&
             canControl &&
@@ -1336,24 +1351,20 @@ export function AgentTab({
                 </Button>
               ) : null}
             </div>
-            {stoppedTerminalLoading || stoppedTerminalOutputText ? (
-              <div className="mt-6 w-full max-w-xl flex-shrink-0 text-sm text-[var(--color-text-secondary)]">
-                {stoppedTerminalLoading ? (
-                  t("loadingLastTerminalOutput")
-                ) : (
-                  // What ended a program stands at the end of what it printed. A reversed box starts
-                  // there, and stays there when the font arrives late and a line wraps differently.
-                  <div className="flex max-h-64 flex-col-reverse overflow-auto">
-                    <pre className="shrink-0 whitespace-pre-wrap break-words text-left font-mono text-xs leading-relaxed">
-                      {stoppedTerminalOutputText}
-                    </pre>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="mt-3 text-xs text-[var(--color-text-tertiary)]">
-                {t("noRecentTerminalOutput")}
-              </div>
+            {shouldFetchStoppedTerminalTail({
+              activated,
+              isRunning,
+              isHeadless,
+              groupId,
+              actorId: actor.id,
+              isActorBusy: isBusy,
+            }) && (
+              <StoppedTerminalOutput
+                key={JSON.stringify([groupId, actor.id, termEpoch, workingState])}
+                groupId={groupId}
+                actorId={actor.id}
+                workingState={workingState}
+              />
             )}
           </div>
         )}

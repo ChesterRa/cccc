@@ -596,7 +596,7 @@ it("retries at once when the network returns or the page is shown again, never a
       cols: 80,
       rows: 24,
       reset: vi.fn(),
-      write: (_data: unknown, done?: () => void) => done?.(),
+      write: vi.fn((_data: unknown, done?: () => void) => done?.()),
       onData: () => ({ dispose() {} }),
       onResize: () => ({ dispose() {} }),
     } as unknown as Terminal,
@@ -682,6 +682,29 @@ it("retries at once when the network returns or the page is shown again, never a
     await act(async () => void window.dispatchEvent(new Event("online")));
     await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
     expect(sockets).toHaveLength(exhausted + 1);
+    // A refusal can also arrive as a protocol error before a normal close.
+    await act(async () => controls!.requestReconnect());
+    const refused = sockets.at(-1)!;
+    vi.mocked(terminalRef.current.write).mockClear();
+    expect(refused).not.toBe(sockets[exhausted]);
+    await act(async () => {
+      refused.readyState = 1;
+      refused.onopen?.();
+      refused.onmessage?.({
+        data: JSON.stringify({ ok: false, error: { code: "read_only_terminal" } }),
+      });
+    });
+    await drop(refused, 1000);
+    expect(controls!.attachErrorCode).toBe("read_only_terminal");
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    expect(sockets.at(-1)).toBe(refused);
+    expect(controls!.connectionStatus).toBe("disconnected");
+    expect(terminalRef.current.write).not.toHaveBeenCalled();
+    await act(async () => controls!.requestReconnect());
+    expect(controls!.attachErrorCode).toBe("");
+    await open(sockets.at(-1)!);
+    expect(controls!.connectionStatus).toBe("connected");
+    expect(controls!.attachErrorCode).toBe("");
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -45,12 +45,12 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn transcript(state: &AppState, op: &str, body: Value) -> ApiResult {
-    let mut args = object(body);
-    // Only request the live managed viewer where the Web terminal is enabled.
-    // Other exhibits retain the daemon's existing transcript behavior.
-    if !super::terminal_ws::terminal_disabled(state.web_mode, state.exhibit_allow_terminal) {
-        args.insert("by".into(), json!("user"));
+    use super::terminal_ws::{DISABLED_CODE, DISABLED_MESSAGE, terminal_disabled};
+    if terminal_disabled(state.web_mode, state.exhibit_allow_terminal) {
+        return Err(ApiError::forbidden_code(DISABLED_CODE, DISABLED_MESSAGE));
     }
+    let mut args = object(body);
+    args.insert("by".into(), json!("user"));
     call(state, op, args).await
 }
 

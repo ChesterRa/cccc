@@ -319,6 +319,7 @@
   "profileControlsRuntimeFields": "ランタイムとコマンドは runtime profile 管理です。編集するには先にカスタムへ変換してください。",
   "linkedSecretsHint": "シークレットはリンクされた runtime profile で管理されます。「設定 > このインスタンス > エージェントプロファイル」で編集してください。",
   "connectionLost": "接続が切断されました",
+  "exhibitTerminalDisabled": "この展示ページではターミナルを利用できません。",
   "connectionLostDescription": "ターミナル接続に失敗しました。エージェントプロセスが停止したか、サーバーに到達できません。",
   "connectionRejectedHint": "再接続に失敗し続ける場合は、Web ログインセッションとリバースプロキシの Origin 転送ヘッダーを確認してください。",
   "reconnect": "再接続",

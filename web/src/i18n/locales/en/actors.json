@@ -319,6 +319,7 @@
   "profileControlsRuntimeFields": "Runtime and command are runtime-profile controlled. Convert to custom to edit them.",
   "linkedSecretsHint": "Secrets are managed by the linked runtime profile. Edit them in Settings > This instance > Agent Profiles.",
   "connectionLost": "Connection Lost",
+  "exhibitTerminalDisabled": "Terminal access is disabled in this exhibit.",
   "connectionLostDescription": "Terminal connection failed. The agent process may have stopped or the server is unreachable.",
   "connectionRejectedHint": "If reconnecting keeps failing, check the Web sign-in session and the reverse proxy's Origin forwarding headers.",
   "reconnect": "Reconnect",

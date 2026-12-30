@@ -83,6 +83,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
   const [connectionStatus, setConnectionStatus] =
     useState<AgentTerminalConnectionStatus>("connecting");
   const [connectionFailed, setConnectionFailed] = useState(false);
+  const [attachError, setAttachError] = useState<{ key: string; code: string } | null>(null);
   const [terminalReady, setTerminalReady] = useState(false);
   const [terminalWritable, setTerminalWritable] = useState(false);
   const terminalWritableRef = useRef(false);
@@ -91,7 +92,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const terminalReadyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const terminalSignalBufferRef = useRef("");
-  const terminalAttachNoRetryRef = useRef(false);
   const terminalAttachStartupRaceRef = useRef(false);
   const lastTermEpochRef = useRef(termEpoch);
   const takeoverRequestedRef = useRef(false);
@@ -132,7 +132,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     setTerminalSignalRef.current = setTerminalSignal;
     clearTerminalSignalRef.current = clearTerminalSignal;
     if (isRunning) {
-      terminalAttachNoRetryRef.current = false;
       terminalAttachStartupRaceRef.current = false;
     }
     if (!isRunning || isHeadless || !canControl) {
@@ -158,7 +157,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
 
   const requestReconnect = useCallback(() => {
     reconnectAttemptRef.current = 0;
-    terminalAttachNoRetryRef.current = false;
     setConnectionFailed(false);
     setReconnectTrigger((n) => n + 1);
   }, [setReconnectTrigger]);
@@ -211,7 +209,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
       reconnectTimeoutRef.current = null;
     }
     reconnectAttemptRef.current = 0;
-    terminalAttachNoRetryRef.current = false;
     terminalAttachStartupRaceRef.current = false;
 
     let disposed = false;
@@ -285,6 +282,8 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
         const wsUrl = resolveTerminalConnectionUrl(standardWsUrl, buildCustomWebSocketUrl);
 
         const ws = new WebSocket(withAuthToken(wsUrl));
+        // A protocol refusal belongs to this socket until its close event, across renders.
+        let attachNonRetryable = false;
         let serverOwnsTerminalResponses = false;
         // Per attachment: the PTY owner says in its handshake whether it reports size changes.
         let ptySizeUpdates = false;
@@ -299,6 +298,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           }
           setConnectionStatus("connected");
           setConnectionFailed(false);
+          setAttachError(null);
           updateTerminalWritable(false);
           resumable = false;
           terminalSignalBufferRef.current = "";
@@ -475,11 +475,12 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
               }
               if (msg.ok === false && msg.error) {
                 const code = String(msg.error.code || "").trim();
+                setAttachError({ key: terminalConnectionKey, code });
                 if (!shouldSuppressTerminalAttachErrorOutput(code)) {
                   handleDecoded(`\r\n[error] ${msg.error.message || "Unknown error"}\r\n`);
                 }
                 if (isTerminalAttachNonRetryableErrorCode(code)) {
-                  terminalAttachNoRetryRef.current = true;
+                  attachNonRetryable = true;
                 }
                 if (isTerminalAttachStartupRaceErrorCode(code)) {
                   terminalAttachStartupRaceRef.current = true;
@@ -503,7 +504,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           const shouldRetry = shouldRetryTerminalClose({
             actorRunning: isRunningRef.current,
             isHeadless,
-            attachNonRetryable: terminalAttachNoRetryRef.current,
+            attachNonRetryable,
             closeCode: code,
           });
 
@@ -730,6 +731,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
   return {
     connectionStatus,
     connectionFailed,
+    attachErrorCode: attachError?.key === terminalConnectionKey ? attachError.code : "",
     terminalReady,
     terminalWritable,
     canSendInput,

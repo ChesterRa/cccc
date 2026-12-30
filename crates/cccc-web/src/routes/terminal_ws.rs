@@ -19,6 +19,8 @@ use crate::auth::Principal;
 use crate::connect_frames::{LIVE_ACCESS_INTERVAL, live_group_access};
 
 const TERMINAL_OUTPUT_PAGE_BYTES: usize = 64 * 1024;
+pub(super) const DISABLED_CODE: &str = "read_only_terminal";
+pub(super) const DISABLED_MESSAGE: &str = "Terminal is disabled in read-only (exhibit) mode.";
 
 #[derive(Debug, Deserialize)]
 struct AttachQuery {
@@ -50,12 +52,7 @@ async fn upgrade(
 ) -> Response {
     if terminal_disabled(state.web_mode, state.exhibit_allow_terminal) {
         return ws.on_upgrade(|socket| async move {
-            crate::readonly::reject_socket(
-                socket,
-                "read_only_terminal",
-                "Terminal is disabled in read-only (exhibit) mode.",
-            )
-            .await;
+            crate::readonly::reject_socket(socket, DISABLED_CODE, DISABLED_MESSAGE).await;
         });
     }
     ws.on_upgrade(move |socket| serve(socket, state, group_id, actor_id, query, principal))

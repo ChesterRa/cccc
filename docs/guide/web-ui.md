@@ -302,6 +302,10 @@ fitting their own container. An ordinary reconnect does not take control away
 from another writer. With no existing writer, the terminal accepts input immediately.
 A reconnect that resumes contiguous output keeps the existing screen visible while catching up.
 
+By default, a read-only exhibit does not show agent terminals or their saved
+output. To show them, start the Web server with `CCCC_WEB_EXHIBIT_ALLOW_TERMINAL=1`.
+Output from agents that run without a terminal is shown either way.
+
 Switching pages, Groups, or back to Messages keeps recently visited terminals and
 their connections in memory, including scrollback and selection. Each workbench
 retains up to **32 hidden terminals for five minutes** after leaving them; visible

@@ -242,7 +242,7 @@ export function isTerminalAttachStartupRaceErrorCode(code: unknown): boolean {
 
 export function shouldSuppressTerminalAttachErrorOutput(code: unknown): boolean {
   const normalized = String(code || "").trim();
-  return normalized === "actor_not_running" || normalized === "not_pty_actor";
+  return ["actor_not_running", "not_pty_actor", "read_only_terminal"].includes(normalized);
 }
 
 export function shouldRetryTerminalClose(args: {

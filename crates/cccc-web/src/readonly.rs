@@ -85,6 +85,8 @@ fn is_read_only_safe(method: &Method, path: &str) -> bool {
                 )
                 && group_route_tail(path) != Some("copy/export")
                 && path != "/api/v1/host-status"
+                // Developer diagnostics describe the instance, not the exhibit.
+                && !path.starts_with("/api/v1/debug/")
         }
         // The daemon registers ledger_statuses as Read. The Web handler always
         // selects the restricted delivery view for this listener.

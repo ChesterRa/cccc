@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   access: true,
   settingsOpen: false,
   connectionFailed: false,
+  attachErrorCode: "",
   // A cached Group's member counts as running until its list answers.
   assumeRunning: false,
   groupDoc: null as GroupDoc | null,
@@ -66,6 +67,7 @@ vi.mock("../hooks/useActorDisplayState", () => ({
 vi.mock("./agentTerminal/useAgentTerminalConnection", () => ({
   useAgentTerminalConnection: () => ({
     connectionStatus: "disconnected",
+    attachErrorCode: mocks.attachErrorCode,
     connectionFailed: mocks.connectionFailed,
     terminalReady: false,
     terminalWritable: false,
@@ -126,6 +128,7 @@ beforeEach(() => {
   mocks.access = true;
   mocks.settingsOpen = false;
   mocks.connectionFailed = false;
+  mocks.attachErrorCode = "";
   mocks.assumeRunning = false;
   mocks.groupDoc = { group_id: "g_dot", state: "active" };
   vi.useFakeTimers();
@@ -260,6 +263,53 @@ it("marks the central reconnect control as the terminal's primary recovery actio
   const actions = [...host.querySelectorAll<HTMLButtonElement>("[data-terminal-primary-action]")];
   expect(actions).toHaveLength(1);
   expect(actions[0].textContent).toContain("reconnect");
+});
+
+it.each([true, false])(
+  "explains an exhibit refusal in a running terminal (compact: %s)",
+  async (compact) => {
+    mocks.connectionFailed = true;
+    mocks.attachErrorCode = "read_only_terminal";
+    await render(
+      compact,
+      { id: "one", runtime: "custom", runner_effective: "pty", running: true },
+      "g_exhibit",
+      true,
+    );
+    expect(host.textContent).toContain("exhibitTerminalDisabled");
+    expect(host.textContent).not.toMatch(
+      /connecting|connectionLost|connectionRejectedHint|reconnect/i,
+    );
+  },
+);
+
+it("keeps the stopped state and explains why the last output is hidden", async () => {
+  mocks.tail.mockResolvedValue({ ok: false, error: { code: "read_only_terminal" } });
+  await render(
+    false,
+    { id: "one", runtime: "custom", runner_effective: "pty", running: false },
+    "g_exhibit",
+    true,
+  );
+  expect(host.textContent).not.toContain("noRecentTerminalOutput");
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(host.textContent).toContain("loadingLastTerminalOutput");
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(host.textContent).toContain("agentNotRunning");
+  expect(host.textContent).toContain("exhibitTerminalDisabled");
+  expect(host.textContent).not.toContain("noRecentTerminalOutput");
+  expect(host.querySelector("pre")).toBeNull();
+});
+
+it("reports an empty stopped terminal only after the read returns empty", async () => {
+  mocks.tail.mockResolvedValue({ ok: true, result: { text: "" } });
+  await render(true, { id: "one", runtime: "custom", runner_effective: "pty", running: false });
+  expect(host.textContent).not.toContain("noRecentTerminalOutput");
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(host.textContent).toContain("loadingLastTerminalOutput");
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(host.textContent).toContain("noRecentTerminalOutput");
+  expect(host.textContent).not.toContain("exhibitTerminalDisabled");
 });
 
 it.each(["pty", "headless"] as const)(
