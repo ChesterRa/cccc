@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from http.server import ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
 
@@ -340,13 +341,28 @@ def exercise(root, model, binary, chat):
             start = len(shell.output)
             shell.keys("\r")
 
-            def confirmed():
-                text = drawn()
-                if "hooksneedreview" in text:
-                    raise AssertionError("Codex opened its hook list instead of trusting the hooks")
-                return "Trustinghooks" in text
+            # A terminal redraw need not repeat the confirmation text. In this
+            # fresh home only CCCC installs hooks (start, prompt and end).
+            observed = "not read"
 
-            wait("Codex hook confirmation", confirmed, timeout=10)
+            def confirmed():
+                nonlocal observed
+                try:
+                    settings = tomllib.loads(config.read_text(encoding="utf8"))
+                except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+                    # Codex may still be replacing the file. Never print its contents.
+                    observed = type(error).__name__
+                    return False
+                state = settings.get("hooks", {}).get("state", {})
+                trusted = sum(bool(record.get("trusted_hash")) for record in state.values())
+                observed = f"{len(state)} records and {trusted} trusted"
+                return len(state) == trusted == 3
+
+            try:
+                wait("Codex hook confirmation", confirmed, timeout=10)
+            except TimeoutError:
+                hint = " Codex showed the hook list." if "hooksneedreview" in drawn() else ""
+                raise TimeoutError(f"Expected three trusted CCCC hooks, found {observed}.{hint}") from None
         time.sleep(3)
         chat.start(shell)
         source = wait("native registration", lambda: next(iter(sources()), None))
