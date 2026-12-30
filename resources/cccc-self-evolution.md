@@ -2,7 +2,7 @@
 
 Capability ID: `skill:cccc:self-evolution`
 
-A short review of how this team works, ending in at most three proposals for the user. Run it as the foreman when a task reminder or the user asks. `/cccc-self-evolution <focus>` narrows it to that focus. A peer asked to run it passes the foreman only what the foreman can already read, or what the user authorized and the team's work needs, while honoring confidentiality limits.
+A short review of how this team works, ending in at most three proposals for the user. Run it as the foreman when the user asks. `/cccc-self-evolution <focus>` narrows it to that focus. A peer asked to run it passes the foreman only what the foreman can already read, or what the user authorized and the team's work needs, while honoring confidentiality limits.
 
 ## Review
 

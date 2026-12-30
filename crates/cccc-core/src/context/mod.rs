@@ -15,7 +15,7 @@ pub use constraints::{
     ConstraintState, is_constraint_write, is_direct_user_message, is_single_constraint,
     observes_constraint_tools,
 };
-pub use model::{ContextDoc, ContextSyncResult, SyncMode};
+pub use model::{ContextDoc, ContextSyncResult};
 pub use store::ContextStore;
 pub use task_apply::task_is_unexecuted;
 pub use task_dependencies::{

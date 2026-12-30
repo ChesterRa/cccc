@@ -2,8 +2,6 @@ use cccc_contracts::{DaemonRequest, DaemonResponse, Event};
 use cccc_core::{GroupStore, HomeLayout, ledger};
 use serde_json::{Value, json};
 
-const SKILL: &str = "skill:cccc:self-evolution";
-
 struct Fixture {
     _temp: tempfile::TempDir,
     home: HomeLayout,
@@ -51,19 +49,6 @@ impl Fixture {
         Value::Object(response.result)
     }
 
-    fn write_task(&self, by: &str, title: &str, status: &str) -> Value {
-        self.call(
-            "context_sync",
-            json!({"by":by,"ops":[{"op":"task.create","title":title,"status":status}]}),
-        )
-    }
-
-    fn finish_tasks(&self, count: usize) {
-        for index in 0..count {
-            self.write_task("user", &format!("finished {index}"), "done");
-        }
-    }
-
     fn append(&self, event: &Event) {
         let path = GroupStore::new(self.home.clone())
             .expect("groups")
@@ -81,10 +66,6 @@ impl Fixture {
             .clone();
         event
     }
-}
-
-fn reminded(result: &Value) -> bool {
-    result.get("review_reminder").is_some()
 }
 
 #[test]
@@ -196,119 +177,43 @@ fn member<'a>(activity: &'a Value, actor_id: &str) -> &'a Value {
 }
 
 #[test]
-fn a_foreman_hears_of_a_review_once_per_ten_finished_top_level_tasks() {
+fn a_legacy_review_count_neither_prompts_the_foreman_nor_changes_on_task_writes() {
     let fixture = Fixture::new();
-    fixture.finish_tasks(9);
-    let parent = fixture.write_task("user", "parent", "active")["changes"][0]["task_id"].clone();
-    fixture.call(
+    let create = json!({"by":"lead","ops":[{
+        "op":"task.create","title":"Check the report","client_request_id":"report"
+    }]});
+    let first = fixture.call("context_sync", create.clone());
+    let id = first["changes"][0]["task_id"].as_str().expect("task ID");
+
+    // A previous version reached ten completions just before the upgrade.
+    let file = GroupStore::new(fixture.home.clone())
+        .expect("groups")
+        .group_dir(&fixture.group_id)
+        .expect("group directory")
+        .join("context/context.yaml");
+    let legacy = json!({"meta":{"finished_since_review_reminder":10}});
+    cccc_core::fs::write_yaml(&file, &legacy).expect("legacy context");
+
+    let retry = fixture.call("context_sync", create);
+    assert_eq!(retry["changes"][0]["replayed"], true);
+    assert_eq!(retry["version"], first["version"]);
+    assert_eq!(retry["task_revisions"], first["task_revisions"]);
+    assert!(retry.get("review_reminder").is_none());
+
+    let done = fixture.call(
         "context_sync",
-        json!({"by":"user","ops":[
-            {"op":"task.create","title":"subtask","status":"done","parent_id":parent}
-        ]}),
+        json!({"by":"lead","ops":[{"op":"task.move","task_id":id,"status":"done"}]}),
     );
-    assert!(!reminded(&fixture.write_task("lead", "nine", "planned")));
-
-    fixture.finish_tasks(1);
-    assert!(!reminded(&fixture.write_task(
-        "peer",
-        "peers hear nothing",
-        "planned"
-    )));
-    assert!(!reminded(&fixture.call(
-        "context_sync",
-        json!({"by":"lead","dry_run":true,"ops":[{"op":"task.create","title":"preview"}]}),
-    )));
-
-    let result = fixture.write_task("lead", "ten", "planned");
-    let text = result["review_reminder"].as_str().expect("reminder");
-    assert!(text.starts_with("10 top-level tasks"), "{text}");
-    assert!(text.contains(SKILL), "{text}");
-    assert!(!reminded(&fixture.write_task("lead", "once", "planned")));
-
-    fixture.finish_tasks(10);
-    assert!(reminded(&fixture.write_task("lead", "twenty", "planned")));
-}
-
-#[test]
-fn archiving_finished_tasks_does_not_postpone_the_next_review() {
-    let fixture = Fixture::new();
-    fixture.finish_tasks(10);
-    assert!(reminded(&fixture.write_task("lead", "ten", "planned")));
-
-    let archived = (1..=10)
-        .map(|index| json!({"op":"task.move","task_id":format!("T{index:03}"),"status":"archived"}))
-        .collect::<Vec<_>>();
-    fixture.call("context_sync", json!({"by":"user","ops":archived}));
-    let restored = (1..=10)
-        .map(|index| json!({"op":"task.restore","task_id":format!("T{index:03}")}))
-        .collect::<Vec<_>>();
-    fixture.call("context_sync", json!({"by":"user","ops":restored}));
-    assert!(!reminded(&fixture.write_task(
-        "lead",
-        "restored is not new",
-        "planned"
-    )));
-
-    fixture.finish_tasks(10);
-    assert!(reminded(&fixture.write_task("lead", "ten more", "planned")));
-}
-
-#[test]
-fn a_task_finished_while_another_is_archived_still_counts() {
-    let fixture = Fixture::new();
-    fixture.finish_tasks(9);
-    fixture.write_task("user", "open", "active");
-    fixture.call(
-        "context_sync",
-        json!({"by":"user","ops":[
-            {"op":"task.move","task_id":"T001","status":"archived"},
-            {"op":"task.move","task_id":"T010","status":"done"},
-        ]}),
-    );
-    assert!(reminded(&fixture.write_task("lead", "ten", "planned")));
-}
-
-#[test]
-fn only_a_task_write_carries_the_review_reminder() {
-    let fixture = Fixture::new();
-    fixture.finish_tasks(10);
-    assert!(!reminded(&fixture.call(
-        "context_sync",
-        json!({"by":"lead","ops":[{"op":"coordination.brief.update","objective":"ship"}]}),
-    )));
-    assert!(reminded(&fixture.write_task("lead", "task", "planned")));
-}
-
-#[test]
-fn a_skill_the_user_turned_off_gets_no_reminder() {
-    let turned_off = [
-        (
-            "capability_block",
-            json!({"capability_id":SKILL,"scope":"group","blocked":true,"by":"user"}),
-        ),
-        (
-            "capability_enable",
-            json!({"capability_id":SKILL,"scope":"group","enabled":false,"by":"user"}),
-        ),
-        (
-            "capability_uninstall",
-            json!({"capability_id":SKILL,"scope":"group","by":"user"}),
-        ),
-        (
-            "actor_update",
-            json!({"actor_id":"lead","by":"user","patch":{"capability_hidden":[SKILL]}}),
-        ),
-    ];
-    for (op, args) in turned_off {
-        let fixture = Fixture::new();
-        fixture.call("capability_state", json!({"actor_id":"lead","by":"lead"}));
-        fixture.call(op, args);
-        fixture.finish_tasks(10);
-        assert!(
-            !reminded(&fixture.write_task("lead", "turned off", "planned")),
-            "{op}"
-        );
-    }
+    assert!(done.get("review_reminder").is_none());
+    assert_ne!(done["version"], first["version"]);
+    assert!(done["task_revisions"][id].is_number());
+    let stored = cccc_core::context::ContextStore::new(fixture.home.clone())
+        .expect("context store")
+        .load(&fixture.group_id)
+        .expect("read after completion");
+    assert_eq!(stored.tasks.len(), 1);
+    assert_eq!(stored.tasks[0]["status"], "done");
+    assert_eq!(stored.meta["finished_since_review_reminder"], 10);
 }
 
 #[test]

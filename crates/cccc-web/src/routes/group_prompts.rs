@@ -95,10 +95,8 @@ async fn prompt_put(
     let normalized_kind = normalize_kind(&kind)?;
     let root = prompts_root(&state, &group_id)?;
     let path = root.join(prompt_filename(normalized_kind));
-    let previous = prompt_info(&root, normalized_kind)?["content"]
-        .as_str()
-        .unwrap_or("")
-        .to_owned();
+    let original = prompt_info(&root, normalized_kind)?;
+    let previous = original["content"].as_str().unwrap_or("");
     let content = body.get("content").and_then(Value::as_str).ok_or_else(|| {
         ApiError::bad_code("invalid_content", "content must be a string", json!({}))
     })?;
@@ -109,6 +107,7 @@ async fn prompt_put(
             &state,
             &group_id,
             normalized_kind == "help" && previous != builtin_prompt(normalized_kind),
+            None,
         )
         .await?;
         return Ok(success(super::group_prompt_notify::annotate(
@@ -132,6 +131,7 @@ async fn prompt_put(
         &state,
         &group_id,
         normalized_kind == "help" && previous != content,
+        super::group_prompt_notify::note_target(&original, &body),
     )
     .await?;
     Ok(success(super::group_prompt_notify::annotate(
@@ -164,6 +164,7 @@ async fn prompt_delete(
         &state,
         &group_id,
         normalized_kind == "help" && previous != builtin_prompt(normalized_kind),
+        None,
     )
     .await?;
     Ok(success(super::group_prompt_notify::annotate(

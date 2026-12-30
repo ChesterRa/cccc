@@ -128,7 +128,7 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             "version": result.version,
             "changes": result.changes,
             "dry_run": result.dry_run,
-            "review_due": result.review_due,
+            "review_due": null,
         });
         (task, context_result, true)
     };

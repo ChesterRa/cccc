@@ -65,9 +65,9 @@ with \"Review:\", whose notes start by saying it authorizes no change, and which
 the Group can see or the user allowed you to share. When the work already sits in another task \
 or handoff, point to it instead of copying it. Something merely noticed needs no task. You may \
 propose a scoped team review, but do not run the review \
-skill from here. A Group that creates few tasks may wait long for the review's task reminder: only \
-with current, reliable information that the skill is available to you, and when a review would \
-clearly pay off, your one decision may be whether to run it now; when unsure, do not ask. Do not \
+skill from here. Your one decision for the user may be whether to run a review now. \
+Ask only when it would clearly pay off and you have current, \
+reliable information that the skill is available to you. When unsure, do not ask. Do not \
 check capability state just to decide this, and do not ask when the user has already asked for a \
 review.";
 
@@ -1176,7 +1176,7 @@ mod tests {
     /// The text asks the stand-up to hand a deeper look to the team review
     /// rather than run it, and not to probe capability state to decide.
     #[test]
-    fn the_standup_leaves_the_review_to_the_user_and_its_reminder() {
+    fn the_standup_can_propose_a_review_but_cannot_run_it() {
         for promise in [
             "share only what the user authorized and the team's work needs",
             "honor any confidentiality limits",
@@ -1187,7 +1187,8 @@ mod tests {
             "whose title starts with \"Review:\"",
             "start by saying it authorizes no change",
             "point to it instead of copying it",
-            "when unsure, do not ask",
+            "Ask only when it would clearly pay off",
+            "When unsure, do not ask",
             "Something merely noticed needs no task.",
             "do not run the review skill from here",
             "Do not check capability state just to decide this",

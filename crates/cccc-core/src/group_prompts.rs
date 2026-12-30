@@ -387,6 +387,31 @@ pub fn update_actor_help_note(
     build_help_markdown(&document, actor_order)
 }
 
+/// The web editor saves a whole document. Verify both the startup notes and
+/// the ordered sections used by cccc_help before skipping other readers.
+pub fn only_actor_note_changed(before: &str, after: &str, actor_id: &str) -> bool {
+    if before.len().max(after.len()) > MAX_PROMPT_BYTES {
+        return false;
+    }
+    let mut old = parse_help_markdown(before);
+    let mut new = parse_help_markdown(after);
+    if old.actor_notes.remove(actor_id) == new.actor_notes.remove(actor_id) || old != new {
+        return false;
+    }
+    let others = |text: &str| {
+        sections(&compose_effective_help_markdown(
+            BUILTIN_HELP_MARKDOWN,
+            text,
+        ))
+        .into_iter()
+        .filter(|section| {
+            let heading = section.lines().next().and_then(tag);
+            !matches!(heading, Some(HelpTag::Actor(id, _)) if id == actor_id)
+        })
+    };
+    others(before).eq(others(after))
+}
+
 pub fn select_help_markdown(
     markdown: &str,
     role: Option<&str>,

@@ -579,14 +579,8 @@ The MCP task tool can request a bounded `still_open` reminder on completion
 (see `context_sync` in the daemon IPC standard). It is returned only to the
 writer. It does not change the stored context, ownership, or task revisions.
 
-A Foreman's write that holds a task operation also carries `review_reminder: string`
-once at least 10 top-level tasks have been finished since the last reminder. The
-daemon adds every write's newly finished top-level tasks, by anyone, to
-`meta.finished_since_review_reminder` and restarts it in the write that returns the
-reminder, so the Foreman hears it once. Archiving or deleting tasks leaves the count
-alone, and `meta.merge` cannot set that key. A dry run returns no reminder and
-records nothing. While `skill:cccc:self-evolution` is blocked, removed, disabled or
-hidden for that Foreman, a due reminder is dropped and the count restarts.
+Task writes do not return `review_reminder`. If an older Group has a
+`meta.finished_since_review_reminder` value, task writes leave it unchanged.
 
 ## 7. Permission Model
 
