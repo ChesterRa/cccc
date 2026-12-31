@@ -37,6 +37,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         }),
         "group_resolve" => Operation::new(Read, resolve),
         "group_activity" => Operation::new(Read, super::group_activity::activity),
+        "group_quiet" => Operation::new(Read, super::group_quiet::quiet),
         "group_update" => Operation::new(GlobalWrite, update),
         "group_delete" => Operation::new(GlobalWrite, delete),
         // The Group that takes its place is listed before the reset has filled it.

@@ -4,6 +4,7 @@ use cccc_core::{GroupDoc, GroupStore, HomeLayout, actors, inbox};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 use crate::dispatch::dispatch;
 use crate::ops::{actor_delivery, actor_runtime, actor_runtime_status, group_runtime};
@@ -149,8 +150,48 @@ pub(crate) fn apply_maintenance(
     );
 }
 
+/// Groups whose automation tick is executing right now, with a count per
+/// group. Read by `group_quiet`; held for the whole of each Group's automation
+/// maintenance task.
+static ACTIVE_TICKS: LazyLock<Mutex<BTreeMap<String, usize>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub(crate) struct ActiveTick(String);
+
+impl ActiveTick {
+    pub(crate) fn enter(group_id: &str) -> Self {
+        if let Ok(mut active) = ACTIVE_TICKS.lock() {
+            *active.entry(group_id.to_owned()).or_default() += 1;
+        }
+        Self(group_id.to_owned())
+    }
+}
+
+impl Drop for ActiveTick {
+    fn drop(&mut self) {
+        if let Ok(mut active) = ACTIVE_TICKS.lock()
+            && let Some(count) = active.get_mut(&self.0)
+        {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                active.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// Whether an automation tick is executing for `group_id`. `None` when the
+/// registry cannot be read, so callers can fail closed.
+pub(crate) fn automation_tick_running(group_id: &str) -> Option<bool> {
+    ACTIVE_TICKS
+        .lock()
+        .ok()
+        .map(|active| active.get(group_id).is_some_and(|count| *count > 0))
+}
+
 #[cfg(test)]
 pub fn tick_group(home: &HomeLayout, group_id: &str, include_unread: bool, cancelled: &AtomicBool) {
+    let _active = ActiveTick::enter(group_id);
     if let Ok(observed) = crate::session_owner::observe_owners_for_maintenance(home)
         && let Some(prepared) = prepare_maintenance(home, group_id, include_unread, &observed)
     {
@@ -1081,3 +1122,22 @@ mod automation_mail_tests;
 #[cfg(test)]
 #[path = "automation_repeat_tests.rs"]
 mod repeat_tests;
+
+#[cfg(test)]
+mod active_tick_tests {
+    use super::*;
+
+    #[test]
+    fn an_active_tick_is_visible_until_it_ends() {
+        let group = "active-tick-visibility";
+        assert_eq!(automation_tick_running(group), Some(false));
+        let outer = ActiveTick::enter(group);
+        let inner = ActiveTick::enter(group);
+        assert_eq!(automation_tick_running(group), Some(true));
+        drop(inner);
+        assert_eq!(automation_tick_running(group), Some(true));
+        drop(outer);
+        assert_eq!(automation_tick_running(group), Some(false));
+        assert_eq!(automation_tick_running("another-group"), Some(false));
+    }
+}
