@@ -7,7 +7,12 @@ import type { Actor, GroupMeta, LedgerEvent } from "../../types";
 import { RelayMessageModal } from "./RelayMessageModal";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({
+    // The chosen recipients are part of the sentence; other keys read as themselves.
+    t: (key: string, options?: { tokens?: string }) =>
+      options?.tokens ? `${key}: ${options.tokens}` : key,
+    i18n: { language: "en" },
+  }),
 }));
 vi.mock("../../services/api", () => ({
   fetchActors: vi.fn(async (groupId: string) => ({
@@ -292,6 +297,83 @@ it("names the source by its Group title and sender, with the IDs in the hover ti
   const line = host.querySelector<HTMLElement>("[data-relay-source]");
   expect(line?.textContent).toBe("Source Group · Source Peer");
   expect(line?.title).toBe("source · source-event · peer");
+});
+
+it("lists the destination's members by name, as the composer does, and still sends their IDs", async () => {
+  vi.mocked(api.fetchActors).mockImplementation(
+    async () =>
+      ({
+        ok: true,
+        result: {
+          actors: [
+            { id: "peer1", title: "Reviewer" },
+            { id: "peer2", title: "Reviewer" },
+            { id: "lead", title: "" },
+          ],
+        },
+      }) as never,
+  );
+  const onSubmit = vi.fn();
+  await act(async () => {
+    root.render(
+      <RelayMessageModal
+        isOpen
+        busy={false}
+        srcGroupId="source"
+        srcEvent={{ id: "source-event", by: "user", data: { text: "Original message" } }}
+        srcActors={[]}
+        groups={[{ group_id: "source", title: "Source Group" }]}
+        onCancel={() => {}}
+        onSubmit={onSubmit}
+      />,
+    );
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  const chips = [
+    ...host.querySelectorAll<HTMLButtonElement>("[data-relay-recipient-row] button"),
+  ].filter((chip) => !chip.title.startsWith("@"));
+  // Members with the same name are told apart by ID; one without a name shows its ID.
+  expect(chips.map((chip) => [chip.title, chip.textContent])).toEqual([
+    ["lead", "lead"],
+    ["peer1", "Reviewer · peer1"],
+    ["peer2", "Reviewer · peer2"],
+  ]);
+  // Nothing is chosen yet, so the names so far come from the keys alone.
+  expect(host.textContent).not.toContain("relay.selectedTokens");
+  await act(async () => chips[1]!.click());
+  expect(host.textContent).toContain("relay.selectedTokens: Reviewer · peer1");
+  await click("relay.relay");
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("source", ["peer1"], "", []);
+});
+
+it("distinguishes a literal title from a second member’s qualified name", async () => {
+  // The third member's own name equals what the second would be shown as.
+  vi.mocked(api.fetchActors).mockImplementation(
+    async () =>
+      ({
+        ok: true,
+        result: {
+          actors: [
+            { id: "peer1", title: "Reviewer" },
+            { id: "peer2", title: "Reviewer" },
+            { id: "peer3", title: "Reviewer · peer2" },
+          ],
+        },
+      }) as never,
+  );
+  const onSubmit = await render([{ group_id: "source" }]);
+  const chips = [
+    ...host.querySelectorAll<HTMLButtonElement>("[data-relay-recipient-row] button"),
+  ].filter((chip) => !chip.title.startsWith("@"));
+  expect(chips.map((chip) => chip.textContent)).toEqual([
+    "Reviewer · peer1",
+    "Reviewer · peer2",
+    "Reviewer · peer2 · peer3",
+  ]);
+  await act(async () => chips[2]!.click());
+  expect(host.textContent).toContain("relay.selectedTokens: Reviewer · peer2 · peer3");
+  await click("relay.relay");
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("source", ["peer3"], "", []);
 });
 
 it("names the user's own message as the chat does", async () => {

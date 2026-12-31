@@ -26,16 +26,27 @@ export function memberDisplayNames(
   reserved: readonly string[],
 ): Map<string, string> {
   const labels = new Map<string, string>();
-  const counts = new Map(reserved.map((name) => [name.toLowerCase(), 1]));
+  const first = new Map<string, string | null>(reserved.map((name) => [name.toLowerCase(), null]));
+  const qualify = new Set<string>();
   for (const member of members) {
     if (!member.id) continue;
     const label = memberLabel(member);
     labels.set(member.id, label);
     const key = label.toLowerCase();
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    const previous = first.get(key);
+    if (previous === undefined) first.set(key, member.id);
+    else {
+      if (previous) qualify.add(previous);
+      qualify.add(member.id);
+    }
   }
-  for (const [id, label] of labels) {
-    if ((counts.get(label.toLowerCase()) ?? 0) > 1) labels.set(id, labelWithId(label, id));
+  // A generated label like "Reviewer · b" can itself be someone's name.
+  // Set iteration visits newly added IDs too, qualifying each at most once.
+  for (const id of qualify) {
+    const label = labelWithId(labels.get(id)!, id);
+    labels.set(id, label);
+    const other = first.get(label.toLowerCase());
+    if (other) qualify.add(other);
   }
   return labels;
 }

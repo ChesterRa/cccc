@@ -19,6 +19,7 @@ import { Surface } from "../ui/surface";
 import { Textarea } from "../ui/textarea";
 import { GroupCombobox } from "../GroupCombobox";
 import { useMessageRowNames } from "../messageRow/messageRowParts";
+import { getRecipientDisplayName, useActorDisplayNameMap } from "../../hooks/useActorDisplayName";
 
 const GROUP_RECIPIENTS = ["@all", "@foreman", "@peers"];
 
@@ -148,6 +149,10 @@ export function RelayMessageModal({
     actorIds.sort();
     return [...GROUP_RECIPIENTS, ...actorIds];
   }, [dstActors]);
+
+  // Members read as the composer names them; the ID stays in the hover text and is what is sent.
+  const tokenLabels = useActorDisplayNameMap(dstActors);
+  const tokenLabel = (token: string) => getRecipientDisplayName(token, tokenLabels);
 
   const toggleToken = (token: string) => {
     const t = token.trim();
@@ -359,14 +364,14 @@ export function RelayMessageModal({
                           disabled={busy}
                           title={tok}
                         >
-                          {tok}
+                          {tokenLabel(tok)}
                         </button>
                       );
                     })}
                   </div>
                   <div className="mt-2 break-words text-xs text-[var(--color-text-muted)]">
                     {toTokens.length
-                      ? t("relay.selectedTokens", { tokens: toTokens.join(", ") })
+                      ? t("relay.selectedTokens", { tokens: toTokens.map(tokenLabel).join(", ") })
                       : t("relay.chooseRecipients")}
                   </div>
                 </div>
