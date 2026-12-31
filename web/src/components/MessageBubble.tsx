@@ -56,6 +56,7 @@ import { MessageBubbleBody } from "./messageBubble/MessageBubbleBody";
 import { useMessageMentionTokens } from "./messageBubble/useMessageMentionTokens";
 import { buildMessageCopyText } from "./messageBubble/messageCopyText";
 import { MessageRoutingMetadata } from "./messageBubble/MessageRoutingMetadata";
+import { QuestionBackground } from "./messageBubble/QuestionBackground";
 import { PendingReplySlot } from "./messageBubble/PendingReplySlot";
 import { MessageConstraints } from "../features/constraints/MessageConstraints";
 import { PendingReplyStoreContext } from "../features/pendingReplies/store";
@@ -81,6 +82,7 @@ import {
   pendingReplyView,
   withLiveReplyStatus,
   questionDisplayParts,
+  recordedQuestionOptions,
   recordedQuestionText,
 } from "../features/pendingReplies/model";
 import { LivePendingStatusContext } from "../features/pendingReplies/liveStatusContext";
@@ -309,15 +311,24 @@ export const MessageBubble = memo(
       () => isDelegationSourceOutbound({ rawText: displayMessageText, srcGroupId, dstGroupId }),
       [displayMessageText, dstGroupId, srcGroupId],
     );
+    // Keep the same disclosure when the answer arrives. Replacing it with
+    // the full record would push the user's reply off screen.
+    const closedQuestion = replyView?.state === "answered" || replyView?.state === "withdrawn";
+    const question = replyView?.state === "pending" || closedQuestion ? replyView?.question : null;
+    const parts = question && questionDisplayParts(question);
+    const background = parts?.length === 2 ? parts[0] : undefined;
+    const optionText =
+      question && closedQuestion && background
+        ? recordedQuestionOptions(question, t("pendingReply.recommended"))
+        : "";
     // Body text shown in the bubble: source-side outbound delegation is a
     // status, not conversation content. Target-side inbound delegation still
     // shows the natural contact body while hiding the protocol comment.
     const bubbleBodyText = useMemo(() => {
-      if (replyView?.question) {
-        if (replyView.state === "pending")
-          return questionDisplayParts(replyView.question).filter(Boolean).join("\n\n");
-        if (replyView.state === "answered" || replyView.state === "withdrawn")
-          return recordedQuestionText(replyView.question, t("pendingReply.recommended"));
+      if (question) {
+        if (closedQuestion && !background)
+          return recordedQuestionText(question, t("pendingReply.recommended"));
+        return question.prompt;
       }
       // Until its status is read a question has no card. The message's own text, written for
       // members without one, returns if the status cannot be read, so it can be answered by hand.
@@ -341,8 +352,9 @@ export const MessageBubble = memo(
       isUserMessage,
       liveEntry?.settled,
       msgData?.question,
-      replyView?.state,
-      replyView?.question,
+      question,
+      background,
+      closedQuestion,
       t,
     ]);
     const presentationRefs = useMemo(
@@ -789,22 +801,42 @@ export const MessageBubble = memo(
       : isUserMessage
         ? t("senderUser")
         : senderDisplayName;
+    const renderContent = (text: string, markdown: boolean) => (
+      <MessageContent
+        fallbackText={text}
+        shouldRenderMarkdown={markdown}
+        isDark={isDark}
+        mentionTokens={mentionTokens}
+        taskTokens={taskTokens}
+        paths={messagePaths}
+        onOpenTask={onOpenTaskRef ? handleOpenInlineTask : undefined}
+        getTaskTooltip={getTaskTooltip}
+        onBringToTerminal={bringFromSender && !readOnly ? bringToTerminal : undefined}
+      />
+    );
     const bubbleContent = (
       <>
         <MessageBubbleBody
           event={ev}
           messageContent={
-            <MessageContent
-              fallbackText={bubbleBodyText}
-              shouldRenderMarkdown={shouldRenderMarkdown}
-              isDark={isDark}
-              mentionTokens={mentionTokens}
-              taskTokens={taskTokens}
-              paths={messagePaths}
-              onOpenTask={onOpenTaskRef ? handleOpenInlineTask : undefined}
-              getTaskTooltip={getTaskTooltip}
-              onBringToTerminal={bringFromSender && !readOnly ? bringToTerminal : undefined}
-            />
+            background ? (
+              <>
+                <QuestionBackground
+                  key={ev.id}
+                  pending={!closedQuestion}
+                  prompt={renderContent(bubbleBodyText, shouldRenderMarkdown)}
+                >
+                  {renderContent(background, mayContainMarkdown(background))}
+                </QuestionBackground>
+                {optionText && (
+                  <div className="mt-3">
+                    {renderContent(optionText, mayContainMarkdown(optionText))}
+                  </div>
+                )}
+              </>
+            ) : (
+              renderContent(bubbleBodyText, shouldRenderMarkdown)
+            )
           }
           isUserMessage={isUserMessage}
           isDark={isDark}

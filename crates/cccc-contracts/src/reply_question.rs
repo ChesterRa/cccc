@@ -281,8 +281,13 @@ impl Question {
 
     /// The complete message text for clients that read only text.
     pub fn text(&self) -> String {
-        let mut parts = self.parts(false);
-        if !self.options.is_empty() {
+        let mut parts = Vec::new();
+        if !self.context.is_empty() {
+            parts.push(self.context.clone());
+        }
+        parts.push(self.prompt.clone());
+        if let Some(choices) = self.option_text(false) {
+            parts.push(choices);
             let ids = self
                 .options
                 .iter()
@@ -296,23 +301,15 @@ impl Question {
         parts.join("\n\n")
     }
 
-    /// [`Self::text`] without its closing instruction to reply with an option,
-    /// for clients where a reply in the same channel is not recorded as the answer.
-    /// It is only shown, never stored or compared, so options use
-    /// [`QuestionOption::display_label`].
-    pub fn text_without_reply_instruction(&self) -> String {
-        self.parts(true).join("\n\n")
+    /// Choices and recommendation for views that lay out the prompt and context separately.
+    pub fn display_options(&self) -> Option<String> {
+        self.option_text(true)
     }
 
-    /// `display` picks [`QuestionOption::display_label`]; the stored text, which
-    /// [`stored`] compares, always uses the labels as written.
-    fn parts(&self, display: bool) -> Vec<String> {
-        let mut parts = Vec::new();
-        if !self.context.is_empty() {
-            parts.push(self.context.clone());
-        }
-        parts.push(self.prompt.clone());
-        if !self.options.is_empty() {
+    /// Only display text uses [`QuestionOption::display_label`]. The text compared by
+    /// [`stored`] always uses the labels as written.
+    fn option_text(&self, display: bool) -> Option<String> {
+        (!self.options.is_empty()).then(|| {
             let mut lines = self
                 .options
                 .iter()
@@ -335,9 +332,8 @@ impl Question {
                     recommended.option_id, recommended.reason
                 ));
             }
-            parts.push(lines.join("\n"));
-        }
-        parts
+            lines.join("\n")
+        })
     }
 }
 
@@ -490,11 +486,12 @@ mod tests {
              Reply with A, B, or your own answer."
         );
         assert_eq!(
-            question.text_without_reply_instruction(),
-            "The TUI is narrow.\n\nWhere should the task count go?\n\n\
-             A. Group page only — the main screen stays simple\n\
+            question.display_options().as_deref(),
+            Some(
+                "A. Group page only — the main screen stays simple\n\
              B. Add a column\n\
              Recommended: A — 60 columns is a hard limit"
+            )
         );
     }
 
@@ -530,7 +527,7 @@ mod tests {
         )
         .expect("question");
         assert_eq!(question.text(), "Which directory should I use?");
-        assert_eq!(question.text_without_reply_instruction(), question.text());
+        assert_eq!(question.display_options(), None);
     }
 
     #[test]
@@ -752,8 +749,8 @@ mod tests {
             "Which?\n\nA. A. 现在做\nB. B. 以后再说\n\nReply with A, B, or your own answer."
         );
         assert_eq!(
-            question.text_without_reply_instruction(),
-            "Which?\n\nA. 现在做\nB. 以后再说"
+            question.display_options().as_deref(),
+            Some("A. 现在做\nB. 以后再说")
         );
         let data = json!({"text": question.text(), "question": question})
             .as_object()

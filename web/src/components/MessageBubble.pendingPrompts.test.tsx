@@ -19,33 +19,41 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 // The store is read on the client, as in the app; a server render would see its initial state.
-async function render(event: LedgerEvent, replyStore = true, live?: LivePendingStatus) {
+function mount(replyStore = true) {
   const host = document.createElement("div");
   const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <PendingReplyStoreContext.Provider value={replyStore ? createPendingReplyStore() : null}>
-        <LivePendingStatusContext.Provider value={live ? { [String(event.id)]: live } : null}>
-          <MessageBubble
-            event={event}
-            actorById={new Map()}
-            actors={[]}
-            displayNameMap={new Map()}
-            agentState={null}
-            taskById={new Map()}
-            isDark={false}
-            groupId="g_local"
-            groupLabelById={{}}
-            onReply={() => undefined}
-            onShowRecipients={() => undefined}
-            onOpenSource={() => undefined}
-          />
-        </LivePendingStatusContext.Provider>
-      </PendingReplyStoreContext.Provider>,
-    ),
-  );
+  const store = replyStore ? createPendingReplyStore() : null;
+  const show = (event: LedgerEvent, live?: LivePendingStatus) =>
+    act(async () =>
+      root.render(
+        <PendingReplyStoreContext.Provider value={store}>
+          <LivePendingStatusContext.Provider value={live ? { [String(event.id)]: live } : null}>
+            <MessageBubble
+              event={event}
+              actorById={new Map()}
+              actors={[]}
+              displayNameMap={new Map()}
+              agentState={null}
+              taskById={new Map()}
+              isDark={false}
+              groupId="g_local"
+              groupLabelById={{}}
+              onReply={() => undefined}
+              onShowRecipients={() => undefined}
+              onOpenSource={() => undefined}
+            />
+          </LivePendingStatusContext.Provider>
+        </PendingReplyStoreContext.Provider>,
+      ),
+    );
+  return { host, show, unmount: () => act(async () => root.unmount()) };
+}
+
+async function render(event: LedgerEvent, replyStore = true, live?: LivePendingStatus) {
+  const { host, show, unmount } = mount(replyStore);
+  await show(event, live);
   const markup = host.innerHTML;
-  await act(async () => root.unmount());
+  await unmount();
   return markup;
 }
 
@@ -125,4 +133,71 @@ it("words a question for the page until its status is read, and keeps its text i
   expect(unread).not.toContain("Reply with A or B.");
   const failed = await render(asked, true, { status: null, checking: true, settled: true });
   expect(failed).toContain("Reply with A or B.");
+});
+
+function askedWith(context: string): LedgerEvent {
+  return {
+    ...toUser,
+    data: {
+      ...toUser.data,
+      text: "Recorded message",
+      question: {
+        v: 1,
+        context,
+        prompt: "Which path?",
+        options: [
+          { id: "A", label: "Left" },
+          { id: "B", label: "Right" },
+        ],
+      },
+    },
+    _user_request: { question: "valid", requester: "available" },
+  };
+}
+
+it("puts the pending question first and keeps its context open ahead of the answer form", async () => {
+  const question = askedWith("Check the route.\n\nWhich path?");
+  const markup = await render(question);
+  expect(markup.match(/Which path\?/g)).toHaveLength(1);
+  expect(markup.indexOf("Which path?")).toBeLessThan(markup.indexOf("Check the route."));
+  const body = document.createElement("div");
+  body.innerHTML = markup;
+  const details = body.querySelector("details");
+  expect(details?.open).toBe(true);
+  expect(details?.textContent).toContain("Check the route.");
+  expect(details?.querySelector("form")).toBeNull();
+  expect(body.querySelector("form[data-pending-reply]")?.textContent).toContain("Left");
+});
+
+it("omits the disclosure when the prompt is all the sender wrote", async () => {
+  for (const context of ["", "  Which path? "]) {
+    const markup = await render(askedWith(context));
+    expect(markup.match(/Which path\?/g)).toHaveLength(1);
+    expect(markup).not.toContain("<details");
+  }
+});
+
+it("keeps a folded explanation folded when a question closes, without folding the next one", async () => {
+  const question = askedWith("Check the route.");
+  for (const state of ["replied", "cancelled"]) {
+    const { host, show, unmount } = mount();
+    try {
+      await show(question);
+      const details = host.querySelector("details")!;
+      details.open = false;
+      await show({
+        ...question,
+        _obligation_status: { user: { ...toUser._obligation_status!.user!, [state]: true } },
+      });
+      expect(host.querySelector("details")).toBe(details);
+      expect(details.open).toBe(false);
+      expect(host.querySelector("form")).toBeNull();
+      expect(host.textContent).toContain("A. Left");
+      expect(details.textContent).not.toContain("A. Left");
+      await show({ ...question, id: "another" });
+      expect(host.querySelector("details")?.open).toBe(true);
+    } finally {
+      await unmount();
+    }
+  }
 });

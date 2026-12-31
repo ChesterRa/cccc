@@ -22,10 +22,15 @@ fn event_text(event: &Event) -> Option<String> {
         if cccc_core::user_requests::is_request(event)
             && let Stored::Valid(question) = reply_question::stored(&event.data)
         {
-            return Some(format!(
-                "{}\n\n{ANSWER_IN_WEB}",
-                question.text_without_reply_instruction()
-            ));
+            let context = question_context(&question);
+            let choices = question.display_options();
+            let mut parts = vec![question.prompt.as_str()];
+            if !context.is_empty() {
+                parts.push(context);
+            }
+            parts.extend(choices.as_deref());
+            parts.push(ANSWER_IN_WEB);
+            return Some(parts.join("\n\n"));
         }
         return event
             .data
@@ -41,6 +46,27 @@ fn event_text(event: &Event) -> Option<String> {
         (None, Some(message)) => Some(message),
         (None, None) => None,
     }
+}
+
+// Match the Web card: omit the prompt only when it is the entire context or
+// its final paragraph. Slice the original so blank lines and indentation survive.
+fn question_context(question: &reply_question::Question) -> &str {
+    let prompt = question.prompt.trim();
+    let context = question.context.trim_end();
+    if context.trim_start() == prompt {
+        return "";
+    }
+    let mut rest = context;
+    while let Some((before, line)) = rest.rsplit_once('\n') {
+        if line.trim().is_empty() {
+            if context[rest.len()..].trim() == prompt {
+                return before.trim_end();
+            }
+            break;
+        }
+        rest = before;
+    }
+    &question.context
 }
 
 fn string_data(event: &Event, key: &str) -> Option<String> {
@@ -130,11 +156,34 @@ mod tests {
         assert_eq!(
             outbound_text(&question_message(&question, &question.text()), true).as_deref(),
             Some(
-                "**Agent**\n\nThe build finished.\n\nRelease now?\n\n\
+                "**Agent**\n\nRelease now?\n\nThe build finished.\n\n\
                  A. Ship it — Tag now.\nB. Wait\nRecommended: A — Tests pass.\n\n\
                  Answer in CCCC Web under Waiting for you."
             )
         );
+    }
+
+    #[test]
+    fn only_a_repeated_question_at_the_end_of_the_background_is_omitted() {
+        for (context, expected) in [
+            ("Where?", ""),
+            ("First\n\n    code\n \nWhere?", "First\n\n    code\n\n"),
+            ("First\r\n\r\nWhere?", "First\n\n"),
+            ("Where?\n\nFirst", "Where?\n\nFirst\n\n"),
+            ("First\nWhere?", "First\nWhere?\n\n"),
+            ("First\n\nSay Where?", "First\n\nSay Where?\n\n"),
+        ] {
+            let question = reply_question::Question::from_request(
+                &json!({"v": 1, "prompt": "Where?"}),
+                context,
+            )
+            .expect("free answer question");
+            assert_eq!(
+                outbound_text(&question_message(&question, &question.text()), false),
+                Some(format!("Agent\n\nWhere?\n\n{expected}{ANSWER_IN_WEB}")),
+                "{context:?}"
+            );
+        }
     }
 
     #[test]

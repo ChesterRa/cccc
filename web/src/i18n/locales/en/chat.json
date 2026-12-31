@@ -115,6 +115,7 @@
   },
   "filterWaitingForYou": "Waiting for you",
   "pendingReply": {
+    "background": "Background",
     "loadFailed": "Could not refresh waiting replies. Their status is unknown.",
     "daemonUnsupported": "The running CCCC daemon does not support Waiting for you; the versions may differ. Finish current work, then run cccc daemon stop on the CCCC host with the same CCCC_HOME and start CCCC again. Remote users should contact an administrator.",
     "choose": "Choose an answer",

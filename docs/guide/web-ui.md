@@ -540,6 +540,12 @@ can access on this instance. On a phone, the sidebar button shows the total and 
 drawer. Each Group's count is part of its button. Select the button to open the Group.
 Answer in the list or choose **Show in chat** for context. Requests and their answers
 also appear in the conversation under **All**.
+
+In both views, the question appears above its explanation. Long explanations
+start expanded. When space allows, a short question stays in view while you
+scroll through the explanation before answering. Select **Background** to
+collapse or reopen the explanation without changing your draft.
+
 If a member attaches a screenshot or file to a question, you can open it right
 there in either view. The terminal shows the number of files. Open the Web
 to see them before you answer.

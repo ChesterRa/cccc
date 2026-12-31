@@ -379,3 +379,16 @@
     --chat-latest-gutter: 3.25rem;
   }
 }
+
+/* Keep a short prompt in sight only while its explanation scrolls past.
+   The wrapper ends before the options. Keep keyboard focus unobscured.
+   Both reading panes have 1rem of padding at the top. */
+@media (min-height: 28rem) {
+  [data-follow-question]:has(+ details[open]):not(:has(+ details :focus-visible)) {
+    position: sticky;
+    top: calc(var(--chat-reading-overlay, 0px) - 1rem);
+    z-index: 1;
+    background: var(--lcd-bg);
+    box-shadow: 0 1px var(--lcd-sep);
+  }
+}

@@ -128,6 +128,15 @@ export function recordedQuestionText(
   question: StructuredQuestion,
   recommendedLabel: string,
 ): string {
+  return [...questionDisplayParts(question), recordedQuestionOptions(question, recommendedLabel)]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export function recordedQuestionOptions(
+  question: StructuredQuestion,
+  recommendedLabel: string,
+): string {
   const lines = question.options.map(
     (option) =>
       `${option.id}. ${optionDisplayLabel(option.id, option.label)}${option.consequence ? ` — ${option.consequence}` : ""}`,
@@ -136,7 +145,7 @@ export function recordedQuestionText(
     lines.push(
       `${recommendedLabel}: ${question.recommended.option_id} — ${question.recommended.reason}`,
     );
-  return [...questionDisplayParts(question), lines.join("\n")].filter(Boolean).join("\n\n");
+  return lines.join("\n");
 }
 
 /** Use only a loaded, matching structured reply, never a draft, as an answer. */

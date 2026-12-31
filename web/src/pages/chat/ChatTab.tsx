@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MutableRefObject,
   type RefObject,
 } from "react";
@@ -1710,6 +1711,13 @@ export function ChatTab({
                 ref={setChatWorkSurface}
                 className="relative flex min-h-0 flex-1 flex-col"
                 data-chat-work-surface
+                style={
+                  overlayMobileChrome && !reading.hidden
+                    ? ({
+                        "--chat-reading-overlay": `${MOBILE_READING_CHROME_HEIGHT_PX}px`,
+                      } as CSSProperties)
+                    : undefined
+                }
               >
                 {(peekWindow || showSetupNotice) && (
                   <div

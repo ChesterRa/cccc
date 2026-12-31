@@ -100,7 +100,8 @@ On platforms using explicit chat authorization, plain text is not forwarded befo
 
 Telegram topics, Slack threads, Feishu reply threads, and Discord thread channels retain their native target when a subscription is approved. `system.notify` is fail-closed: it never leaves the group unless its producer explicitly sets `im_visibility: "public"`, and actor-targeted notifications remain internal regardless of that flag.
 
-A structured question in an IM chat shows its text and any choices, followed by
+For a structured question, the bridge shows the question right after the sender,
+then the background, any choices and any recommendation. The message ends with
 "Answer in CCCC Web under Waiting for you." Use **Waiting for you** in the Web UI
 to answer it. Replies the bridge accepts from the chat reach the Group as ordinary messages.
 
