@@ -6,6 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.97]
+
+### Changed
+
+- Chat, **Waiting for you** and IM put the question before its background. In the Web UI, long
+  explanations start open and can be folded without losing a draft.
+- The forwarding dialog shows member names from the destination Group.
+- Ctrl+Enter or Cmd+Enter saves a brief or task and can create a task. Escape in task search
+  clears the query first. A shadow shows which way to scroll for more tabs or task filters.
+- The built-in team review now tells the foreman to record one approved Group rule at a time
+  and link each change to the message that authorized it.
+- The operations guide explains how to wait for a compatible daemon and when to schedule
+  updates with a systemd timer.
+
+### Fixed
+
+- When a member's name matches the label shown for another member with a shared name,
+  CCCC distinguishes both recipients before and after sending.
+- Dropping a folder could prevent a message from being sent. Folders the browser identifies
+  during a drop or paste are skipped with a notice. A file tab's close button stays within
+  a narrow panel. Thanks to waterbang for the fixes in dweb-channel/4c.
+- Canceling an edited brief asks before discarding changes. Brief fields are read-only while
+  saving. The task panel labels the count of reports with blockers.
+- When no microphone was selected and none can be found, CCCC asks you to connect one.
+
 ## [0.4.96]
 
 ### Changed
