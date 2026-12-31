@@ -40,6 +40,7 @@ import {
 import type { ContextModalUi } from "../ui";
 import { TaskSubtaskList } from "./TaskSubtaskList";
 import { useActorName } from "../actorNames";
+import { pressOnSaveShortcut } from "../../../utils/saveShortcut";
 
 /**
  * Select values for a field that can be empty. An item needs a value, and the
@@ -296,7 +297,12 @@ export function TaskEditorPanel({
     ) : null;
 
   return (
-    <section data-task-editor="" className="flex h-full min-h-0 flex-col" aria-busy={syncBusy}>
+    <section
+      data-task-editor=""
+      className="flex h-full min-h-0 flex-col"
+      aria-busy={syncBusy}
+      onKeyDownCapture={pressOnSaveShortcut("[data-task-save]")}
+    >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--glass-border-subtle)] px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="shrink-0 truncate text-sm font-semibold text-[var(--color-text-primary)]">
@@ -672,6 +678,7 @@ export function TaskEditorPanel({
                 (!isCreate && !hasTaskUnsaved)
               }
               className={ui.buttonPrimaryClass}
+              title={tr("context.saveShortcutHint", "Ctrl / ⌘ + Enter to save")}
               data-task-save
             >
               <span>
@@ -894,8 +901,9 @@ function ChecklistEditor({
                   aria-label={label}
                   onChange={(event) => change(index, { text: event.target.value })}
                   onKeyDown={(event) => {
-                    // Enter that ends an IME composition only commits the text.
-                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                    // Enter that ends an IME composition only commits the text. While a save
+                    // is on its way the rows are held like their text.
+                    if (locked || event.nativeEvent.isComposing || event.keyCode === 229) return;
                     if (event.key === "Enter") {
                       event.preventDefault();
                       if (item.text.trim()) add(index);

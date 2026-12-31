@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { classNames } from "../../utils/classNames";
+import { useScrollEdges } from "../../hooks/useScrollEdges";
 
 export type UnderlineTab = {
   id: string;
@@ -48,6 +49,8 @@ export function UnderlineTabs({
 }: UnderlineTabsProps) {
   const generatedId = useId();
   const stripRef = useRef<HTMLDivElement>(null);
+  // A strip cut exactly between two tabs looks complete: shade the side that hides more.
+  useScrollEdges(stripRef);
   const baseId = idBase ?? generatedId;
   const available = tabs.filter((tab) => !tab.disabledReason);
   const activeTab = available.find((tab) => tab.id === activeId) ?? available[0];
@@ -109,7 +112,11 @@ export function UnderlineTabs({
   };
 
   return (
-    <div ref={stripRef} className={classNames("overflow-x-auto scrollbar-hide", className)}>
+    <div
+      ref={stripRef}
+      data-scroll-edges
+      className={classNames("overflow-x-auto scrollbar-hide", className)}
+    >
       <div
         role="tablist"
         aria-label={ariaLabel}

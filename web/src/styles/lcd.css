@@ -3140,3 +3140,24 @@
   [data-resize-band] {
   background-color: var(--lcd-sel-soft);
 }
+
+/* A sideways scroller that keeps its own place in the page shades the edge that still hides
+   something (see useScrollEdges). The shade is drawn over the background and under the content,
+   so it also shows where the row is cut in the gap between two items, which a fade does not. */
+[data-scroll-edges] {
+  --scroll-edge-shade: color-mix(in srgb, currentColor 50%, transparent);
+}
+
+[data-scroll-edges][data-more-end] {
+  box-shadow: inset -14px 0 12px -12px var(--scroll-edge-shade);
+}
+
+[data-scroll-edges][data-more-start] {
+  box-shadow: inset 14px 0 12px -12px var(--scroll-edge-shade);
+}
+
+[data-scroll-edges][data-more-start][data-more-end] {
+  box-shadow:
+    inset 14px 0 12px -12px var(--scroll-edge-shade),
+    inset -14px 0 12px -12px var(--scroll-edge-shade);
+}

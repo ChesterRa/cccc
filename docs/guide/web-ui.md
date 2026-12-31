@@ -2076,7 +2076,8 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   time at the end of the open brief is when any part of it last changed. Edit
   the fields in the same order you read them, with the project background
   before the constraints. The background starts folded when it is empty and isn't marked out of
-  date. Each constraint shows the day you said it, or the day it was recorded,
+  date. `Ctrl+Enter` / `Cmd+Enter` saves from any field, and **Cancel** asks before it drops
+  changes. Each constraint shows the day you said it, or the day it was recorded,
   when CCCC knows it; a day you can select opens your message. **Remove** withdraws
   one at once, and **Undo** stays in its place until you leave the Group. After
   you change the constraints,
@@ -2107,7 +2108,8 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   for the whole phrase if possible. Otherwise it quotes the first word missing
   from the title and ID. Opening a card that quotes a checklist item brings
   that item into view without putting the cursor in its text.
-  Other matches open the task at the top as usual.
+  Other matches open the task at the top as usual. Escape in the search box
+  clears the search; in an empty box it closes Project Context.
 
   When you open a done or archived task with an outcome, the outcome appears
   just below the status. Otherwise it follows the assignee, priority, waiting,
@@ -2128,7 +2130,8 @@ Enter/Space. Switching sections retains brief and file drafts as well as task fi
   Moving a task to Done needs no particular notes. A done task without an outcome only
   gets a suggestion to add one. Task type requirements describe how complete the
   record is; they never block a change. Escape closes the editor and keeps
-  Project Context open.
+  Project Context open. `Ctrl+Enter` / `Cmd+Enter` saves from any field whenever
+  **Save task** is available.
 
   Saving sends only the fields you changed, and only onto the version you
   opened. If the task has changed since you opened it, the save is refused and

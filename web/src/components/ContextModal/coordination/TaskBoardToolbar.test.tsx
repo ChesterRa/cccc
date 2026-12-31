@@ -143,3 +143,64 @@ it("drops the board-wide counts from the filters while a search or assignee narr
     host.remove();
   }
 });
+
+it("clears the search on the first Escape and leaves an empty box's Escape to the panel", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onTaskQueryChange = vi.fn();
+  const props: ComponentProps<typeof TaskBoardToolbar> = {
+    tr: (key, fallback) => fallback || key,
+    ui: createContextModalUi(false),
+    syncBusy: false,
+    taskQuery: "report",
+    assigneeFilter: "__all__",
+    assigneeOptions: [],
+    taskFilter: "all",
+    tasksSummary: { total: 5 },
+    attentionCounts: { blocked: 0, waitingUser: 0, pendingHandoffs: 0 },
+    unassignedCount: 0,
+    hasArchivedTasks: false,
+    archivedExpanded: false,
+    onTaskQueryChange,
+    onAssigneeFilterChange: vi.fn(),
+    onTaskFilterChange: vi.fn(),
+    onClearFilters: vi.fn(),
+    onArchivedExpandedChange: vi.fn(),
+  };
+  // What the panel's own Escape handling sees: it closes unless the key was taken.
+  const reached: boolean[] = [];
+  const panel = (event: KeyboardEvent) => reached.push(event.defaultPrevented);
+  document.addEventListener("keydown", panel);
+  const escape = (init: KeyboardEventInit = {}) =>
+    act(() => {
+      host
+        .querySelector<HTMLInputElement>('input[aria-label^="Search tasks"]')!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init }),
+        );
+    });
+  try {
+    act(() => root.render(<TaskBoardToolbar {...props} />));
+    escape();
+    expect(onTaskQueryChange).toHaveBeenCalledExactlyOnceWith("");
+    expect(reached).toEqual([]);
+
+    // Cancelling an input method's composition neither clears nor closes.
+    escape({ isComposing: true });
+    expect(onTaskQueryChange).toHaveBeenCalledOnce();
+    expect(reached).toEqual([]);
+
+    act(() => root.render(<TaskBoardToolbar {...props} taskQuery="" />));
+    // The first word is still being composed, so the box is empty: the panel stays open.
+    escape({ isComposing: true });
+    expect(reached).toEqual([]);
+    escape();
+    expect(onTaskQueryChange).toHaveBeenCalledOnce();
+    expect(reached).toEqual([false]);
+  } finally {
+    document.removeEventListener("keydown", panel);
+    act(() => root.unmount());
+    host.remove();
+  }
+});

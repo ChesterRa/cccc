@@ -1097,10 +1097,7 @@ export function ContextModal({
         if (!ok) return;
       } else if (hasSteeringUnsaved) {
         const ok = window.confirm(
-          tr(
-            "context.unsavedChangesConfirm",
-            "You have unsaved changes in project steering. Discard them and close?",
-          ),
+          tr("context.unsavedChangesConfirm", "You have unsaved changes. Discard them?"),
         );
         if (!ok) return;
       } else if (hasTaskUnsaved) {
@@ -1618,10 +1615,18 @@ export function ContextModal({
     setEditingBrief(true);
   }, [brief, briefRead, context, editingBrief]);
 
+  // Cancel asks before dropping edits, as Escape, the close key and the task editor do.
   const cancelBriefEdit = useCallback(() => {
+    if (
+      hasBriefUnsaved &&
+      !window.confirm(
+        tr("context.unsavedChangesConfirm", "You have unsaved changes. Discard them?"),
+      )
+    )
+      return;
     setEditingBrief(false);
     setBriefDraft(briefToDraft(brief));
-  }, [brief]);
+  }, [brief, hasBriefUnsaved, tr]);
 
   // The guarded close asks about unsaved edits; the message shows only once it closed.
   const openMessage = (eventId: string) => {

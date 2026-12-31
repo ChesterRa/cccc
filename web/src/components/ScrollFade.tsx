@@ -7,6 +7,7 @@ import {
   type CSSProperties,
 } from "react";
 import { classNames } from "../utils/classNames";
+import { observeScrollEdges, scrollEdges } from "../hooks/useScrollEdges";
 
 interface ScrollFadeProps {
   children: ReactNode;
@@ -62,60 +63,23 @@ export function ScrollFade({
   const check = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (direction === "horizontal") {
-      const tol = 2;
-      setCanScrollStart(el.scrollLeft > tol);
-      setCanScrollEnd(el.scrollLeft + el.clientWidth < el.scrollWidth - tol);
-    } else {
-      const tol = 2;
-      setCanScrollStart(el.scrollTop > tol);
-      setCanScrollEnd(el.scrollTop + el.clientHeight < el.scrollHeight - tol);
-    }
+    const [start, end] = scrollEdges(el, direction);
+    setCanScrollStart(start);
+    setCanScrollEnd(end);
   }, [direction]);
 
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-
-    check();
-    el.addEventListener("scroll", check, { passive: true });
-
-    let ro: ResizeObserver | null = null;
-    let mo: MutationObserver | null = null;
-    const onWindowResize = () => check();
-
-    const observeWithResizeObserver = () => {
-      if (typeof ResizeObserver === "undefined") return;
-      ro = new ResizeObserver(check);
-      ro.observe(el);
-      for (const child of Array.from(el.children)) {
-        ro.observe(child);
-      }
-    };
-
-    observeWithResizeObserver();
-    if (!ro) {
-      window.addEventListener("resize", onWindowResize);
-    }
-
-    if (typeof MutationObserver !== "undefined") {
-      mo = new MutationObserver(() => {
-        check();
-        if (ro) {
-          ro.disconnect();
-          observeWithResizeObserver();
-        }
-      });
-      mo.observe(el, { childList: true });
-    }
-
-    return () => {
-      el.removeEventListener("scroll", check);
-      ro?.disconnect();
-      mo?.disconnect();
-      window.removeEventListener("resize", onWindowResize);
-    };
-  }, [check]);
+    return observeScrollEdges(
+      el,
+      (start, end) => {
+        setCanScrollStart(start);
+        setCanScrollEnd(end);
+      },
+      direction,
+    );
+  }, [direction]);
 
   useEffect(() => {
     const el = scrollRef.current;

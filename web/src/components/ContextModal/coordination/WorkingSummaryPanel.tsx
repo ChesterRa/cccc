@@ -12,6 +12,7 @@ import type { CoordinationBrief } from "../../../types";
 import { classNames } from "../../../utils/classNames";
 import { noteTimestamp, type BriefDraft, type ContextTranslator } from "../model";
 import type { ContextModalUi } from "../ui";
+import { pressOnSaveShortcut } from "../../../utils/saveShortcut";
 
 interface AttentionCounts {
   blocked: number;
@@ -122,7 +123,12 @@ export function WorkingSummaryPanel({
     .join(" · ");
 
   const summarySection = (
-    <section id={summaryId} hidden={!summaryOpen} className="min-w-0">
+    <section
+      id={summaryId}
+      hidden={!summaryOpen}
+      className="min-w-0"
+      onKeyDownCapture={editingBrief ? pressOnSaveShortcut("[data-goal-save]") : undefined}
+    >
       {summaryOpen ? (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -157,6 +163,8 @@ export function WorkingSummaryPanel({
                     onClick={onSaveBrief}
                     disabled={syncBusy}
                     className={ui.buttonPrimaryClass}
+                    title={tr("context.saveShortcutHint", "Ctrl / ⌘ + Enter to save")}
+                    data-goal-save
                   >
                     {syncBusy ? tr("context.saving", "Saving…") : tr("context.saveBrief", "Save")}
                   </button>
@@ -176,8 +184,10 @@ export function WorkingSummaryPanel({
                 >
                   {tr("context.objective", "Objective")}
                 </span>
+                {/* What is typed while a save is on its way would be lost when the form closes. */}
                 <input
                   value={briefDraft.objective}
+                  readOnly={syncBusy}
                   onChange={(event) =>
                     onBriefDraftChange((prev) => ({ ...prev, objective: event.target.value }))
                   }
@@ -199,6 +209,7 @@ export function WorkingSummaryPanel({
                 </span>
                 <input
                   value={briefDraft.currentFocus}
+                  readOnly={syncBusy}
                   onChange={(event) =>
                     onBriefDraftChange((prev) => ({ ...prev, currentFocus: event.target.value }))
                   }
@@ -221,6 +232,7 @@ export function WorkingSummaryPanel({
                   <textarea
                     aria-label={tr("context.projectBrief", "Project background")}
                     value={briefDraft.projectBrief}
+                    readOnly={syncBusy}
                     onChange={(event) =>
                       onBriefDraftChange((prev) => ({ ...prev, projectBrief: event.target.value }))
                     }
@@ -235,6 +247,7 @@ export function WorkingSummaryPanel({
                       <input
                         type="checkbox"
                         checked={briefDraft.projectBriefStale}
+                        disabled={syncBusy}
                         onChange={({ target: { checked } }) =>
                           onBriefDraftChange((prev) => ({ ...prev, projectBriefStale: checked }))
                         }
@@ -255,6 +268,7 @@ export function WorkingSummaryPanel({
                 </span>
                 <textarea
                   value={briefDraft.constraints}
+                  readOnly={syncBusy}
                   onChange={(event) =>
                     onBriefDraftChange((prev) => ({ ...prev, constraints: event.target.value }))
                   }

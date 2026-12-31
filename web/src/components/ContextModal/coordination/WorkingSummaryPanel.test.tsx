@@ -233,3 +233,55 @@ it("still lets a background marked out of date be cleared", () => {
   const update = vi.mocked(props.onBriefDraftChange).mock.calls[0][0];
   expect(update(props.briefDraft).projectBriefStale).toBe(false);
 });
+
+it("saves the brief on Ctrl+Enter from any of its fields, only while it is being edited", () => {
+  const press = (target: Element, init: KeyboardEventInit = { ctrlKey: true }) =>
+    act(() => {
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  render();
+  press(button("Edit"));
+  expect(props.onSaveBrief).not.toHaveBeenCalled();
+
+  props.editingBrief = true;
+  render();
+  const fields = [...host.querySelectorAll("textarea")];
+  expect(fields.length).toBeGreaterThan(1);
+  press(fields[0]!);
+  press(fields.at(-1)!, { metaKey: true });
+  expect(props.onSaveBrief).toHaveBeenCalledTimes(2);
+  expect(button("Save").title).toBe("Ctrl / ⌘ + Enter to save");
+
+  // Plain Enter is a new line; while saving the key does nothing more.
+  press(fields[0]!, {});
+  props.syncBusy = true;
+  render();
+  press(host.querySelector("textarea")!);
+  expect(props.onSaveBrief).toHaveBeenCalledTimes(2);
+});
+
+it("holds every field while a save is on its way, so nothing typed then is dropped", () => {
+  props.editingBrief = true;
+  render();
+  const fields = () => [
+    ...host.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      'input:not([type="checkbox"]), textarea',
+    ),
+  ];
+  const stale = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  expect(fields()).toHaveLength(4);
+  expect(fields().map((field) => field.readOnly)).toEqual([false, false, false, false]);
+  expect(stale().disabled).toBe(false);
+
+  props.syncBusy = true;
+  render();
+  expect(fields().map((field) => field.readOnly)).toEqual([true, true, true, true]);
+  expect(stale().disabled).toBe(true);
+
+  // A refused save leaves the form open to go on writing.
+  props.syncBusy = false;
+  render();
+  expect(fields().map((field) => field.readOnly)).toEqual([false, false, false, false]);
+});

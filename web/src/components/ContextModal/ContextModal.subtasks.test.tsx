@@ -1121,8 +1121,23 @@ it("saves the constraints against the list the edit began with, and keeps the te
   expect(briefField("Constraints").value).toBe("Ask before ordering\nCash only");
 
   // Editing again begins from the current list.
+  // Cancel asks first, since the text is not saved: declining keeps it.
   vi.mocked(updateCoordinationBrief).mockResolvedValue({ ok: true, result: {} });
-  await clickText("Cancel");
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  try {
+    await clickText("Cancel");
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("You have unsaved changes. Discard them?");
+    expect(briefField("Constraints").value).toBe("Ask before ordering\nCash only");
+    confirm.mockReturnValue(true);
+    await clickText("Cancel");
+    // With nothing changed, Cancel does not ask.
+    await clickText("Edit");
+    await clickText("Cancel");
+    expect(confirm).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
   await clickText("Edit");
   expect(briefField("Constraints").value).toBe("Ask before ordering\nNo Sundays");
   await typeInto("Constraints", "Ask before ordering\nNo Sundays\nCash only");
@@ -1132,6 +1147,51 @@ it("saves the constraints against the list the edit began with, and keeps the te
     { constraints: ["Ask before\nordering", "No Sundays", "Cash only"] },
     5,
   );
+});
+
+it("holds the brief's fields from Ctrl+Enter until the save answers, and frees them when it is refused", async () => {
+  type Answer = Awaited<ReturnType<typeof updateCoordinationBrief>>;
+  let answer: (value: Answer) => void = () => {};
+  vi.mocked(updateCoordinationBrief)
+    .mockReset()
+    .mockImplementation(() => new Promise<Answer>((resolve) => (answer = resolve)));
+  root = createRoot(host);
+  await showBrief({ objective: "Open on time" });
+  await clickText("Edit");
+  await typeInto("Objective", "A");
+  const save = () =>
+    act(async () => {
+      briefField("Objective").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  await save();
+  expect(updateCoordinationBrief).toHaveBeenCalledExactlyOnceWith(
+    "g_subtasks",
+    { objective: "A" },
+    0,
+  );
+  // The cursor is still in the field: what is typed now would vanish when the form closes.
+  expect(briefField("Objective").readOnly).toBe(true);
+  expect(briefField("Constraints").readOnly).toBe(true);
+  await save();
+  expect(updateCoordinationBrief).toHaveBeenCalledOnce();
+
+  await act(async () =>
+    answer({ ok: false, error: { code: "busy", message: "Try again" } } as Answer),
+  );
+  expect(briefField("Objective").value).toBe("A");
+  expect(briefField("Objective").readOnly).toBe(false);
+  await typeInto("Objective", "AB");
+  await save();
+  expect(updateCoordinationBrief).toHaveBeenLastCalledWith("g_subtasks", { objective: "AB" }, 0);
+  await act(async () => answer({ ok: true, result: {} } as Answer));
+  expect(host.ownerDocument.querySelector("[data-goal-strip] input")).toBeNull();
 });
 
 it("does not take a brief it has not read for an empty one", async () => {

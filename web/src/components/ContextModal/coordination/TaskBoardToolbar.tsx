@@ -4,6 +4,7 @@ import { SelectCombobox } from "../../SelectCombobox";
 import type { ContextTranslator, TaskFilterValue } from "../model";
 import type { ContextModalUi } from "../ui";
 import { useActorName } from "../actorNames";
+import { useScrollEdges } from "../../../hooks/useScrollEdges";
 
 interface AttentionCounts {
   blocked: number;
@@ -75,6 +76,16 @@ export function TaskBoardToolbar({
     <input
       value={taskQuery}
       onChange={(event) => onTaskQueryChange(event.target.value)}
+      onKeyDown={(event) => {
+        // Escape first clears the search; with nothing typed it closes the panel as elsewhere.
+        // One that only cancels an IME composition does neither.
+        if (event.key !== "Escape") return;
+        const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+        if (!composing && !taskQuery) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!composing) onTaskQueryChange("");
+      }}
       className={ui.inputClass}
       aria-label={tr("context.searchTasks", "Search tasks, including checklist items")}
       placeholder={tr("common:search", "Search")}
@@ -127,6 +138,9 @@ export function TaskBoardToolbar({
     ) : null;
 
   const stickyRef = useRef<HTMLDivElement>(null);
+  // On phones this row scrolls sideways: shade the side that hides more keys.
+  const controlsRef = useRef<HTMLDivElement>(null);
+  useScrollEdges(controlsRef);
   const jumpLayerRef = useRef<HTMLDivElement>(null);
   const hasJumpLayer = Boolean(jump || syncing || matching);
   // Keyboard focus has to scroll clear of the pinned layer. Wrapping, the text
@@ -162,7 +176,7 @@ export function TaskBoardToolbar({
       <div data-taskboard-toolbar>
         <div data-taskboard-search>{searchInput}</div>
         <div data-taskboard-assignee>{assigneeSelect}</div>
-        <div data-taskboard-controls>
+        <div ref={controlsRef} data-taskboard-controls data-scroll-edges>
           {filtered ? (
             <button
               type="button"

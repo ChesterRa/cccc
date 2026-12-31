@@ -55,7 +55,9 @@ export function AgentsView({ agents, tr, ui }: AgentsViewProps) {
                 "bg-rose-500/15 text-rose-600 dark:text-rose-400",
               )}
             >
-              {tr("context.blockersCount", "{{count}} blockers", { count: agentsWithBlockers })}
+              {tr("context.blockersCount", "Reports with blockers: {{count}}", {
+                count: agentsWithBlockers,
+              })}
             </span>
           ) : null}
         </div>

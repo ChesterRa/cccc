@@ -451,6 +451,38 @@ it("adds an item on Enter, but not on the Enter that ends an IME composition", (
   expect(document.activeElement).toBe(itemInput(3));
 });
 
+it("saves on Ctrl+Enter from a checklist item without also adding a row", () => {
+  const onSaveTask = vi.fn();
+  const press = (init: KeyboardEventInit) =>
+    act(() => {
+      itemInput(2).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }),
+      );
+    });
+  render({ hasTaskUnsaved: true, onSaveTask });
+  press({ ctrlKey: true });
+  press({ metaKey: true });
+  expect(onSaveTask).toHaveBeenCalledTimes(2);
+  expect(current?.checklist).toHaveLength(2);
+  expect(button("Save task").title).toBe("Ctrl / ⌘ + Enter to save");
+
+  // Nothing to save, saving, or an input method still composing: the key saves nothing.
+  press({ ctrlKey: true, isComposing: true });
+  render({ hasTaskUnsaved: false, onSaveTask });
+  press({ ctrlKey: true });
+  render({ hasTaskUnsaved: true, syncBusy: true, onSaveTask });
+  press({ ctrlKey: true });
+  expect(onSaveTask).toHaveBeenCalledTimes(2);
+  expect(current?.checklist).toHaveLength(2);
+
+  // While saving, the item's own Enter and Backspace change no rows either.
+  press({});
+  expect(current?.checklist).toHaveLength(2);
+  render({ hasTaskUnsaved: true, onSaveTask });
+  press({});
+  expect(current?.checklist).toHaveLength(3);
+});
+
 it("saves only an edit, and never a task deleted elsewhere", () => {
   render();
   expect(button("Save task").disabled).toBe(true);
