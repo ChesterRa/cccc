@@ -20,7 +20,7 @@ Send the user alone one question card per proposal, at most three, in the user's
 
 Standing rules, their removal and changes to members wait for the user's pick:
 
-- A standing rule goes into the brief's `constraints` through `cccc_coordination` `update_brief`. That call replaces the whole list, so read it first; bootstrap carries at most six. A long rule, or one about the project only, goes into the project's `AGENTS.md`.
+- The foreman uses `cccc_coordination` to record a standing rule the user approved for the Group. Use `keep` with `constraints_rev` from `get` to add one, or with `replaces` set to its current ID to change one. Use `drop` with `constraint_id` to remove one the user withdrew. For each action, pass the full `event_id` of the user's message authorizing it. A long rule, or one about the project only, goes into the project's `AGENTS.md`.
 - Record each adopted change, and each change within your authority worth checking later, as one `cccc_task` of type `optimization`: the evidence, the change, when it applies, what to look at next time and how to undo it. A one-off fix needs none.
 
 Routine division of work within your authority needs no card: change it and tell the user.
