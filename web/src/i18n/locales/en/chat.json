@@ -350,6 +350,7 @@
   "attachmentDefaultName": "file",
   "attachmentsExceedLimit": "Attachments exceed {{maxMb}} MiB: {{names}}",
   "attachmentsExceedLimitMore": "Attachments exceed {{maxMb}} MiB: {{names}} (+{{more}} more)",
+  "attachmentsFolderNotSupported": "Folders can't be attached: {{names}}. Open the folder and choose the files inside.",
   "removeAttachment": "Remove attachment {{name}}",
   "builtInAssistantsArea": "Built-in assistants",
   "builtInAssistantsTitle": "Assistants",

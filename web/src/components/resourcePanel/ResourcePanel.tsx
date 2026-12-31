@@ -845,7 +845,7 @@ export function ResourcePanel({
               <div
                 key={tab.key}
                 className={classNames(
-                  "group/tab flex max-w-[12rem] min-w-[7.5rem] shrink-0 items-center gap-1.5 border-r border-[var(--glass-border-subtle)] pl-2.5 pr-1 text-sm",
+                  "group/tab flex max-w-[min(12rem,100%)] min-w-[min(7.5rem,100%)] shrink-0 items-center gap-1.5 border-r border-[var(--glass-border-subtle)] pl-2.5 pr-1 text-sm",
                   selected
                     ? "bg-[var(--glass-tab-bg-active)] font-semibold text-[var(--color-text-primary)] shadow-[inset_0_-2px_0_var(--color-text-primary)]"
                     : "text-[var(--color-text-secondary)] hover:bg-[var(--glass-tab-bg)]",

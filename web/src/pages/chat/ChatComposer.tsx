@@ -82,7 +82,7 @@ import { useComposerTextareaAutoResize } from "./useComposerTextareaAutoResize";
 import { mergeVoiceComposerDraftText } from "./voice-secretary/voiceComposerDraftRouting";
 import { useShortTouchViewport } from "../../hooks/useShortTouchViewport";
 import { CHET_SELECTOR } from "../../utils/chetIdentity";
-import { clipboardFiles } from "../../utils/clipboardFiles";
+import { clipboardTransfer } from "../../utils/clipboardFiles";
 import { messageModeForRecipients } from "../../stores/composerMessageMode";
 import {
   isComposerSendKeystroke,
@@ -192,7 +192,7 @@ export interface ChatComposerProps {
   // Files
   composerFiles: File[];
   onRemoveComposerFile: (index: number) => void;
-  appendComposerFiles: (files: File[]) => void;
+  appendComposerFiles: (files: File[], folders?: readonly string[]) => void;
   fileInputRef: RefObject<HTMLInputElement | null>;
 
   // Text input
@@ -626,11 +626,11 @@ export function ChatComposer({
   // Handle pasted files (clipboard items).
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     exitComposerHistory();
-    const files = clipboardFiles(e.clipboardData);
-    if (files.length === 0) return;
+    const { files, folders } = clipboardTransfer(e.clipboardData);
+    if (files.length === 0 && folders.length === 0) return;
     if (!selectedGroupId) return;
     e.preventDefault();
-    appendComposerFiles(files);
+    appendComposerFiles(files, folders);
   };
 
   // Handle text changes.

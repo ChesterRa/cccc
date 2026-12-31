@@ -756,6 +756,7 @@
     "microphone_secure_context_required": "请通过 HTTPS 打开 CCCC，以使用麦克风。",
     "microphone_permission_denied": "麦克风权限被拒绝。请在浏览器中允许后重试。",
     "microphone_unavailable": "选中的麦克风不可用，请在 语音设置中更换设备。",
+    "microphone_not_found": "没有找到麦克风。请接上麦克风后重试。",
     "microphone_failed": "无法启动麦克风。",
     "speaker_unavailable": "选中的扬声器不可用，请在 语音设置中更换设备。",
     "webrtc_unsupported": "当前浏览器不支持 Codex 语音所需的 WebRTC 功能。",

@@ -567,6 +567,34 @@ it("attaches pasted files to a note and sends them with the choice, leaving text
   expect((sent as File[]).every((file, at) => file === [plan, twin, third][at])).toBe(true);
 });
 
+it("names a pasted folder, keeps the files beside it and takes the paste even when only a folder came", async () => {
+  const { useUIStore } = await import("../../stores");
+  await render({ question, state: "pending", onSubmit: vi.fn() });
+  await act(async () => radios()[0]!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-ask-add-note]")!.click());
+  const box = host.querySelector("textarea")!;
+  const folderItem = (name: string) => ({
+    kind: "file",
+    getAsFile: () => new File([], name),
+    webkitGetAsEntry: () => ({ isDirectory: true, name }),
+  });
+  const plan = new File(["plan"], "plan.txt");
+  useUIStore.setState({ errorMsg: "" });
+  // The text beside a folder must not be typed into the answer by the browser.
+  const alone = await paste(box, {
+    items: [{ kind: "string", getAsFile: () => null }, folderItem("pictures")],
+  });
+  expect(alone.defaultPrevented).toBe(true);
+  expect(trayNames()).toEqual([]);
+  expect(useUIStore.getState().errorMsg).toContain("pictures");
+
+  useUIStore.setState({ errorMsg: "" });
+  const mixed = await paste(box, { items: [folderItem("notes"), fileItem(plan)] });
+  expect(mixed.defaultPrevented).toBe(true);
+  expect(trayNames()).toEqual(["plan.txt"]);
+  expect(useUIStore.getState().errorMsg).toContain("notes");
+});
+
 it("lets a file be removed before sending, but not while the answer is on its way", async () => {
   const onSubmit = vi.fn();
   await render({ state: "pending", onSubmit });

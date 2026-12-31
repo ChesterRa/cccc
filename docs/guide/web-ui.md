@@ -75,7 +75,10 @@ Image attachments in the composer show thumbnails before sending. Hovering or
 focusing a thumbnail opens a larger preview; the filename remains its accessible
 label and tooltip. Unsupported or unreadable images fall back to a filename chip,
 as do ordinary files. The attachment area scrolls when needed and local preview
-URLs are released when a file is replaced or removed.
+URLs are released when a file is replaced or removed. When your browser identifies
+a folder you drop or paste into the composer, CCCC skips it and asks you to choose
+files inside it. Other files are checked against the usual attachment limits. The
+same applies when you paste into an answer to a question.
 
 While a message with attachments is uploading, a stop button appears next to
 **Send**. It ends the wait and keeps your draft: it returns to an empty composer,

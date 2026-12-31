@@ -756,6 +756,7 @@
     "microphone_secure_context_required": "マイクを使うには、HTTPS で CCCC を開いてください。",
     "microphone_permission_denied": "マイクの使用が拒否されました。ブラウザーで許可してから再試行してください。",
     "microphone_unavailable": "選択したマイクを利用できません。Voice 設定で別の機器を選んでください。",
+    "microphone_not_found": "マイクが見つかりません。接続してから再試行してください。",
     "microphone_failed": "マイクを起動できませんでした。",
     "speaker_unavailable": "選択したスピーカーを利用できません。Voice 設定で別の機器を選んでください。",
     "webrtc_unsupported": "このブラウザーは Codex Voice に必要な WebRTC 機能をサポートしていません。",

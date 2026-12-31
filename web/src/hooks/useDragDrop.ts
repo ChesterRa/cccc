@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import i18n from "i18next";
 import { useUIStore, useComposerStore } from "../stores";
 import { useShallow } from "zustand/react/shallow";
+import { transferFiles } from "../utils/clipboardFiles";
 
 const WEB_MAX_FILE_MB = 100;
 const WEB_MAX_FILE_BYTES = WEB_MAX_FILE_MB * 1024 * 1024;
@@ -27,6 +28,15 @@ export function formatAttachmentsTooLargeError(tooLarge: File[]): string {
     return i18n.t("chat:attachmentsExceedLimit", { maxMb: WEB_MAX_FILE_MB, names });
   }
   return `Attachments exceed ${WEB_MAX_FILE_MB} MiB: ${names}`;
+}
+
+export function formatFolderAttachmentsError(names: string[]): string {
+  const more = names.length > 3 ? ` (+${names.length - 3})` : "";
+  const shown = names.slice(0, 3).join(", ") + more;
+  if (i18n.isInitialized && i18n.exists("chat:attachmentsFolderNotSupported")) {
+    return i18n.t("chat:attachmentsFolderNotSupported", { names: shown });
+  }
+  return `Folders can't be attached: ${shown}. Open the folder and choose the files inside.`;
 }
 
 export function partitionAttachments(
@@ -65,9 +75,15 @@ export function useDragDrop({ selectedGroupId }: UseDragDropOptions) {
 
   // Handle adding files to the composer.
   const handleAppendComposerFiles = useCallback(
-    (incoming: File[]) => {
+    (incoming: File[], folders: readonly string[] = []) => {
+      // Folders were set aside where the browser handed them over; say so even when no file
+      // came. One notice carries everything that was refused: a second would replace the first.
+      const refused = folders.length > 0 ? [formatFolderAttachmentsError([...folders])] : [];
       const files = Array.from(incoming || []);
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        if (refused.length > 0) showError(refused.join(" "));
+        return;
+      }
 
       const existingBytes = composerFiles.reduce(
         (total, file) => total + Math.max(0, file.size),
@@ -75,9 +91,8 @@ export function useDragDrop({ selectedGroupId }: UseDragDropOptions) {
       );
       const { accepted: ok, rejected: tooLarge } = partitionAttachments(files, existingBytes);
 
-      if (tooLarge.length > 0) {
-        showError(formatAttachmentsTooLargeError(tooLarge));
-      }
+      if (tooLarge.length > 0) refused.push(formatAttachmentsTooLargeError(tooLarge));
+      if (refused.length > 0) showError(refused.join(" "));
 
       // Both work views show the composer, which stays expanded while it holds
       // files, so adding them keeps the view the user is in.
@@ -133,8 +148,8 @@ export function useDragDrop({ selectedGroupId }: UseDragDropOptions) {
       dragDepthRef.current = 0;
       setDropOverlayOpen(false);
 
-      const files = Array.from(e.dataTransfer?.files || []);
-      if (files.length === 0) return;
+      const { files, folders } = transferFiles(e.dataTransfer, "drop");
+      if (files.length === 0 && folders.length === 0) return;
       if (!selectedGroupId) {
         showError(
           i18n.isInitialized && i18n.exists("chat:selectGroupFirst")
@@ -143,7 +158,7 @@ export function useDragDrop({ selectedGroupId }: UseDragDropOptions) {
         );
         return;
       }
-      handleAppendComposerFiles(files);
+      handleAppendComposerFiles(files, folders);
     };
 
     window.addEventListener("dragenter", onDragEnter, true);

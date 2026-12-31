@@ -12,10 +12,14 @@ import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { AttachmentIcon, SendIcon } from "../Icons";
 import { ComposerFileTray } from "../../pages/chat/ComposerFileTray";
-import { formatAttachmentsTooLargeError, partitionAttachments } from "../../hooks/useDragDrop";
+import {
+  formatAttachmentsTooLargeError,
+  formatFolderAttachmentsError,
+  partitionAttachments,
+} from "../../hooks/useDragDrop";
 import { draftMessageKey } from "../../stores/useAttachmentPreviewStore";
 import { useUIStore } from "../../stores/useUIStore";
-import { clipboardFileList } from "../../utils/clipboardFiles";
+import { transferFiles } from "../../utils/clipboardFiles";
 import { LcdSpinner } from "../LcdSpinner";
 import { classNames } from "../../utils/classNames";
 import { PendingReplyEditingContext } from "./PendingReplyEditingContext";
@@ -251,12 +255,17 @@ export function PendingReplyCard({
   };
   // The same limit and message as the composer. Every pasted file is kept as its own: two files
   // can share a name, size and time, and a duplicate the user sees can be removed.
-  const addFiles = (pasted: File[]) => {
+  const addFiles = (pasted: File[], folders: readonly string[] = []) => {
     const { accepted, rejected } = partitionAttachments(
       pasted,
       files.reduce((total, file) => total + file.size, 0),
     );
-    if (rejected.length > 0) showError(formatAttachmentsTooLargeError(rejected));
+    // One notice for everything refused, as in the composer.
+    const refused = [
+      folders.length > 0 ? formatFolderAttachmentsError([...folders]) : "",
+      rejected.length > 0 ? formatAttachmentsTooLargeError(rejected) : "",
+    ].filter(Boolean);
+    if (refused.length > 0) showError(refused.join(" "));
     if (accepted.length > 0) onDraftChange({ ...draft, files: [...files, ...accepted] });
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -416,11 +425,12 @@ export function PendingReplyCard({
         )
       }
       onPaste={(event) => {
-        // A paste with files attaches them; text alone stays with the box as before.
-        const pasted = clipboardFileList(event.clipboardData);
-        if (pasted.length === 0) return;
+        // A paste with files attaches them and names any folder it could not take; text alone
+        // stays with the box as before. Every file is kept as its own here, so nothing is merged.
+        const { files: pasted, folders } = transferFiles(event.clipboardData);
+        if (pasted.length === 0 && folders.length === 0) return;
         event.preventDefault();
-        if (!locked) addFiles(pasted);
+        if (!locked) addFiles(pasted, folders);
       }}
       onKeyDown={(event) => {
         // The same send key as the composer: Ctrl+Enter or ⌘+Enter always sends, and a bare

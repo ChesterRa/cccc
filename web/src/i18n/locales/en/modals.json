@@ -756,6 +756,7 @@
     "microphone_secure_context_required": "Open CCCC over HTTPS to use the microphone.",
     "microphone_permission_denied": "Microphone access was denied. Allow it in your browser, then try again.",
     "microphone_unavailable": "The selected microphone is unavailable. Choose another one in Voice settings.",
+    "microphone_not_found": "No microphone was found. Connect one, then try again.",
     "microphone_failed": "The microphone could not be started.",
     "speaker_unavailable": "The selected speaker is unavailable. Choose another one in Voice settings.",
     "webrtc_unsupported": "This browser does not support the WebRTC features required by Codex Voice.",

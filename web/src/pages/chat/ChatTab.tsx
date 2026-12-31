@@ -242,7 +242,7 @@ export interface ChatTabProps {
   chatAtBottomRef?: MutableRefObject<boolean>;
 
   // File handling (from useDragDrop)
-  appendComposerFiles: (files: File[]) => void;
+  appendComposerFiles: (files: File[], folders?: readonly string[]) => void;
 
   // Group actions (from useGroupActions)
   onStartGroup: () => void;

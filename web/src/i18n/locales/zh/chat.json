@@ -350,6 +350,7 @@
   "attachmentDefaultName": "文件",
   "attachmentsExceedLimit": "附件超出 {{maxMb}} MiB 上限：{{names}}",
   "attachmentsExceedLimitMore": "附件超出 {{maxMb}} MiB 上限：{{names}}（另有 {{more}} 个）",
+  "attachmentsFolderNotSupported": "不能把文件夹作为附件：{{names}}。请打开文件夹，选择里面的文件。",
   "removeAttachment": "移除附件 {{name}}",
   "builtInAssistantsArea": "内建助手",
   "builtInAssistantsTitle": "助手",

@@ -346,6 +346,7 @@
   "attachmentDefaultName": "ファイル",
   "attachmentsExceedLimit": "添付ファイルが {{maxMb}} MiB の上限を超えています：{{names}}",
   "attachmentsExceedLimitMore": "添付ファイルが {{maxMb}} MiB の上限を超えています：{{names}}（ほか {{more}} 件）",
+  "attachmentsFolderNotSupported": "フォルダーは添付できません：{{names}}。フォルダーを開いて中のファイルを選んでください。",
   "removeAttachment": "添付ファイルを削除 {{name}}",
   "builtInAssistantsArea": "組み込みアシスタント",
   "builtInAssistantsTitle": "アシスタント",

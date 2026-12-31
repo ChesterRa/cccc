@@ -18,10 +18,13 @@ export async function captureMicrophone(inputDeviceId: string): Promise<MediaStr
   try {
     return await navigator.mediaDevices.getUserMedia({ audio });
   } catch (error) {
-    if (isUnavailableAudioDevice(error)) throw failure("microphone_unavailable");
-    if (error instanceof DOMException && error.name === "NotAllowedError") {
-      throw failure("microphone_permission_denied");
+    const name = error instanceof DOMException ? error.name : "";
+    if (name === "NotFoundError" || name === "OverconstrainedError") {
+      if (inputDeviceId) throw failure("microphone_unavailable");
+      // With no device chosen there is nothing to change in settings.
+      if (name === "NotFoundError") throw failure("microphone_not_found");
     }
+    if (name === "NotAllowedError") throw failure("microphone_permission_denied");
     throw failure("microphone_failed");
   }
 }
@@ -90,9 +93,4 @@ export function createClientSessionId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function isUnavailableAudioDevice(error: unknown): boolean {
-  const name = error instanceof DOMException ? error.name : "";
-  return name === "NotFoundError" || name === "OverconstrainedError";
 }
