@@ -118,6 +118,27 @@ For a system service, list only directories that its account can trust. Reload
 systemd and restart the service. Then start any agent that is still stopped
 from the Web.
 
+#### Waiting for the daemon in a script {#wait-for-daemon}
+
+`cccc daemon status` succeeds when a compatible daemon answers for this
+`CCCC_HOME`, and exits with an error otherwise. A script that starts CCCC can
+wait on that, with a limit of its own:
+
+```bash
+ready=0
+for _ in $(seq 1 60); do
+  if cccc daemon status >/dev/null 2>&1; then ready=1; break; fi
+  sleep 0.5
+done
+[ "$ready" = 1 ] || { echo "No compatible CCCC daemon answered" >&2; exit 1; }
+```
+
+Run it as the account, and with the `CCCC_HOME`, of the CCCC you are waiting
+for. The loop gives up after 60 tries: at least 30 seconds, and longer when a
+try is slow. An answer means a daemon is up. It does not say that the Web is
+serving or that agents have started, and during a restart the old daemon can
+still answer.
+
 #### Keeping agents when the service stops {#systemd-keep-agents}
 
 To update CCCC in a service, choose **Update, keep agents running** [in the Web](#upgrade), or run `cccc update` as the account and with the
@@ -126,6 +147,16 @@ than 0.4.87 and use the same installation. An earlier one stops the agents. A su
 `Restart=on-failure`, if the new version does not start, CCCC can try to
 [restore a previous version](#starting-after-an-interrupted-release-update) that
 it was tested with. Check that your agents are back afterwards.
+
+To update on a schedule, a systemd timer can run the same `cccc update`. Give
+the timer's service the absolute path of the `cccc` that the main service runs,
+the same account and the same `CCCC_HOME`. This suits an installation made with
+the website installer that runs as a single `cccc --headless` service. On a
+stable installation, the command checks for the latest stable release and
+installs it if one is available, so it does not fit a server where someone
+approves a specific version first. If the first check finds that agents or Group
+terminals cannot be kept, the update does not start and the command exits with
+an error. By default, systemd marks the update service as failed.
 
 `cccc daemon stop --keep-agents` exits the daemon. If it is the main process
 of a Linux systemd service, the CLI checks the unit before stopping it. With
