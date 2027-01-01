@@ -202,13 +202,12 @@ async fn materialize_one(
     } else {
         attachment.filename.clone()
     };
-    let mime_type = if attachment.mime_type.trim().is_empty() {
-        mime_guess::from_path(&title)
-            .first_or_octet_stream()
-            .to_string()
-    } else {
-        attachment.mime_type.clone()
-    };
+    let head = &downloaded.bytes[..downloaded
+        .bytes
+        .len()
+        .min(cccc_core::attachment_mime::SNIFF_BYTES)];
+    let mime_type =
+        cccc_core::attachment_mime::attachment_mime_type(&title, head, Some(&attachment.mime_type));
     Ok(json!({
         "kind":attachment.kind,
         "path":blob.path,

@@ -698,6 +698,69 @@ async fn answer_upload_keeps_files_only_for_the_answer_it_writes() {
     daemon.await.expect("daemon task").expect("daemon");
 }
 
+#[tokio::test]
+async fn typescript_upload_is_recorded_as_text_whatever_the_browser_calls_it() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let group = GroupStore::new(home.clone())
+        .expect("groups")
+        .create("typescript upload", "")
+        .expect("group");
+    let daemon_home = home.clone();
+    let daemon = tokio::spawn(async move { cccc_daemon::run(daemon_home).await });
+    wait_for_address(&home).await;
+
+    // Chrome sends video/mp2t for .mts, the extension of TypeScript modules.
+    let boundary = "cccc-typescript-boundary";
+    let multipart = format!(
+        concat!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"by\"\r\n\r\nuser\r\n",
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nmodule\r\n",
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"to_json\"\r\n\r\n[\"user\"]\r\n",
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"message_mode\"\r\n\r\nsend\r\n",
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"worker.mts\"\r\n",
+            "Content-Type: video/mp2t\r\n\r\n",
+            "export const ready = true;\n",
+            "\r\n--{boundary}--\r\n"
+        ),
+        boundary = boundary,
+    );
+
+    let response = auth_support::authenticated_app(home.clone())
+        .oneshot(
+            Request::post(format!("/api/v1/groups/{}/send_upload", group.group_id))
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .body(Body::from(multipart))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    let status = response.status();
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let payload: Value = serde_json::from_slice(&body).expect("json");
+    let attachment = &payload["result"]["event"]["data"]["attachments"][0];
+    assert_eq!(attachment["title"], "worker.mts");
+    assert_eq!(attachment["mime_type"], "text/plain");
+
+    let _ = cccc_client::DaemonClient::new(home)
+        .call(&DaemonRequest {
+            v: 1,
+            op: "shutdown".into(),
+            args: Map::new(),
+        })
+        .await;
+    daemon.await.expect("daemon task").expect("daemon");
+}
+
 async fn wait_for_address(home: &HomeLayout) {
     let path = home.daemon_dir().join("ccccd.addr.json");
     for _ in 0..100 {

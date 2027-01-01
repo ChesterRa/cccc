@@ -316,12 +316,17 @@ fn validate_size(size: Option<u64>, stage: &'static str) -> Result<(), DownloadE
 }
 
 pub(super) fn finish_upload(upload: BlobUpload, spec: AttachmentSpec) -> Result<Value, String> {
+    let mime_type = cccc_core::attachment_mime::attachment_mime_type(
+        &spec.title,
+        upload.head(),
+        Some(&spec.mime_type),
+    );
     let blob = upload.finish().map_err(|error| error.to_string())?;
     let mut attachment = json!({
         "kind": spec.kind,
         "path": blob.path,
         "title": spec.title,
-        "mime_type": spec.mime_type,
+        "mime_type": mime_type,
         "bytes": blob.bytes,
         "sha256": blob.sha256,
     });
@@ -444,6 +449,25 @@ mod tests {
                 "partial temporary content must be removed"
             );
         }
+    }
+
+    #[test]
+    fn typescript_sources_from_chat_apps_are_text() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+        let group = cccc_core::GroupStore::new(home.clone())
+            .expect("store")
+            .create("attachments", "")
+            .expect("group");
+        let attachment = store_bytes(
+            &home,
+            &group.group_id,
+            b"export const ready = true;\n",
+            AttachmentSpec::new("file", "worker.mts", "video/mp2t"),
+        )
+        .expect("attachment");
+
+        assert_eq!(attachment["mime_type"], "text/plain");
     }
 
     #[test]

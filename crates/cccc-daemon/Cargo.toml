@@ -20,7 +20,6 @@ cccc-runtime = { package = "cccc-pair-runtime", version = "=0.4.97", path = "../
 chrono.workspace = true
 fs2.workspace = true
 futures-util.workspace = true
-mime_guess.workspace = true
 nix = { workspace = true, features = ["hostname", "signal", "process", "feature", "user"] }
 percent-encoding.workspace = true
 regex.workspace = true

@@ -497,6 +497,11 @@ async fn stage_files(
                     .write_chunk(&chunk)
                     .map_err(|error| ApiError::bad(error.to_string()))?;
             }
+            let content_type = cccc_core::attachment_mime::attachment_mime_type(
+                &filename,
+                upload.head(),
+                Some(&content_type),
+            );
             staged_uploads.push((upload, filename, content_type));
         } else {
             let value = field

@@ -36,6 +36,7 @@ pub struct BlobUpload {
     blobs_dir: PathBuf,
     hasher: Sha256,
     bytes: usize,
+    head: Vec<u8>,
 }
 
 impl BlobUpload {
@@ -49,6 +50,7 @@ impl BlobUpload {
             blobs_dir,
             hasher: Sha256::new(),
             bytes: 0,
+            head: Vec::new(),
         })
     }
 
@@ -56,7 +58,16 @@ impl BlobUpload {
         self.file.write_all(data)?;
         self.hasher.update(data);
         self.bytes += data.len();
+        let wanted = crate::attachment_mime::SNIFF_BYTES.saturating_sub(self.head.len());
+        self.head.extend_from_slice(&data[..wanted.min(data.len())]);
         Ok(())
+    }
+
+    /// The first bytes written, as many as `attachment_mime` needs to tell
+    /// a source file from media of the same name.
+    #[must_use]
+    pub fn head(&self) -> &[u8] {
+        &self.head
     }
 
     #[must_use]
@@ -176,6 +187,7 @@ pub fn place(
         blobs_dir,
         hasher: Sha256::new(),
         bytes: 0,
+        head: Vec::new(),
     };
     let mut file = fs::File::open(source)?;
     let mut buffer = vec![0_u8; 64 * 1024];

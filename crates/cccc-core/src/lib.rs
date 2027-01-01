@@ -6,6 +6,7 @@ pub mod actors;
 mod actors_tests;
 pub mod antigravity_hook;
 pub mod assistant_state;
+pub mod attachment_mime;
 pub mod attended_update;
 pub mod automation;
 mod automation_render;

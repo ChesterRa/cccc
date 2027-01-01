@@ -1844,6 +1844,69 @@ fn actor_generation_bounds_inbox_read_and_reply_status() {
 }
 
 #[test]
+fn send_files_records_typescript_sources_as_text() {
+    use cccc_contracts::GroupState;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let scope = temp.path().join("scope");
+    std::fs::create_dir_all(&scope).expect("scope");
+    std::fs::write(scope.join("app.ts"), b"export const total = 1;\n").expect("source");
+    // Three camera transport stream packets: a timestamp, then the sync byte.
+    let mut clip = vec![0_u8; 4 + 3 * 192];
+    for index in 0..3 {
+        clip[4 + index * 192] = 0x47;
+    }
+    std::fs::write(scope.join("clip.mts"), &clip).expect("clip");
+
+    let home = HomeLayout::from_path(temp.path().join("rust-home")).expect("home");
+    let created = call(
+        &home,
+        "group_create",
+        json!({"title":"typescript files","by":"user"}),
+    );
+    let group_id = created.result["group"]["group_id"]
+        .as_str()
+        .expect("group id");
+    call(
+        &home,
+        "attach",
+        json!({"group_id":group_id,"path":scope,"by":"user"}),
+    );
+    call(
+        &home,
+        "actor_add",
+        json!({"group_id":group_id,"actor_id":"worker","by":"user"}),
+    );
+    GroupStore::new(home.clone())
+        .expect("store")
+        .mutate(group_id, |group| {
+            group.state = GroupState::Idle;
+            Ok(())
+        })
+        .expect("idle");
+
+    let sent = call(
+        &home,
+        "send_files",
+        json!({
+            "group_id":group_id,
+            "by":"user",
+            "to":["worker"],
+            "message_mode":"send",
+            "paths":["app.ts", "clip.mts"]
+        }),
+    );
+    let attachments = sent.result["event"]["data"]["attachments"]
+        .as_array()
+        .expect("attachments");
+    assert_eq!(attachments[0]["title"], "app.ts");
+    assert_eq!(attachments[0]["kind"], "file");
+    assert_eq!(attachments[0]["mime_type"], "text/plain");
+    assert_eq!(attachments[1]["title"], "clip.mts");
+    assert_eq!(attachments[1]["mime_type"], "video/mp2t");
+}
+
+#[test]
 fn send_files_uses_the_active_scope_and_normal_send_contract() {
     use cccc_contracts::GroupState;
 

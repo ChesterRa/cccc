@@ -106,10 +106,11 @@ impl PreparedFiles {
                 .filter(|name| !name.is_empty())
                 .unwrap_or("file")
                 .to_owned();
-            let mime_type = mime_guess::from_path(&source)
-                .first_or_octet_stream()
-                .essence_str()
-                .to_owned();
+            let mime_type = cccc_core::attachment_mime::attachment_mime_type(
+                &source.to_string_lossy(),
+                &data[..data.len().min(cccc_core::attachment_mime::SNIFF_BYTES)],
+                None,
+            );
             let kind = if mime_type.starts_with("image/") {
                 "image"
             } else {
