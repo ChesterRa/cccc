@@ -11,6 +11,11 @@ import { cleanupLegacyWorkers } from "./features/pushNotifications/legacyWorkers
 import { receivePushTargets } from "./features/pushNotifications/navigation";
 import { WebRoot } from "./WebRoot";
 import { reloadForFailedPart } from "./features/connect/reloadPage";
+import { isConnectFramePath } from "./features/connect/protocol";
+import { takeLoginLink } from "./features/loginLink/loginLink";
+
+// First of all: a one-time sign-in code must leave the address before anything copies it.
+const loginLink = isConnectFramePath(window.location.pathname) ? null : takeLoginLink();
 
 // Before anything renders, so that a notification click reaching a starting page is kept.
 receivePushTargets();
@@ -57,7 +62,11 @@ applyUiStylePrefs(getUiStylePrefs());
 
 function renderApp() {
   ReactDOM.createRoot(document.getElementById("root")!).render(
-    <WebRoot pathname={window.location.pathname} onWorkbenchEntry={startWorkbench} />,
+    <WebRoot
+      pathname={window.location.pathname}
+      onWorkbenchEntry={startWorkbench}
+      loginLink={loginLink}
+    />,
   );
 }
 

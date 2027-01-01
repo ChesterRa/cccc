@@ -1,7 +1,8 @@
-use axum::extract::{Extension, Path, Query, State};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Extension, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use cccc_core::access_tokens::{AccessTokenStore, is_last_admin_required};
 use serde::Deserialize;
@@ -31,7 +32,7 @@ struct UpdateBody {
 }
 
 #[derive(Debug, Deserialize)]
-struct ExchangeQuery {
+struct ExchangeBody {
     #[serde(default)]
     code: String,
 }
@@ -45,8 +46,8 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/access-tokens/{token_id}/reveal", get(reveal))
         .route("/api/v1/web_access/session", get(web_session))
-        .route("/api/v1/web_access/exchange", get(exchange))
-        .route("/api/v1/web_access/logout", axum::routing::post(logout))
+        .route("/api/v1/web_access/exchange", post(exchange))
+        .route("/api/v1/web_access/logout", post(logout))
 }
 
 async fn list(State(state): State<AppState>) -> Response {
@@ -292,17 +293,29 @@ async fn web_session(
 
 async fn exchange(
     State(state): State<AppState>,
-    Query(query): Query<ExchangeQuery>,
     headers: HeaderMap,
+    body: Result<Json<ExchangeBody>, JsonRejection>,
 ) -> Response {
-    let Some(origin) = crate::request_origin::served_origin(&state, &headers) else {
+    // This public route establishes a session. Require one exact Origin, even
+    // when a Referer or an allowed CORS origin would suffice for other writes.
+    let Some(origin) = crate::request_origin::served_origin(&state, &headers).filter(|served| {
+        headers
+            .get_all(header::ORIGIN)
+            .iter()
+            .map(|value| value.as_bytes())
+            .eq([served.as_bytes()])
+    }) else {
         return error(
-            StatusCode::UNAUTHORIZED,
-            "web_login_grant_invalid",
-            "Web login link is invalid or expired",
+            StatusCode::FORBIDDEN,
+            "csrf_origin_invalid",
+            "Web login requires a matching Origin",
         );
     };
-    let token_id = match cccc_core::web_login_grants::consume(&state.home, &query.code, &origin) {
+    let Json(body) = match body {
+        Ok(body) => body,
+        Err(rejection) => return rejection.into_response(),
+    };
+    let token_id = match cccc_core::web_login_grants::consume(&state.home, &body.code, &origin) {
         Ok(Some(token_id)) => token_id,
         Ok(None) => {
             return error(
@@ -326,27 +339,20 @@ async fn exchange(
             "Web login link is invalid or expired",
         );
     };
-    let mut response = StatusCode::SEE_OTHER.into_response();
-    response.headers_mut().insert(
-        header::LOCATION,
-        axum::http::HeaderValue::from_static("/ui/"),
-    );
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    response.headers_mut().insert(
-        header::REFERRER_POLICY,
-        axum::http::HeaderValue::from_static("no-referrer"),
-    );
-    if let Ok(value) = axum::http::HeaderValue::from_str(&cookie(
+    let session_cookie = cookie(
         &token.token,
         crate::request_origin::is_https(&state, &headers),
         &cookie_name(&state, &headers),
-    )) {
-        response.headers_mut().append(header::SET_COOKIE, value);
-    }
-    response
+    );
+    (
+        [
+            (header::SET_COOKIE, session_cookie.as_str()),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        crate::api::success(json!({})),
+    )
+        .into_response()
 }
 
 fn runtime_visibility(home: &cccc_core::HomeLayout) -> Value {

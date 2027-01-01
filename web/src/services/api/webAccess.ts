@@ -14,6 +14,42 @@ import {
   webAccessSessionRequestKey,
 } from "./base";
 
+export type WebLoginExchange = "signed_in" | "expired" | "origin_mismatch" | "failed";
+
+type ExchangeAnswer = { ok?: unknown; error?: { code?: unknown } };
+
+/**
+ * Redeem a one-time sign-in code. It bypasses apiJson on purpose: no stored bearer goes
+ * along, and the 401 of a used link must not sign out a page that is already open.
+ */
+export async function exchangeWebLogin(code: string): Promise<WebLoginExchange> {
+  let resp: Response;
+  try {
+    resp = await fetch("/api/v1/web_access/exchange", {
+      method: "POST",
+      credentials: "same-origin",
+      mode: "same-origin",
+      cache: "no-store",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+  } catch {
+    return "failed";
+  }
+  let data: ExchangeAnswer | null = null;
+  try {
+    data = (await resp.json()) as ExchangeAnswer | null;
+  } catch {
+    // A page from something in between, not CCCC's answer.
+  }
+  // Only CCCC's own answer says the cookie changed, not a proxy's page that happens to be 200.
+  if (resp.status === 200 && data?.ok === true) return "signed_in";
+  const errorCode = typeof data?.error?.code === "string" ? data.error.code : "";
+  if (resp.status === 401 && errorCode === "web_login_grant_invalid") return "expired";
+  if (resp.status === 403 && errorCode === "csrf_origin_invalid") return "origin_mismatch";
+  return "failed";
+}
+
 export interface Observability {
   developer_mode?: boolean;
   terminal_transcript?: {

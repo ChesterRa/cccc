@@ -163,6 +163,13 @@
   "tokenIncorrect": "Access token incorrect",
   "connectionFailed": "Connection failed",
   "verifying": "Verifying...",
+  "loginLink": {
+    "title": "Sign in with a one-time link",
+    "body": "After you choose Sign In, this browser signs in to CCCC as an administrator. The link works only once.",
+    "expired": "This link is invalid, expired, or has already been used. In CCCC on your computer, choose Open Web or Copy admin sign-in link again.",
+    "failed": "Sign-in did not finish. Try again in a moment.",
+    "originMismatch": "Sign-in is not possible at this address: the address in your browser does not match the one CCCC received. If a proxy is in between, check that it passes the address on unchanged."
+  },
   "signIn": "Sign In",
   "dropFilesToAttach": "Drop files to attach",
   "dropFilesHint": "Added to the composer. Click Send when ready.",

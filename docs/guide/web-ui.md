@@ -2592,8 +2592,13 @@ or WebSocket query strings and should never be placed in shared URLs.
 Reach follows the same credential rule. Its status payload exposes only a tokenless public
 address. Clicking **Open Web** or **Copy admin sign-in link** asks the local authenticated
 Rust Web session for a 120-second, one-time exchange code bound to that Reach
-origin. The public endpoint consumes the code once, establishes the HttpOnly
-cookie, and redirects to a clean `/ui/` URL.
+origin. The link carries the code in the URL fragment, which is not sent to the
+server and which the page removes at once. Nothing is exchanged until someone on
+that device chooses **Sign In**; the page then posts the code to the public
+endpoint, which consumes it once and sets the HttpOnly cookie. Opening or
+prefetching the link without choosing **Sign In** does not use it up or return
+the cookie. Anyone who has the full link can still sign in with it, so send it
+only to your own device.
 
 A passwordless localhost administrator reuses an existing administrator Access
 Token for this exchange; no new long-lived token is created. A remotely signed-in
@@ -2603,6 +2608,9 @@ invalidates outstanding links backed by it.
 Cookie-authenticated Rust Web writes and WebSocket connections require an exact allowed `Origin`, with a
 same-origin `Referer` accepted only as a fallback. This check is independent of
 CORS and blocks same-site sibling domains from submitting state-changing forms.
+The sign-in exchange itself requires one `Origin` header equal to the address
+CCCC serves (not `null`, not a `CCCC_WEB_CORS_ORIGINS` entry) and does not accept
+`Referer`.
 
 Cross-origin browser clients can opt in through `CCCC_WEB_CORS_ORIGINS`, a
 comma-separated list of exact origins (scheme, host and port). Named origins

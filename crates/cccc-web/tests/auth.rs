@@ -298,79 +298,168 @@ async fn incidental_web_cookie_does_not_block_a_public_connector_request() {
     assert!(!text.contains("csrf_origin_invalid"), "{text}");
 }
 
+const EXCHANGE: &str = "/api/v1/web_access/exchange";
+const REACH_ORIGIN: &str = "http://reach.example";
+
+fn exchange_request(host: &str, origins: &[&str], code: &str) -> Request<Body> {
+    let mut request = Request::post(EXCHANGE)
+        .header(header::HOST, host)
+        .header(header::CONTENT_TYPE, "application/json");
+    for origin in origins {
+        request = request.header(header::ORIGIN, *origin);
+    }
+    request
+        .body(Body::from(serde_json::json!({"code": code}).to_string()))
+        .expect("request")
+}
+
+async fn assert_exchange_error(
+    app: &axum::Router,
+    request: Request<Body>,
+    status: StatusCode,
+    code: &str,
+) {
+    let response = app.clone().oneshot(request).await.expect("response");
+    assert_eq!(response.status(), status);
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .expect("body")
+        .to_bytes();
+    let payload: Value = serde_json::from_slice(&body).expect("json");
+    assert_eq!(payload["error"]["code"], code);
+}
+
 #[tokio::test]
-async fn web_login_exchange_is_origin_bound_and_one_time() {
+async fn web_login_exchange_rejects_previews_and_invalid_origins_without_spending_the_code() {
     let (_temp, home) = home();
     let token = AccessTokenStore::new(home.clone())
         .expect("store")
         .create("admin", Vec::new(), true, None)
         .expect("token");
-    let grant =
-        cccc_core::web_login_grants::issue(&home, "http://reach.example", &token.token_id(), 120)
-            .expect("grant");
+    let grant = cccc_core::web_login_grants::issue(&home, REACH_ORIGIN, &token.token_id(), 120)
+        .expect("grant");
     let app = cccc_web::app(home);
-    let path = format!("/api/v1/web_access/exchange?code={}", grant.code);
+    // A previewer may still have a link issued before the upgrade.
+    for method in ["GET", "HEAD"] {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("{EXCHANGE}?code={}", grant.code))
+            .header(header::HOST, "reach.example")
+            .body(Body::empty())
+            .expect("request");
+        let response = app.clone().oneshot(request).await.expect("response");
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+    }
+    let no_origin = Request::post(EXCHANGE)
+        .header(header::HOST, "reach.example")
+        .body(Body::empty())
+        .expect("request");
+    assert_exchange_error(
+        &app,
+        no_origin,
+        StatusCode::FORBIDDEN,
+        "csrf_origin_invalid",
+    )
+    .await;
+    for origins in [
+        &[][..],
+        &["null"],
+        &["http://other.example"],
+        &["http://reach.example/path"],
+        &["http://reach.example?query"],
+        &[REACH_ORIGIN, REACH_ORIGIN],
+        &[REACH_ORIGIN, "http://other.example"],
+    ] {
+        let mut request = exchange_request("reach.example", origins, &grant.code);
+        // A matching Referer is not a substitute for one exact Origin.
+        request.headers_mut().insert(
+            header::REFERER,
+            "http://reach.example/ui/".parse().expect("referer"),
+        );
+        assert_exchange_error(&app, request, StatusCode::FORBIDDEN, "csrf_origin_invalid").await;
+    }
+    // Even with a valid Origin, only the JSON body can supply the code.
+    let query_only = Request::post(format!("{EXCHANGE}?code={}", grant.code))
+        .header(header::HOST, "reach.example")
+        .header(header::ORIGIN, REACH_ORIGIN)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
+        .expect("request");
+    assert_exchange_error(
+        &app,
+        query_only,
+        StatusCode::UNAUTHORIZED,
+        "web_login_grant_invalid",
+    )
+    .await;
+    // Same-origin request, but the code belongs to a different site.
+    assert_exchange_error(
+        &app,
+        exchange_request("other.example", &["http://other.example"], &grant.code),
+        StatusCode::UNAUTHORIZED,
+        "web_login_grant_invalid",
+    )
+    .await;
 
-    let wrong_origin = app
-        .clone()
-        .oneshot(
-            Request::get(&path)
-                .header(header::HOST, "other.example")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(wrong_origin.status(), StatusCode::UNAUTHORIZED);
-
-    let accepted = app
-        .clone()
-        .oneshot(
-            Request::get(&path)
-                .header(header::HOST, "reach.example")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(accepted.status(), StatusCode::SEE_OTHER);
-    assert_eq!(
-        accepted
-            .headers()
-            .get(header::LOCATION)
-            .expect("redirect location"),
-        "/ui/"
-    );
-    assert_eq!(
-        accepted
-            .headers()
-            .get(header::CACHE_CONTROL)
-            .expect("cache control"),
-        "no-store"
-    );
+    let confirm = || exchange_request("reach.example", &[REACH_ORIGIN], &grant.code);
+    let accepted = app.clone().oneshot(confirm()).await.expect("response");
+    assert_eq!(accepted.status(), StatusCode::OK);
+    assert!(!accepted.headers().contains_key(header::LOCATION));
+    assert_eq!(accepted.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(accepted.headers()[header::REFERRER_POLICY], "no-referrer");
+    let cookie = accepted.headers()[header::SET_COOKIE]
+        .to_str()
+        .expect("cookie");
     assert!(
-        accepted
-            .headers()
-            .get(header::SET_COOKIE)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| {
-                value.contains(&token.token)
-                    && value.contains("HttpOnly")
-                    && value.contains("SameSite=Lax")
-                    && !value.contains("Secure")
-            })
+        cookie.contains(&token.token)
+            && cookie.contains("HttpOnly")
+            && cookie.contains("SameSite=Lax")
+            && !cookie.contains("Secure")
     );
-
-    let replay = app
-        .oneshot(
-            Request::get(path)
-                .header(header::HOST, "reach.example")
-                .body(Body::empty())
-                .expect("request"),
-        )
+    let body = accepted
+        .into_body()
+        .collect()
         .await
-        .expect("response");
-    assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
+        .expect("body")
+        .to_bytes();
+    let payload: Value = serde_json::from_slice(&body).expect("json");
+    assert!(payload == serde_json::json!({"ok":true,"result":{}}));
+    assert_exchange_error(
+        &app,
+        confirm(),
+        StatusCode::UNAUTHORIZED,
+        "web_login_grant_invalid",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn web_login_exchange_rejects_a_revoked_admin_even_if_another_remains() {
+    let (_temp, home) = home();
+    let store = AccessTokenStore::new(home.clone()).expect("store");
+    let token = store
+        .create("first", Vec::new(), true, None)
+        .expect("first");
+    let grant = cccc_core::web_login_grants::issue(&home, REACH_ORIGIN, &token.token_id(), 120)
+        .expect("grant");
+    store
+        .create("other", Vec::new(), true, None)
+        .expect("other");
+    store
+        .delete(&token.token_id())
+        .expect("revoke")
+        .expect("deleted");
+    assert_exchange_error(
+        &cccc_web::app(home),
+        exchange_request("reach.example", &[REACH_ORIGIN], &grant.code),
+        StatusCode::UNAUTHORIZED,
+        "web_login_grant_invalid",
+    )
+    .await;
 }
 
 #[tokio::test]

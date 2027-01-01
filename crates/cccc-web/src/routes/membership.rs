@@ -190,10 +190,7 @@ fn issue_reach_web_login(
         cccc_core::web_login_grants::DEFAULT_TTL_SECONDS,
     )
     .map_err(|error| ApiError::bad(error.to_string()))?;
-    let web_url = format!(
-        "{}/api/v1/web_access/exchange?code={}",
-        grant.origin, grant.code
-    );
+    let web_url = format!("{}/ui/#login={}", grant.origin, grant.code);
     Ok(json!({
         "web_url":web_url,
         "expires_at_epoch":grant.expires_at_epoch
@@ -203,6 +200,17 @@ fn issue_reach_web_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn login_code(url: &url::Url) -> &str {
+        assert_eq!(url.path(), "/ui/");
+        assert!(url.query().is_none());
+        let code = url
+            .fragment()
+            .and_then(|hash| hash.strip_prefix("login="))
+            .expect("login fragment");
+        assert!(code.starts_with("wlg_") && code.len() == 36);
+        code
+    }
 
     #[tokio::test]
     async fn reach_login_from_local_admin_resolves_an_existing_admin_credential() {
@@ -225,46 +233,63 @@ mod tests {
         )
         .expect("login link");
         let url = url::Url::parse(result["web_url"].as_str().expect("URL")).expect("URL");
-        let code = url
-            .query_pairs()
-            .find(|(key, _)| key == "code")
-            .expect("code")
-            .1;
-        let token_id = cccc_core::web_login_grants::consume(&home, &code, "https://reach.example")
-            .expect("consume")
-            .expect("grant");
+        let token_id =
+            cccc_core::web_login_grants::consume(&home, login_code(&url), "https://reach.example")
+                .expect("consume")
+                .expect("grant");
         assert_eq!(token_id, token.token_id());
         assert_eq!(store.list().expect("tokens").len(), 1);
 
-        // Exercise the remote browser exchange as well as the stored mapping.
+        // A supervised loopback Web instance serves the public HTTPS origin through Reach.
+        use axum::http::{Request, StatusCode};
         use tower::ServiceExt;
-        let result = issue_reach_web_login(
-            &home,
-            &json!({"online":true,"hostname":"http://reach.example"}),
-            &principal,
-        )
-        .expect("second link");
+
+        let origin = "https://reach.example";
+        let result =
+            issue_reach_web_login(&home, &json!({"online":true,"hostname":origin}), &principal)
+                .expect("second link");
         let url = url::Url::parse(result["web_url"].as_str().expect("URL")).expect("URL");
-        let response = crate::app(home)
-            .oneshot(
-                axum::http::Request::get(format!(
-                    "{}?{}",
-                    url.path(),
-                    url.query().expect("exchange code")
-                ))
-                .header(axum::http::header::HOST, "reach.example")
-                .body(axum::body::Body::empty())
-                .expect("request"),
-            )
+        let code = login_code(&url);
+        let (shutdown, _) = tokio::sync::broadcast::channel(1);
+        let restart = crate::RestartHandle::new(shutdown.clone(), Default::default());
+        let app = crate::app_with_shutdown(
+            home,
+            shutdown,
+            crate::WebMode::Normal,
+            Some(std::sync::Arc::new(restart)),
+            crate::LiveBinding {
+                host: "127.0.0.1".into(),
+                port: 8848,
+            },
+            crate::new_web_runtime_id(),
+        )
+        .0;
+        let request = |source: &str| {
+            Request::post("/api/v1/web_access/exchange")
+                .header(header::HOST, "127.0.0.1:8848")
+                .header("x-forwarded-host", "reach.example")
+                .header("x-forwarded-proto", "https")
+                .header(header::ORIGIN, source)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from(json!({"code":code}).to_string()))
+                .expect("request")
+        };
+        let downgraded = app
+            .clone()
+            .oneshot(request("http://reach.example"))
             .await
-            .expect("exchange response");
-        assert_eq!(response.status(), axum::http::StatusCode::SEE_OTHER);
-        assert_eq!(response.headers()[axum::http::header::LOCATION], "/ui/");
+            .expect("response");
+        assert_eq!(downgraded.status(), StatusCode::FORBIDDEN);
+        assert!(!downgraded.headers().contains_key(header::SET_COOKIE));
+        let accepted = app.oneshot(request(origin)).await.expect("response");
+        assert_eq!(accepted.status(), StatusCode::OK);
+        let cookie = accepted.headers()[header::SET_COOKIE]
+            .to_str()
+            .expect("cookie");
         assert!(
-            response.headers()[axum::http::header::SET_COOKIE]
-                .to_str()
-                .expect("cookie")
-                .contains(&token.token)
+            cookie.contains(&token.token)
+                && cookie.contains("Secure")
+                && cookie.contains("HttpOnly")
         );
     }
 
@@ -289,16 +314,12 @@ mod tests {
         )
         .expect("login link");
         let web_url = result["web_url"].as_str().expect("web URL");
-        assert!(web_url.starts_with("https://reach.example/api/v1/web_access/exchange?code=wlg_"));
         assert!(!web_url.contains(&principal.raw_token));
-        let code = url::Url::parse(web_url)
-            .expect("URL")
-            .query_pairs()
-            .find(|(key, _)| key == "code")
-            .map(|(_, value)| value.into_owned())
-            .expect("code");
+        let url = url::Url::parse(web_url).expect("URL");
+        assert_eq!(url.origin().ascii_serialization(), "https://reach.example");
+        let code = login_code(&url);
         assert_eq!(
-            cccc_core::web_login_grants::consume(&home, &code, "https://reach.example")
+            cccc_core::web_login_grants::consume(&home, code, "https://reach.example")
                 .expect("consume"),
             Some(cccc_core::access_tokens::token_id(&principal.raw_token))
         );

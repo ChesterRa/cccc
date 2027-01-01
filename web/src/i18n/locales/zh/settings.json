@@ -1740,7 +1740,7 @@
       "hostnameUnsafe": "账户服务返回的主机名包含凭据，因此 CCCC 不会把它显示为可分享的公网地址。",
       "openWeb": "打开 Web",
       "adminAccessSummary": "管理员访问",
-      "adminAccessWarning": "打开这个链接的人会以管理员身份登录。链接只能用一次，2 分钟内有效。请勿分享。",
+      "adminAccessWarning": "拿到这个链接的人，打开后点「登录」，就会以管理员身份登录。链接只能用一次，2 分钟内有效。只私下发给自己的设备。",
       "copyAdminLink": "复制管理员登录链接",
       "adminAccessMissing": "当前没有管理员登录链接，请检查「访问控制」中的管理员 Access Token。",
       "copy": "复制",

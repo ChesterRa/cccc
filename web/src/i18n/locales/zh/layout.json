@@ -163,6 +163,13 @@
   "tokenIncorrect": "访问令牌错误",
   "connectionFailed": "连接失败",
   "verifying": "验证中…",
+  "loginLink": {
+    "title": "用一次性链接登录",
+    "body": "点「登录」后，这个浏览器会以管理员身份登录 CCCC。链接只能用一次。",
+    "expired": "链接已失效或已用过。回到电脑上的 CCCC，再点一次「打开 Web」或「复制管理员登录链接」。",
+    "failed": "登录没完成，请稍后再试。",
+    "originMismatch": "这个网址登录不了：浏览器里的地址和 CCCC 收到的地址对不上。中间有代理的话，检查它是否原样转发了地址。"
+  },
   "signIn": "登录",
   "dropFilesToAttach": "拖放文件以添加附件",
   "dropFilesHint": "文件将添加到输入框。准备好后点击发送。",

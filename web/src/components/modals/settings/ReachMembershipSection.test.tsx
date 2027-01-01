@@ -35,8 +35,7 @@ function props(membership: MembershipState | null, options: Options = {}) {
     onPollAccount: noop,
     onOpenAccount: noop,
     onCreateAdminToken: noop,
-    onCreateWebLogin: async () =>
-      "https://reach.example.test/api/v1/web_access/exchange?code=wlg_test",
+    onCreateWebLogin: async () => "https://reach.example.test/ui/#login=wlg_test",
     onReachOn: noop,
     onReachOff: noop,
     onCopied: noop,
