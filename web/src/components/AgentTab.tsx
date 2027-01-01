@@ -35,12 +35,7 @@ import { useActorDisplayState } from "../hooks/useActorDisplayState";
 import { manualStartHintShown } from "../utils/manualStartHint";
 import { classNames } from "../utils/classNames";
 import { formatFullTime, formatTime } from "../utils/time";
-import {
-  useGroupStore,
-  useObservabilityStore,
-  useTerminalSignalsStore,
-  useUIStore,
-} from "../stores";
+import { useGroupStore, useObservabilityStore, useUIStore } from "../stores";
 import { ActorAcpControls } from "./headless/ActorAcpControls";
 import { HeadlessRuntimePanel } from "./headless/HeadlessRuntimePanel";
 import { WebModelRuntimePanel } from "./webModel/WebModelRuntimePanel";
@@ -231,11 +226,7 @@ export function AgentTab({
   const { t, i18n } = useTranslation("actors");
   const compact = density === "compact";
   // Derived state (must be defined before refs that use them)
-  const { isRunning, workingState } = useActorDisplayState({
-    groupId,
-    actor,
-    actorStatusProvisional,
-  });
+  const { isRunning, workingState } = useActorDisplayState({ actor, actorStatusProvisional });
   const startupWaiting = useStartupInputWaiting(groupId, actor);
   const effectiveRunner = getEffectiveActorRunner(actor);
   const isHeadless = effectiveRunner === "headless";
@@ -358,8 +349,6 @@ export function AgentTab({
   const observabilityLoaded = useObservabilityStore((s) => s.loaded);
   const loadObservability = useObservabilityStore((s) => s.load);
   const terminalScrollbackLines = useObservabilityStore((s) => s.terminalScrollbackLines);
-  const setTerminalSignal = useTerminalSignalsStore((s) => s.setSignal);
-  const clearTerminalSignal = useTerminalSignalsStore((s) => s.clearSignal);
 
   const termRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -688,8 +677,6 @@ export function AgentTab({
     fitBeforeAttach: fitTerminalBeforeAttach,
     followSizeRef,
     onStatusChange,
-    setTerminalSignal,
-    clearTerminalSignal,
     setReconnectTrigger,
   });
 

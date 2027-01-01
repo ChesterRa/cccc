@@ -226,7 +226,6 @@ function RuntimeDockActorButtonView({
   const chipStatusId = useId();
   const { lcdMotion: motionPreference } = useUiStylePrefs();
   const { isRunning, workingState } = useActorDisplayState({
-    groupId,
     actor: item.actor,
     actorStatusProvisional,
   });

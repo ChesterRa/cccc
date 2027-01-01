@@ -82,10 +82,7 @@ it("does not take over or resize a read-only attachment and limits explicit take
       setReconnectTrigger,
       terminalRef,
       fitBeforeAttach,
-      inspectActorTail: false,
       takeoverOnAttach: false,
-      setTerminalSignal: vi.fn(),
-      clearTerminalSignal: vi.fn(),
     });
     return null;
   }
@@ -255,7 +252,6 @@ it("resizes an explicitly supported read-only task viewer without enabling input
     } as unknown as Terminal,
   };
   let controls: ReturnType<typeof useAgentTerminalConnection>;
-  const noop = vi.fn();
   function Probe({ visible = true }: { visible?: boolean }) {
     const [reconnectTrigger, setReconnectTrigger] = useState(0);
     controls = useAgentTerminalConnection({
@@ -272,9 +268,6 @@ it("resizes an explicitly supported read-only task viewer without enabling input
       reconnectTrigger,
       setReconnectTrigger,
       terminalRef,
-      inspectActorTail: false,
-      setTerminalSignal: noop,
-      clearTerminalSignal: noop,
     });
     return null;
   }
@@ -361,10 +354,7 @@ it("closes a terminal while the embedded frame is paused and reconnects only aft
       reconnectTrigger,
       setReconnectTrigger,
       terminalRef,
-      inspectActorTail: false,
       takeoverOnAttach: false,
-      setTerminalSignal: vi.fn(),
-      clearTerminalSignal: vi.fn(),
     });
     return null;
   }
@@ -488,10 +478,7 @@ async function mountSizeProbe(fitBeforeAttach?: () => void) {
       terminalRef,
       followSizeRef,
       fitBeforeAttach,
-      inspectActorTail: false,
       takeoverOnAttach: false,
-      setTerminalSignal: vi.fn(),
-      clearTerminalSignal: vi.fn(),
     });
     return null;
   }
@@ -616,10 +603,7 @@ it("retries at once when the network returns or the page is shown again, never a
       reconnectTrigger,
       setReconnectTrigger,
       terminalRef,
-      inspectActorTail: false,
       takeoverOnAttach: false,
-      setTerminalSignal: vi.fn(),
-      clearTerminalSignal: vi.fn(),
     });
     return null;
   }
@@ -762,10 +746,7 @@ it.each(["daemon_unavailable", "actor_not_running"])(
         reconnectTrigger,
         setReconnectTrigger,
         terminalRef,
-        inspectActorTail: false,
         takeoverOnAttach: false,
-        setTerminalSignal: vi.fn(),
-        clearTerminalSignal: vi.fn(),
       });
       shown.push(controls.connectionStatus);
       return null;
@@ -868,10 +849,7 @@ it("asks an open connection whether it is alive, and replaces one that does not 
       reconnectTrigger,
       setReconnectTrigger,
       terminalRef,
-      inspectActorTail: false,
       takeoverOnAttach: false,
-      setTerminalSignal: vi.fn(),
-      clearTerminalSignal: vi.fn(),
     });
     return null;
   }

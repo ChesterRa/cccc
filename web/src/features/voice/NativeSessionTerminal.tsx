@@ -141,7 +141,6 @@ export function NativeSessionTerminal({
     };
   }, [fit, isVisible]);
 
-  const noopSignal = useCallback(() => undefined, []);
   const {
     connectionStatus,
     connectionFailed,
@@ -164,11 +163,8 @@ export function NativeSessionTerminal({
     reconnectTrigger,
     terminalRef,
     fitBeforeAttach: fit,
-    setTerminalSignal: noopSignal,
-    clearTerminalSignal: noopSignal,
     setReconnectTrigger,
     buildCustomWebSocketUrl: buildWebSocketUrl,
-    inspectActorTail: false,
     takeoverOnAttach,
     onStatusChange,
     transformInputRef,

@@ -1,13 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
-import { getTerminalSignalKey, useTerminalSignalsStore } from "../stores";
-import type { TerminalSignal } from "../stores/useTerminalSignalsStore";
 import type { Actor } from "../types";
-import {
-  getActorDisplayWorkingState,
-  IDLE_PROMPT_TTL_MS,
-  WORKING_OUTPUT_TTL_MS,
-} from "../utils/terminalWorkingState";
+import { getActorDisplayWorkingState } from "../utils/terminalWorkingState";
 
 export type ActorDisplayState = {
   isRunning: boolean;
@@ -15,13 +9,7 @@ export type ActorDisplayState = {
   workingState: string;
 };
 
-type UseActorDisplayStateInput = {
-  groupId: string;
-  actor: Actor;
-  actorStatusProvisional?: boolean;
-};
-
-const TERMINAL_SIGNAL_REFRESH_SKEW_MS = 50;
+type UseActorDisplayStateInput = { actor: Actor; actorStatusProvisional?: boolean };
 
 export function resolveActorRunningState(args: {
   actor: Pick<Actor, "running" | "enabled">;
@@ -34,47 +22,15 @@ export function resolveActorRunningState(args: {
   return { isRunning: observedRunning || assumeRunning, assumeRunning };
 }
 
-export function getTerminalSignalRefreshDelayMs(
-  signal: TerminalSignal | null | undefined,
-  nowMs: number = Date.now(),
-): number | null {
-  if (!signal) return null;
-  const ttlMs =
-    signal.kind === "idle_prompt"
-      ? IDLE_PROMPT_TTL_MS
-      : signal.kind === "working_output"
-        ? WORKING_OUTPUT_TTL_MS
-        : 0;
-  if (ttlMs <= 0) return null;
-  return Math.max(0, signal.updatedAt + ttlMs + TERMINAL_SIGNAL_REFRESH_SKEW_MS - nowMs);
-}
-
 export function useActorDisplayState({
-  groupId,
   actor,
   actorStatusProvisional = false,
 }: UseActorDisplayStateInput): ActorDisplayState {
-  const terminalSignal = useTerminalSignalsStore(
-    (state) => state.signals[getTerminalSignalKey(groupId, actor.id)],
-  );
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const delayMs = getTerminalSignalRefreshDelayMs(terminalSignal);
-    if (delayMs === null) return;
-    const timer = window.setTimeout(() => {
-      setNow(Date.now());
-    }, delayMs);
-    return () => window.clearTimeout(timer);
-  }, [terminalSignal]);
-
   return useMemo(() => {
     const { isRunning, assumeRunning } = resolveActorRunningState({
       actor,
       actorStatusProvisional,
     });
-    const workingState = getActorDisplayWorkingState(actor, terminalSignal, now);
-
-    return { isRunning, assumeRunning, workingState };
-  }, [actor, actorStatusProvisional, now, terminalSignal]);
+    return { isRunning, assumeRunning, workingState: getActorDisplayWorkingState(actor) };
+  }, [actor, actorStatusProvisional]);
 }

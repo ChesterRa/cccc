@@ -17,9 +17,7 @@ export interface TerminalOutputStreamWriter {
 
 export function createTerminalOutputStreamWriter(args: {
   write: (data: Uint8Array, replaying: boolean, onParsed: () => void) => void;
-  onText?: (text: string) => void;
 }): TerminalOutputStreamWriter {
-  const decoder = new TextDecoder();
   let tail: OwnedByte[] = [];
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -33,8 +31,6 @@ export function createTerminalOutputStreamWriter(args: {
     if (output.byteLength === 0) return;
     replaceCompleteClearScrollbackSequences(output);
     for (const owner of owners) owner.pendingParses += 1;
-    const text = decoder.decode(output, { stream: true });
-    if (text) args.onText?.(text);
     args.write(output, replaying, () => {
       for (const owner of owners) {
         owner.pendingParses = Math.max(0, owner.pendingParses - 1);
@@ -49,7 +45,7 @@ export function createTerminalOutputStreamWriter(args: {
     flushTimer = null;
   };
 
-  const flushTail = (finalizeDecoder: boolean) => {
+  const flushTail = () => {
     clearFlushTimer();
     const pending = tail;
     tail = [];
@@ -62,16 +58,12 @@ export function createTerminalOutputStreamWriter(args: {
       replaying ||= byte.replaying;
     }
     emit(output, owners, replaying);
-    if (finalizeDecoder) {
-      const text = decoder.decode();
-      if (text) args.onText?.(text);
-    }
   };
 
   const scheduleTailFlush = () => {
     clearFlushTimer();
     if (!tail.length) return;
-    flushTimer = setTimeout(() => flushTail(false), RETAINED_PREFIX_IDLE_MS);
+    flushTimer = setTimeout(flushTail, RETAINED_PREFIX_IDLE_MS);
   };
 
   return {
@@ -119,7 +111,7 @@ export function createTerminalOutputStreamWriter(args: {
     },
 
     flush(): void {
-      flushTail(true);
+      flushTail();
     },
   };
 }

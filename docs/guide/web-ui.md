@@ -339,6 +339,9 @@ or use **Tab** to focus it and see the agent's name and status. On a phone, tap 
 open the agent's pane in **Terminals**.
 
 A moving trail of dots marks work in progress. It gives no estimate of time remaining.
+An agent that takes Group messages through its terminal shows the dots only while its
+program reports work to CCCC. If the program reports nothing, the button stays plain and
+the status reads **Running**, whether the agent is busy or not.
 An idle agent normally has a plain button. A stopped agent's button dims unless it needs
 attention. A double outline means the agent needs attention, for example if it's waiting
 for permission or startup didn't finish. The outline can blink briefly when it appears.

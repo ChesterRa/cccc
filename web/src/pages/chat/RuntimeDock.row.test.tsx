@@ -5,7 +5,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { Actor } from "../../types";
-import { useTerminalSignalsStore } from "../../stores";
 import { RuntimeDock } from "./RuntimeDock";
 import type { LiveWorkCard } from "./liveWorkCards";
 import { setUiStylePrefs } from "../../utils/uiStyle";
@@ -16,10 +15,7 @@ const mocks = vi.hoisted(() => ({
   visible: 99,
   resize: [] as Array<() => void>,
 }));
-vi.mock("../../stores", async () => ({
-  ...(await vi.importActual<typeof import("../../stores/useTerminalSignalsStore")>(
-    "../../stores/useTerminalSignalsStore",
-  )),
+vi.mock("../../stores", () => ({
   useGroupStore: (select: (state: object) => unknown) => select({}),
   selectChatBucketState: () => ({ events: [] }),
 }));
@@ -248,24 +244,36 @@ it("does not animate queued work or celebrate the queue becoming empty", async (
   }
 });
 
-it("does not celebrate a quiet terminal signal expiring as completed work", async () => {
-  vi.useFakeTimers();
-  try {
-    const unmanaged = actor("alpha", { runtime_state_source: "terminal" });
-    await render([unmanaged]);
-    await act(async () => {
-      useTerminalSignalsStore
-        .getState()
-        .setSignal("g1", "alpha", { kind: "working_output", updatedAt: Date.now() });
-    });
-    expect(chips()[0].querySelector(".lcd-member-ring")?.getAttribute("data-ring")).toBe("moving");
-    await act(async () => vi.advanceTimersByTime(5_051));
-    expect(chips()[0].querySelector("button")?.dataset.tone).toBe("idle");
-    expect(chips()[0].querySelector("button")?.hasAttribute("data-flourish")).toBe(false);
-  } finally {
-    useTerminalSignalsStore.getState().clearSignal("g1", "alpha");
-    vi.useRealTimers();
-  }
+it("shows a terminal that reports nothing as running, and moves only on its own report", async () => {
+  // The daemon's fallback for a terminal it cannot observe. What the terminal prints is no
+  // evidence of a turn, so every browser shows it the same way, whichever opened it.
+  const unreported = actor("alpha", {
+    runtime_state_source: "terminal",
+    effective_working_state: "waiting",
+    effective_working_reason: "pty_running_state_unknown",
+  });
+  await render([unreported]);
+  const button = () => chips()[0].querySelector<HTMLButtonElement>("button")!;
+  const description = () =>
+    document.getElementById(button().getAttribute("aria-describedby")!)?.textContent;
+  expect(button().dataset.tone).toBe("idle");
+  expect(chips()[0].querySelector(".lcd-member-ring")).toBeNull();
+  expect(description()).toContain("Running");
+  expect(description()).not.toContain("Waiting");
+
+  await render([
+    {
+      ...unreported,
+      terminal_program_status: {
+        session_started_at: "2026-09-26T10:00:00.000001Z",
+        revision: 2,
+        state: "working",
+        waiting_for: null,
+      },
+    },
+  ]);
+  expect(button().dataset.tone).toBe("active");
+  expect(chips()[0].querySelector(".lcd-member-ring")?.getAttribute("data-ring")).toBe("moving");
 });
 
 it("keeps a running ring's phase across renders and realigns it when it reappears", async () => {
@@ -521,30 +529,6 @@ it("does not carry a hidden member's attention into another group", async () => 
   await relayout(1);
   expect(more()?.dataset.tone).toBeUndefined();
   expect(more()?.getAttribute("aria-label")).not.toContain("runtimeDockMoreMembersAttention");
-});
-
-it("follows a hidden member's browser terminal signal without changing its actor props", async () => {
-  vi.useFakeTimers();
-  try {
-    const unmanaged = actor("beta", {
-      runtime_state_source: "external_session",
-      effective_working_state: "error",
-    });
-    await render([actor("alpha"), unmanaged]);
-    await relayout(1);
-    expect(more()?.dataset.tone).toBe("attention");
-    await act(async () => {
-      useTerminalSignalsStore
-        .getState()
-        .setSignal("g1", "beta", { kind: "working_output", updatedAt: Date.now() });
-    });
-    expect(more()?.dataset.tone).toBeUndefined();
-    await act(async () => vi.advanceTimersByTime(5_051));
-    expect(more()?.dataset.tone).toBe("attention");
-  } finally {
-    useTerminalSignalsStore.getState().clearSignal("g1", "beta");
-    vi.useRealTimers();
-  }
 });
 
 it("moves focus to the overflow button only if the focused member is folded", async () => {

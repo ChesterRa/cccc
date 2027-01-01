@@ -6,7 +6,6 @@ import {
 } from "../../features/connect/frameAccess";
 
 import { withAuthToken } from "../../services/api";
-import { getTerminalSignalFromChunk } from "../../utils/terminalWorkingState";
 import {
   createTerminalOutputController,
   type TerminalOutputCursorState,
@@ -26,10 +25,7 @@ import {
   shouldRetryTerminalClose,
   TERMINAL_FRAME_WRITABLE,
 } from "../../utils/terminalConnection";
-import {
-  bootstrapActorTerminalSignal,
-  resolveTerminalConnectionUrl,
-} from "./agentTerminalConnectionBootstrap";
+import { resolveTerminalConnectionUrl } from "./agentTerminalConnectionBootstrap";
 import type { AgentTerminalConnectionArgs } from "./agentTerminalConnectionTypes";
 import { followServerTerminalSize } from "./terminalViewportSize";
 
@@ -66,11 +62,8 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     terminalRef,
     fitBeforeAttach,
     onStatusChange,
-    setTerminalSignal,
-    clearTerminalSignal,
     setReconnectTrigger,
     buildCustomWebSocketUrl,
-    inspectActorTail = true,
     takeoverOnAttach = true,
     resizeReadOnly = false,
     followSizeRef,
@@ -91,7 +84,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
   const reconnectAttemptRef = useRef(0);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const terminalReadyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const terminalSignalBufferRef = useRef("");
   const terminalAttachStartupRaceRef = useRef(false);
   const lastTermEpochRef = useRef(termEpoch);
   const takeoverRequestedRef = useRef(false);
@@ -108,8 +100,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
   useLayoutEffect(() => {
     onCollaborationRef.current = onCollaboration;
   }, [onCollaboration]);
-  const setTerminalSignalRef = useRef(setTerminalSignal);
-  const clearTerminalSignalRef = useRef(clearTerminalSignal);
   const updateTerminalWritable = useCallback((writable: boolean) => {
     terminalWritableRef.current = writable;
     setTerminalWritable(writable);
@@ -129,8 +119,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     runtimeRef.current = actorRuntime;
     canControlRef.current = canControl;
     onStatusChangeRef.current = onStatusChange;
-    setTerminalSignalRef.current = setTerminalSignal;
-    clearTerminalSignalRef.current = clearTerminalSignal;
     if (isRunning) {
       terminalAttachStartupRaceRef.current = false;
     }
@@ -138,22 +126,7 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
       const timer = window.setTimeout(() => updateTerminalWritable(false), 0);
       return () => window.clearTimeout(timer);
     }
-  }, [
-    actorRuntime,
-    canControl,
-    clearTerminalSignal,
-    isHeadless,
-    isRunning,
-    onStatusChange,
-    setTerminalSignal,
-    updateTerminalWritable,
-  ]);
-
-  useEffect(() => {
-    if (isRunning && !isHeadless) return;
-    terminalSignalBufferRef.current = "";
-    clearTerminalSignalRef.current(groupId, actorId);
-  }, [actorId, groupId, isHeadless, isRunning]);
+  }, [actorRuntime, canControl, isHeadless, isRunning, onStatusChange, updateTerminalWritable]);
 
   const requestReconnect = useCallback(() => {
     reconnectAttemptRef.current = 0;
@@ -301,7 +274,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           setAttachError(null);
           updateTerminalWritable(false);
           resumable = false;
-          terminalSignalBufferRef.current = "";
           // The first attach is rebuilt from either a negotiated snapshot or a
           // legacy raw replay. Tail-only reconnects keep the current viewport.
           if (isFirstAttach) {
@@ -310,34 +282,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
             } catch {
               // ignore
             }
-          }
-
-          if (inspectActorTail) {
-            bootstrapActorTerminalSignal({
-              groupId,
-              actorId,
-              actorRuntime: runtimeRef.current,
-              isDisposed: () => disposed,
-              setBuffer: (value) => (terminalSignalBufferRef.current = value),
-              setSignal: (signal) => setTerminalSignalRef.current(groupId, actorId, signal),
-              clearSignal: () => clearTerminalSignalRef.current(groupId, actorId),
-            });
-          }
-        };
-
-        const observeTerminalText = (data: string) => {
-          if (!data) return;
-          const signal = getTerminalSignalFromChunk(
-            terminalSignalBufferRef.current,
-            data,
-            runtimeRef.current,
-          );
-          terminalSignalBufferRef.current = signal.nextBuffer;
-          if (signal.signalKind) {
-            setTerminalSignalRef.current(groupId, actorId, {
-              kind: signal.signalKind,
-              updatedAt: Date.now(),
-            });
           }
         };
 
@@ -348,7 +292,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
             onParsed?.();
             return;
           }
-          observeTerminalText(data);
           try {
             if (data) replayWriteGuard.write(data, replaying, onParsed);
             else onParsed?.();
@@ -362,7 +305,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
           write: (data, replaying, onParsed) => {
             replayWriteGuard.write(data, replaying, onParsed);
           },
-          onText: observeTerminalText,
         });
 
         const scheduleTerminalReady = () => {
@@ -576,12 +518,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
               serverResponses: serverOwnsTerminalResponses,
             });
             if (!input) return;
-            if (input.includes("\r") || input.includes("\n") || input.includes("\x03")) {
-              setTerminalSignalRef.current(groupId, actorId, {
-                kind: "working_output",
-                updatedAt: Date.now(),
-              });
-            }
             ws.send(encodeTerminalInputFrame(input));
           });
         }
@@ -683,7 +619,6 @@ export function useAgentTerminalConnection(args: AgentTerminalConnectionArgs) {
     followSizeRef,
     transformInputRef,
     requestReconnect,
-    inspectActorTail,
     takeoverOnAttach,
     terminalConnectionKey,
     terminalRef,

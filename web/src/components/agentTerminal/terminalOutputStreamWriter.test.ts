@@ -4,12 +4,10 @@ import { createTerminalOutputStreamWriter } from "./terminalOutputStreamWriter";
 
 function setup() {
   const writes: Array<{ data: Uint8Array; replaying: boolean; parsed: () => void }> = [];
-  const onText = vi.fn();
   const writer = createTerminalOutputStreamWriter({
     write: (data, replaying, parsed) => writes.push({ data, replaying, parsed }),
-    onText,
   });
-  return { onText, writer, writes };
+  return { writer, writes };
 }
 
 describe("terminal output stream writer", () => {
@@ -72,16 +70,5 @@ describe("terminal output stream writer", () => {
     expect(parsed).not.toHaveBeenCalled();
     writes[0].parsed();
     expect(parsed).toHaveBeenCalledOnce();
-  });
-
-  it("keeps text observation streaming across split UTF-8", () => {
-    const { onText, writer, writes } = setup();
-    const encoded = new TextEncoder().encode("你");
-    writer.write(encoded.slice(0, 2), false);
-    writer.write(encoded.slice(2), false);
-
-    expect(onText).toHaveBeenCalledTimes(1);
-    expect(onText).toHaveBeenCalledWith("你");
-    for (const write of writes) write.parsed();
   });
 });

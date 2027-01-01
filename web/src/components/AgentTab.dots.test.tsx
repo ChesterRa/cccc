@@ -50,7 +50,6 @@ vi.mock("../stores", () => ({
     }),
   useObservabilityStore: (select: (state: unknown) => unknown) =>
     select({ loaded: true, terminalScrollbackLines: 1000 }),
-  useTerminalSignalsStore: (select: (state: unknown) => unknown) => select({}),
   useModalStore: (select: (state: unknown) => unknown) =>
     select({
       openActorEditor: mocks.edit,
