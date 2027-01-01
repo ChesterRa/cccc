@@ -275,24 +275,28 @@ cccc actor add my-agent --runtime custom --command "my-custom-cli"
 
 Usually yes, for managed Claude Code and Codex agents. Change the account or service in the CLI itself:
 sign in again, edit its settings file, or use a tool such as cc-switch. Then open the agent under
-**Terminals**, select **Relaunch**, or start it if it is stopped, and tell it to go on. It resumes the
+**Terminals**, select **Relaunch**, or **Launch** if it is stopped, and tell it to go on. It resumes the
 same conversation. If the new service rejects it, select **New session**.
 
 - The new service may receive earlier messages and summaries. Do this only if you trust it with them.
 - The change affects every agent on this computer that uses the same CLI settings.
 - If the old service must receive nothing more, stop the agents before you switch.
 
-To give only one agent its own service, edit that agent, open **Advanced** and add these under
-**Environment variables**:
+To use a different account or service for one agent, edit the agent and choose one of these
+options under **Advanced** → **Environment variables**:
 
-- **Claude Code:** `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. They win over the ones in
-  `~/.claude/settings.json`.
+- **Claude Code with another claude.ai subscription:** On the machine that runs the agent,
+  [sign in with a separate configuration directory](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts).
+  Set `CLAUDE_CONFIG_DIR` for this agent to that directory's absolute path. An API key or token in
+  the environment can take precedence over this login.
+- **Claude Code with another service:** `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`. They win
+  over the ones in `~/.claude/settings.json`.
 - **Codex:** it does not read `OPENAI_BASE_URL`. Prepare a second folder with its own `config.toml` and
   sign-in, and set `CODEX_HOME` to its full path.
 
-CCCC does not take the saved conversation to a service you set this way. It asks you to change the
-setting back or to select **New session**, which starts over with the new service. The Group's
-messages and tasks stay. Until then, a running agent keeps its old settings.
+CCCC won't move a saved conversation to a different configuration directory or service set here. It
+asks you to change the setting back or to select **New session**, which starts over with the new
+settings. The Group's messages and tasks stay. Until then, a running agent keeps its old settings.
 
 ### How do I give my agents a proxy? {#agent-proxy}
 
@@ -337,11 +341,14 @@ message. If one does not, relaunch it.
 
 ### How do I send a message to a specific agent?
 
-```bash
-cccc send "Please do X" --to agent-name
-```
+In the Web UI, click or tap the message box. In the row above it, make sure **only that agent**
+is selected. Mentioning someone with `@` in the message does not change who receives it.
 
-Or in the Web UI, type `@agent-name` in your message.
+In the CLI, replace `agent-id` with the agent's ID in the current Group.
+
+```bash
+cccc send "Please do X" --to agent-id
+```
 
 ### Do my agents see each other's messages?
 
@@ -351,10 +358,10 @@ read the whole chat.
 
 ### A message shows "Delivery failed"?
 
-Open the message's recipients to see why. If the agent would not stay up, CCCC stopped trying
-after a few starts: its terminal tab shows what it printed. After fixing the cause, press
-**Retry** or start the agent, which offers the failed message again. A new message also tries
-again.
+Open the message's recipients to see why. If the agent kept exiting, CCCC stopped trying after a
+few starts. Check the agent's terminal for the error. After fixing it, choose **Retry** on the
+original message, or start the agent from **Terminals** with **Launch** or **Launch Agent**. Either
+action makes CCCC try to deliver the original message again. You don't need to send a new one.
 
 If the reason says **Pi did not accept this message**, run `pi` on the computer running CCCC
 and check your sign-in and model settings. In **Terminals**, choose **Relaunch** for that
@@ -375,7 +382,8 @@ agent accepted the message.
 If the message shows [Delivery failed](#a-message-shows-delivery-failed), start there. If nothing
 happened at all:
 
-1. Check if the agent is running (green indicator in Web UI)
+1. Check whether the agent is running. In **Messages**, select its square button above the
+   message box to see its status in **Terminals**. If the row is full, look under **+N**.
 2. If you sent Mail, [check the Inbox summary](best-practices.md#messages-not-delivered).
    Running `cccc inbox` marks the returned Mail as read for the agent.
 3. If a message is waiting for you to confirm a Claude Code prompt or finish Hermes setup,
@@ -425,7 +433,9 @@ Use Cloudflare Access or Tailscale for additional security.
 
 ### The ledger file is getting large
 
-CCCC supports snapshot/compaction. Large blobs are stored separately in the `blobs/` directory.
+Ledger compaction starts a new file and keeps the old one as part of the Group's history.
+It does not free up disk space. CCCC stores attachments separately in the Group's
+`state/blobs/` directory.
 
 ### How do I reduce message latency?
 

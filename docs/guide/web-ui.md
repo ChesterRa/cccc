@@ -138,18 +138,16 @@ On phones, the chat keeps as much of the screen as possible for messages. An emp
 composer that is not in use is a single row with the attachment button, the message
 box, voice and Send, plus a short label for a chosen recipient; tapping it or one of
 its controls expands it. Scrolling the messages by touch toward newer ones slides the
-header, the filter row and the runtime dock out of view. They return when you scroll back,
+header, the filter row and the row of agent buttons out of view. They return when you scroll back,
 tap the messages, reach the newest message or touch the composer. A deliberate touch scroll
 of the messages can also take the focus out of the message box, so the keyboard can close;
 a draft stays, and text an input method is still composing is left alone. The **More**
 button sits beside each message. When both are visible, **Back to latest** sits beside the
 members at the bottom of the log. Phones in landscape also use the single-row composer.
 
-The header uses its existing Group status dot for page-connection health: red
-means disconnected, pulsing amber means reconnecting, and a connected page uses
-the normal Group lifecycle color. The badge text still describes the Group's
-runtime state (for example, Idle); hover or focus exposes connection details.
-No separate connection subtitle or extra dot is shown on desktop or mobile.
+The symbol beside the Group name normally shows the Group's state. Dots mean the page
+is connecting. **×** means the page lost its connection. The page retries automatically,
+and the displayed information may be out of date until it reconnects.
 
 If CCCC itself stops answering for several seconds while the page is in view, a line across
 the top says that the page is from before the connection was lost. When opened through
@@ -231,8 +229,9 @@ Web Access refresh preserves the selected access goal together with edited conne
 Saving or resetting one Guidance document updates that document without reloading the other
 editor; **Discard changes** remains explicit.
 
-The **Group status button** combines the status dot with run controls, without a dropdown arrow.
-When space allows, the header also shows the state text; narrow headers keep a compact button.
+If you can control the Group, the status symbol and a down arrow form the **Group status button**.
+Select it to open the run controls, or focus it and press **Down Arrow**.
+
 The sidebar shows Group status below the name where applicable: how many Agents are online,
 whether or not they are working, and how many report an error. It places run actions in each
 Group’s **⋮** menu and context menu. These actions target that exact Group without switching views. **Start Group** starts enabled
@@ -335,23 +334,29 @@ runtime activity display, and stopped agents are explicitly identified. Hidden G
 not clear the message unread count or count as viewed for Voice suppression. Following a message
 source link returns to Messages and locates the original event.
 
-The Runtime Dock uses a thin violet-to-rose trailing arc for working agents, rotating gently
-once every 3.6 seconds. Idle agents have a quieter green ring, stopped agents gray, and states
-needing attention rose. All rings keep the same size; reduced-motion preferences leave the working arc static. Hover or focus an agent
-for its name and use the button's description for status details. No duration or progress is
-inferred from status timestamps. The upper-right envelope badge shows unread Mail from the
-daemon, including messages outside the loaded chat history. Browser delivery queues have a
-separate badge at the lower right; both badges appear only when their count is nonzero.
+The row of square agent buttons above the message box is the Runtime Dock. Hover over a button
+or use **Tab** to focus it and see the agent's name and status. On a phone, tap the button to
+open the agent's pane in **Terminals**.
 
-The Runtime Dock's progress bubbles show the latest short live update for each agent, with up to
-two agents visible at once. Updates from the same agent replace the previous excerpt. Open the
-agent to inspect the complete output. Restoring a Group or reconnecting its activity stream
-restores history without replaying it as new bubbles; ordinary message unread indicators are
-independent of these brief progress previews. The same rules apply to every managed Runtime.
+A moving trail of dots marks work in progress. It gives no estimate of time remaining.
+An idle agent normally has a plain button. A stopped agent's button dims unless it needs
+attention. A double outline means the agent needs attention, for example if it's waiting
+for permission or startup didn't finish. The outline can blink briefly when it appears.
+With reduced motion, the dots stay still and the outline doesn't blink.
+
+A badge at the upper right of an agent's button counts its unread Mail, including messages
+outside the loaded chat history. A separate badge at the lower right counts queued browser
+deliveries. Each badge appears only when its count is nonzero.
+
+On phones, short progress updates can appear above the row of agent buttons. Updates from
+the same agent replace its previous excerpt. Open the agent to inspect the complete output.
+Restoring a Group or reconnecting its activity stream restores history without replaying it
+as new updates. These previews do not affect unread message counts.
 
 ### Group terminal
 
-The terminal tile in the Runtime Dock shows the Group terminal in the current **Terminals** layout.
+Select the terminal button beside the agent buttons to show the Group terminal in the current
+**Terminals** layout.
 **Open terminal** starts a shell in the Group's workspace using the account's login shell or
 PowerShell on Windows. Before opening the shell, use **Close panel** to dismiss the pane. Only
 the instance's administrators can open the pane. The shell keeps running when you close the view or
@@ -1738,7 +1743,7 @@ a missing DeepSeek credential, an authentication failure, or a context-window
 error, it stops the Agent. Automatic delivery, daemon restore, starting the
 Group and scheduled starts or restarts skip it, and its messages wait. Check the settings, then start or restart
 the Agent: it receives the waiting messages, earliest first, and the message
-that failed is not sent again. The Runtime Dock marks the stopped Agent with an attention ring. Its tooltip and
+that failed is not sent again. The stopped Agent's button has a double outline. Its tooltip and
 the Agent inspector explain the next step. Custom gateways must support
 DeepSeek streaming Chat Completions and tool calls. DeepSeek's URL, model, and
 key explanations are under **Connection help**, collapsed by default.
