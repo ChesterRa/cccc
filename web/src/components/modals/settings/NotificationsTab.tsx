@@ -13,12 +13,14 @@ import {
   pushSupported,
   readPushConfig,
   removeSubscription,
+  requestTestNotification,
   subscriptionKeyMatches,
   subscribeFromGesture,
   updateSubscriptionLevel,
   type BrowserSubscription,
   type PreparedPush,
   type PushNotificationLevel,
+  type PushTestLocale,
 } from "../../../features/pushNotifications/subscription";
 import { SettingsPage } from "./SettingsKit";
 import { PageSoundSection } from "./PageSoundSection";
@@ -48,6 +50,35 @@ const bindingErrors: Record<string, string> = {
   permission_denied: "signedOut",
 };
 
+// What a test request that was not accepted means here, as keys under notifications.
+const testErrors: Record<string, string> = {
+  push_sender_elsewhere: "testElsewhere",
+  push_sender_unavailable: "error.serverUnavailable",
+  push_unavailable: "error.serverUnavailable",
+  push_subscription_not_found: "error.subscriptionNotFound",
+  push_origin_invalid: "error.originInvalid",
+};
+
+// The server tries a test this long after accepting it: "lock now" is true until then.
+const TEST_DELAY_MS = 5000;
+// After this long without a notification, say where to look; it is not a failure.
+const TEST_HELP_DELAY_MS = 15000;
+
+// What one test attempt said. `page` is the subscription this page showed when it was asked:
+// once the page shows another one, or none, the note is not about it.
+type TestNote = {
+  page: string | null;
+  kind: "accepted" | "waiting" | "help" | "cooldown" | "failed";
+  key?: string;
+  count?: number;
+};
+
+function testLocale(language: string | undefined): PushTestLocale {
+  if (language?.startsWith("zh")) return "zh";
+  if (language?.startsWith("ja")) return "ja";
+  return "en";
+}
+
 const levelOptions: ReadonlyArray<{
   value: PushNotificationLevel;
   labelKey: string;
@@ -66,7 +97,7 @@ const levelOptions: ReadonlyArray<{
 ];
 
 export function NotificationsTab() {
-  const { t } = useTranslation("settings");
+  const { t, i18n } = useTranslation("settings");
   const [status, setStatus] = useState<Status>("checking");
   const [bound, setBound] = useState(false);
   const [level, setLevel] = useState<PushNotificationLevel>("all");
@@ -76,6 +107,9 @@ export function NotificationsTab() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPermissionHint, setShowPermissionHint] = useState(false);
+  const [sender, setSender] = useState<string | null>(null);
+  const [test, setTest] = useState<TestNote | null>(null);
+  const testTimersRef = useRef<number[]>([]);
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
   const refreshVersionRef = useRef(0);
@@ -118,6 +152,7 @@ export function NotificationsTab() {
         setBound(matches);
         setLevel(nextLevel);
         setAvailable(ready);
+        setSender(config.sender);
         setStatus(
           pushSetupStatus({
             permission: Notification.permission,
@@ -179,10 +214,19 @@ export function NotificationsTab() {
       mountedRef.current = false;
       refreshVersionRef.current += 1;
       permissionWaitRef.current?.abort();
+      testTimersRef.current.forEach((timer) => window.clearTimeout(timer));
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [refresh]);
+
+  const enabledEndpoint = status === "enabled" ? (browser?.subscription.endpoint ?? null) : null;
+  useEffect(() => {
+    // A note belongs to the subscription the page showed: another one, or none, starts clean.
+    testTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    testTimersRef.current = [];
+    setTest(null);
+  }, [enabledEndpoint]);
 
   const start = () => {
     if (busyRef.current) return false;
@@ -328,6 +372,60 @@ export function NotificationsTab() {
     })();
   };
 
+  const clearTest = () => {
+    testTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    testTimersRef.current = [];
+    setTest(null);
+  };
+  // Move this attempt's note on at a deadline, unless another attempt took over.
+  const testLater = (ms: number, from: TestNote, to: TestNote | null) => {
+    const timer = window.setTimeout(() => {
+      if (mountedRef.current) setTest((note) => (note === from ? to : note));
+    }, ms);
+    testTimersRef.current.push(timer);
+  };
+
+  const sendTest = () => {
+    if (!start()) return;
+    clearTest();
+    const page = browser?.subscription.endpoint ?? null;
+    void (async () => {
+      const show = (note: Omit<TestNote, "page">) => {
+        const next = { ...note, page };
+        if (mountedRef.current) setTest(next);
+        return next;
+      };
+      try {
+        // The subscription this browser has now, not the one read when the page opened.
+        const current = await findBrowserSubscription();
+        if (!current) {
+          show({ kind: "failed", key: "error.subscriptionNotFound" });
+          return;
+        }
+        const result = await requestTestNotification(
+          current.subscription.endpoint,
+          testLocale(i18n.resolvedLanguage),
+        );
+        if (!mountedRef.current) return;
+        if (result.accepted) {
+          const accepted = show({ kind: "accepted" });
+          const waitingNote = { kind: "waiting" as const, page };
+          testLater(TEST_DELAY_MS, accepted, waitingNote);
+          testLater(TEST_HELP_DELAY_MS, waitingNote, { kind: "help", page });
+        } else if (result.code === "push_test_cooldown") {
+          const seconds = result.retryAfterSeconds ?? 30;
+          testLater(seconds * 1000, show({ kind: "cooldown", count: seconds }), null);
+        } else {
+          show({ kind: "failed", key: testErrors[result.code] ?? "testUnknown" });
+        }
+      } catch {
+        show({ kind: "failed", key: "testUnknown" });
+      } finally {
+        finish();
+      }
+    })();
+  };
+
   const retry = () => {
     if (!start()) return;
     void refresh().finally(finish);
@@ -340,6 +438,11 @@ export function NotificationsTab() {
   // which another tab or account may have made: one not bound to this
   // account is never assumed to be this page's.
   const unbound = browser && !bound;
+  const testable = status === "enabled" && !!browser;
+  // Another Web process sends this browser's notifications; only it can send a test.
+  const testElsewhere = testable && sender === "elsewhere";
+  const browserEndpoint = browser?.subscription.endpoint ?? null;
+  const testNote = testable && test?.page === browserEndpoint ? test : null;
   const finishing = prepared && status !== "enabled";
   // One button carries the next step, so keyboard focus stays on it as
   // Enable becomes Finish enabling and then Disable.
@@ -384,6 +487,16 @@ export function NotificationsTab() {
               {next.label}
             </button>
           )}
+          {testable && !testElsewhere && (
+            <button
+              type="button"
+              className={`${secondaryButtonClass()} ${waiting}`}
+              aria-disabled={busy || undefined}
+              onClick={sendTest}
+            >
+              {t("notifications.test")}
+            </button>
+          )}
           {unbound && status !== "checking" && (
             <button
               type="button"
@@ -408,6 +521,31 @@ export function NotificationsTab() {
         {unbound && status !== "checking" && (
           <p className="text-sm text-[var(--color-text-secondary)]">
             {t("notifications.removeSavedHelp")}
+          </p>
+        )}
+        {testElsewhere && (
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            {t("notifications.testElsewhere")}
+          </p>
+        )}
+        {testable &&
+          !testElsewhere && (
+            // Mounted with the button, so a screen reader hears what the test did.
+            <div role="status" className="space-y-1 text-sm text-[var(--color-text-secondary)]">
+              {testNote?.kind === "accepted" && <p>{t("notifications.testAccepted")}</p>}
+              {testNote?.kind === "help" && (
+                <p className="text-xs leading-5 text-[var(--color-text-muted)]">
+                  {t("notifications.testHelp")}
+                </p>
+              )}
+              {testNote?.kind === "cooldown" && (
+                <p>{t("notifications.testCooldown", { count: testNote.count })}</p>
+              )}
+            </div>
+          )}
+        {testNote?.kind === "failed" && (
+          <p role="alert" className="text-sm text-[var(--color-accent-danger)]">
+            {t(`notifications.${testNote.key}`)}
           </p>
         )}
       </section>

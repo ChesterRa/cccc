@@ -156,7 +156,7 @@
   "themeClickToChange": "Theme: {{theme}}. Click to change.",
   "connecting": "Connecting...",
   "enterToken": "Enter access token to continue",
-  "tokenLoginHint": "Enter an Access Token created in Web Access. If you just created one in another tab, that tab may already be signed in automatically.",
+  "tokenLoginHint": "Enter an Access Token created in Web Access. To sign in on a phone, open “Open on your phone” from the settings menu of CCCC on your computer and follow it.",
   "accessToken": "Access Token",
   "showToken": "Show",
   "hideToken": "Hide",

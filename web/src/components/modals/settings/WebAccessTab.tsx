@@ -51,11 +51,16 @@ import {
   type AccessGoal,
 } from "./webAccessReachabilityModel";
 import { useScrimEntry } from "../../ui/useScrimEntry";
+import { PhoneSetupGuide } from "./PhoneSetupGuide";
+import { activePhoneRoute, type PhoneRoute } from "./phoneSetupModel";
 
 interface WebAccessTabProps {
   isDark: boolean;
   isActive?: boolean;
-  focusReach?: boolean;
+  /** Where to scroll on open: the phone guide from the menu, remote access back from Account. */
+  focus?: "phone" | "reach" | null;
+  /** The group open behind Settings, offered first for a phone that should see one group only. */
+  groupId?: string;
   onOpenAccount: () => void;
 }
 
@@ -125,7 +130,8 @@ function resolveApplyRedirectUrl(
 export function WebAccessTab({
   isDark,
   isActive = true,
-  focusReach = false,
+  focus = null,
+  groupId = "",
   onOpenAccount,
 }: WebAccessTabProps) {
   const { t } = useTranslation("settings");
@@ -147,6 +153,8 @@ export function WebAccessTab({
     stopReach,
   } = membershipController;
   const reachSectionRef = useRef<HTMLElement | null>(null);
+  const phoneGuideRef = useRef<HTMLElement | null>(null);
+  const accessGoalRef = useRef<HTMLDivElement | null>(null);
 
   const [remoteState, setRemoteState] = useState<RemoteAccessState | null>(null);
   const remoteStateRef = useRef<RemoteAccessState | null>(null);
@@ -242,6 +250,15 @@ export function WebAccessTab({
     resetCreateDraft();
     setCreateDialogOpen(true);
   }, [resetCreateDraft]);
+
+  const openGroupTokenDialog = useCallback(
+    (group: string) => {
+      resetCreateDraft();
+      setSelectedGroups(new Set([group]));
+      setCreateDialogOpen(true);
+    },
+    [resetCreateDraft],
+  );
 
   const closeCreateDialog = useCallback(() => {
     setCreateDialogOpen(false);
@@ -532,6 +549,36 @@ export function WebAccessTab({
 
   const accessGoal = selectedAccessGoal;
   const remoteMethodValue = provider === "tailscale" ? "tailscale" : "manual";
+  const phoneRoute = activePhoneRoute({
+    reachOwned: Boolean(reachOwned),
+    provider: savedProvider,
+    webHost: savedWebHost,
+    webPublicUrl: savedWebPublicUrl,
+  });
+  // Any change to what is saved or actually listening makes the guide read its addresses again.
+  const phoneListenerKey = [
+    savedProvider,
+    savedWebHost,
+    savedWebPort,
+    savedWebPublicUrl,
+    restartRequired,
+    liveBindingHost,
+    liveBindingPort,
+    remoteState?.status ?? "",
+    remoteState?.updated_at ?? "",
+  ].join("|");
+  const phoneGroup = groups.find((group) => group.group_id === groupId) ?? null;
+  const setUpPhoneRoute = (route: PhoneRoute) => {
+    const target = route === "away" || reachOwned ? reachSectionRef : accessGoalRef;
+    if (!reachOwned && route !== "away") {
+      applyAccessGoal("lan");
+      setProvider(route === "tailscale" ? "tailscale" : "manual");
+    }
+    window.requestAnimationFrame(() =>
+      target.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  };
+
   const savedAccessGoal = useMemo<AccessGoal>(
     () => inferAccessGoal(savedProvider, savedWebHost, savedWebPublicUrl),
     [savedProvider, savedWebHost, savedWebPublicUrl],
@@ -1354,18 +1401,6 @@ export function WebAccessTab({
         </div>
 
         <div className={settingsDialogFooterClass}>
-          {restartDialog.remoteUrl ? (
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await copyTextToClipboard(restartDialog.remoteUrl || "");
-                if (ok) setHint(t("webAccess.copied"));
-              }}
-              className={secondaryButtonClass()}
-            >
-              {t("webAccess.copyEndpoint")}
-            </button>
-          ) : null}
           <button type="button" onClick={closeRestartDialog} className={primaryButtonClass(false)}>
             {t("webAccess.restartDialogDone")}
           </button>
@@ -1442,8 +1477,8 @@ export function WebAccessTab({
       </div>
       <WebAccessSections
         isActive={isActive}
-        focusReach={focusReach}
-        reachSectionRef={reachSectionRef}
+        focus={Boolean(focus)}
+        focusRef={focus === "phone" ? phoneGuideRef : reachSectionRef}
         tokens={
           <section className={settingsWorkspaceShellClass(isDark)}>
             <div className={settingsWorkspaceHeaderClass(isDark)}>
@@ -1773,6 +1808,24 @@ export function WebAccessTab({
             </div>
           </div>
         </div>
+        <PhoneSetupGuide
+          sectionRef={phoneGuideRef}
+          isActive={isActive}
+          active={phoneRoute}
+          listenerKey={phoneListenerKey}
+          applySupported={applySupported}
+          webPort={savedWebPort}
+          membership={membership}
+          membershipBusy={membershipBusy}
+          groupTitle={phoneGroup ? phoneGroup.title || phoneGroup.group_id : ""}
+          onCreateGroupToken={
+            phoneGroup && hasAdminToken ? () => openGroupTokenDialog(phoneGroup.group_id) : null
+          }
+          onCreateWebLogin={createReachWebLogin}
+          onSetUpRoute={setUpPhoneRoute}
+          onCopied={() => setHint(t("webAccess.copied"))}
+          onCopyFailed={() => setError(t("common:copyFailed"))}
+        />
         <section ref={reachSectionRef} className={settingsWorkspaceShellClass(isDark)}>
           <div className={settingsWorkspaceHeaderClass(isDark)}>
             <div>
@@ -1812,11 +1865,12 @@ export function WebAccessTab({
                   if (changed) void load();
                 });
               }}
-              onCopied={() => setHint(t("webAccess.copied"))}
-              onCopyFailed={() => setError(t("common:copyFailed"))}
             />
 
-            <div className={reachOwned ? "hidden" : settingsWorkspacePanelClass(isDark)}>
+            <div
+              ref={accessGoalRef}
+              className={reachOwned ? "hidden" : settingsWorkspacePanelClass(isDark)}
+            >
               <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
                 {t("webAccess.accessGoalTitle")}
               </div>
@@ -2023,13 +2077,8 @@ export function WebAccessTab({
                 hasAdminToken={hasAdminToken}
                 saveBusy={saveBusy}
                 applyBusy={applyBusy}
-                endpoint={reachOwned ? null : remoteState?.endpoint || null}
                 onSave={() => void handleSaveReachability()}
                 onApply={() => void handleApplyReachability()}
-                onCopyEndpoint={async () => {
-                  const ok = await copyTextToClipboard(remoteState?.endpoint || "");
-                  if (ok) setHint(t("webAccess.copied"));
-                }}
               />
             ) : null}
 

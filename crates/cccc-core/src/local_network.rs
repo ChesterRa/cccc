@@ -21,10 +21,17 @@ pub struct LocalAddress {
     pub ip: IpAddr,
 }
 
+impl LocalAddress {
+    /// Name-based hint only. In particular a generic bridge can be a real LAN.
+    pub fn is_lan_interface(&self) -> bool {
+        interface_kind(&self.interface) == InterfaceKind::Other
+    }
+}
+
 /// The IPv4 address other machines on the LAN are most likely to reach.
 pub fn detect_lan_ipv4() -> Option<Ipv4Addr> {
     addresses().ok()?.into_iter().find_map(|a| match a.ip {
-        IpAddr::V4(ip) if interface_kind(&a.interface) == InterfaceKind::Other => Some(ip),
+        IpAddr::V4(ip) if a.is_lan_interface() => Some(ip),
         _ => None,
     })
 }

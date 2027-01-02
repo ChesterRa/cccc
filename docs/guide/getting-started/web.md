@@ -105,27 +105,33 @@ remaining Agents. Return to **Messages** to read replies or continue the discuss
 
 ## 6. Open CCCC from your phone
 
-CCCC keeps running on your computer. With a CCCC account, that computer gets a fixed HTTPS
-address you can open from other networks. This works on Linux, macOS and Windows x64.
+CCCC keeps running on your computer, and the phone opens it there. On the computer, open
+**Settings and more → Open on your phone**, or **Settings → This instance → Web Access**, and
+follow its four steps:
 
-1. On the computer, open **Settings and more → Open on your phone**. If you don't see it, open
-   **Settings → This instance → Web Access**. Select **Set up remote access**, open the approval
-   page, sign in and approve.
-2. Back on the same page in CCCC, select **Turn on remote access**. Wait until it shows the
-   public address.
-3. Open **Access Tokens** on the same page and select **Copy token** for the administrator.
-   Linking from the computer itself creates this token if there was none. It gives full access
-   to CCCC on this computer, so move it to the phone privately, for example with a password
-   manager that you use on both.
-4. Open that address on the phone, or scan the QR code if one is shown. On an iPhone or iPad,
-   add the page to your Home Screen and open it from there. If prompted, sign in with the token.
-5. To hear when an Agent needs your answer, select **Settings → This instance → Notifications →
-   Enable notifications**.
+1. **Choose how to connect.** **Same Wi-Fi** and **Tailscale** use plain HTTP: the page opens,
+   but the phone gets no system notifications. **Away from home** uses Remote Access with a CCCC
+   account (Linux, macOS and Windows x64): a fixed HTTPS address that opens from other networks
+   and can send notifications. If the way you chose is not set up yet, the guide takes you to its
+   settings.
+2. **Open this address on the phone.** Scan the code or copy the address. The code holds only
+   the address, not a sign-in. When CCCC cannot find an address the phone can use, it says why
+   instead; if CCCC runs in WSL, see [WSL networking](../web-ui.md#wsl-networking).
+3. **Sign in on this phone.** **Only the group …** creates a token for the open Group alone;
+   move it to the phone privately, once. While Remote Access is connected and its address is
+   the one in step 2, **Administrator (one-time link)** copies a link that works once within two
+   minutes and signs in as an administrator after **Sign In** is chosen. Send it only to your own
+   device.
+4. **Turn on notifications on the phone and test.** Notifications need the HTTPS address, so
+   this step is for **Away from home**. On an iPhone or iPad, sign in in Safari first, add the
+   page to your Home Screen with **Open as Web App** on, and open it from the icon. Then open
+   **Settings → This instance → Notifications**, choose **Enable notifications** and allow them;
+   if **Finish enabling** appears, choose it too. Choose **Send a test to this device** and lock
+   the screen right away.
 
 This works only while the computer is on and awake. You can change when it sleeps while
-plugged in, in the system's power settings; if CCCC runs in WSL, use the ones in Windows. To
-connect without an account, or for the security details, see
-[Remote Access](../web-ui.md#remote-access).
+plugged in, in the system's power settings; if CCCC runs in WSL, use the ones in Windows. For
+other setups and the security details, see [Remote Access](../web-ui.md#remote-access).
 
 ## Common controls
 

@@ -10,6 +10,102 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const DESIRED_PORT: u16 = 18_848;
 
 #[tokio::test]
+async fn phone_entries_are_admin_only_opt_in_and_follow_the_live_binding() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode, header};
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    home.initialize().expect("initialize");
+    let store = cccc_core::access_tokens::AccessTokenStore::new(home.clone()).expect("store");
+    let admin = store
+        .create("admin", Vec::new(), true, None)
+        .expect("admin");
+    let member = store
+        .create("member", vec!["g_one".into()], false, None)
+        .expect("member");
+    let daemon_home = home.clone();
+    let daemon = tokio::spawn(async move { cccc_daemon::run(daemon_home).await });
+    wait_for_daemon(&home).await;
+    let app = cccc_web::app(home.clone());
+    let request = |suffix: &str, token: &str| {
+        app.clone().oneshot(
+            Request::get(format!("/api/v1/remote_access{suffix}"))
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .expect("request"),
+        )
+    };
+    let get = async |suffix: &str| {
+        let response = request(suffix, &admin.token).await.expect("admin response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("response body")
+            .to_bytes();
+        let mut body: Value = serde_json::from_slice(&bytes).expect("remote access JSON");
+        body["result"]["remote_access"].take()
+    };
+    let query = "?phone_entries=1";
+    assert_eq!(
+        request(query, &member.token)
+            .await
+            .expect("scoped response")
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    for suffix in ["", "?phone_entries=0"] {
+        let remote = get(suffix).await;
+        assert!(remote["diagnostics"].get("phone_entries").is_none());
+        assert!(remote["diagnostics"].get("phone_entry_reason").is_none());
+    }
+    let local = get(query).await;
+    assert_eq!(local["diagnostics"]["phone_entry_reason"], "local_only");
+    assert_eq!(local["diagnostics"]["phone_entries"], json!([]));
+
+    let configure = |host: &str, url: &str| {
+        call(
+            &home,
+            "remote_access_configure",
+            json!({"provider":"manual","enabled":true,
+            "web_host":host,"web_public_url":url,"by":"user"}),
+        );
+    };
+    configure("0.0.0.0", "");
+    let unapplied = get(query).await;
+    assert_eq!(
+        unapplied["diagnostics"]["phone_entry_reason"],
+        "binding_mismatch"
+    );
+    assert_eq!(unapplied["diagnostics"]["phone_entries"], json!([]));
+    assert_eq!(unapplied["endpoint"], "http://0.0.0.0:8848");
+
+    configure("127.0.0.1", "https://web.example");
+    let public = get(query).await;
+    assert_eq!(
+        public["diagnostics"]["phone_entries"],
+        json!([{"url":"https://web.example/ui/","interface":null}])
+    );
+    assert_eq!(
+        public["diagnostics"].get("phone_entry_reason"),
+        Some(&Value::Null)
+    );
+    configure("127.0.0.1", "http://localhost");
+    let invalid = get(query).await;
+    assert_eq!(
+        invalid["diagnostics"]["phone_entry_reason"],
+        "invalid_public_url"
+    );
+    assert_eq!(invalid["diagnostics"]["phone_entries"], json!([]));
+    daemon.abort();
+    let _ = daemon.await;
+}
+
+#[tokio::test]
 async fn supervised_apply_returns_receipt_and_exits_for_restart() {
     let temp = tempfile::tempdir().expect("tempdir");
     let home = HomeLayout::from_path(temp.path().join("home")).expect("home");

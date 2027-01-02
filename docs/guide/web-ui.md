@@ -173,7 +173,7 @@ whose menu you opened. Only incoming invitations ask which local Group should ac
 the connection.
 **Settings and more** opens with your account and **Open on your phone**, where your access
 includes them, the full settings entry and **Help and feedback**, then Appearance:
-theme and language stay in view. **Open on your phone** leads to [remote access](#remote-access). **Help and feedback** opens a page with links to GitHub Issues,
+theme and language stay in view. **Open on your phone** opens its guide at the top of Web Access; see [remote access](#remote-access). **Help and feedback** opens a page with links to GitHub Issues,
 Telegram and Discord; what you post in any of them is public. **More appearance settings** unfolds the colors of the
 theme in use, body font, message area width, motion, ‘Waiting for you’ indicators and
 text size. The menu opens folded each time. A choice applies with one click or tap and
@@ -2402,6 +2402,11 @@ The Web UI is responsive and works well on mobile:
 
 ## Remote Access
 
+**Settings and more → Open on your phone** walks through it in four steps: choose how to
+connect, open the address on the phone, sign the phone in, and test a notification. It offers the addresses
+CCCC listens on under the current settings, and says why when there are none; whether the phone
+can reach one depends on its network. The sections below are the details behind each way.
+
 To open CCCC from another device, make sure you have an **Admin Access Token** in
 **Settings > This instance > Web Access** first. By default, CCCC refuses to start on a LAN
 or Tailscale address without one.
@@ -2419,10 +2424,10 @@ open **Settings and more → Open on your phone** on a computer, or
 **Settings → This instance → Web Access**. Select **Set up remote access** to link this
 computer to your CCCC account. Approve the request on the website,
 then return to the same local panel. Linking from the computer itself creates an
-administrator Access Token if there was none; copy it under **Access Tokens** to sign in
-on another device. If the panel asks for a token, create one there. Choose
-**Turn on remote access** explicitly. Account registration only reserves the
-device address; enabling Reach creates its DNS record and tunnel.
+administrator Access Token if there was none. If the panel asks for a token, create one there.
+Choose **Turn on remote access** explicitly. Account registration only reserves the
+device address; enabling Reach creates its DNS record and tunnel. Once it is on, follow step 3
+of **Open on your phone** to sign in on a phone.
 
 Once enabled, Reach restores automatically when CCCC restarts and its Web
 listener is ready. Keep CCCC running on this computer; opening the settings
@@ -2457,7 +2462,15 @@ cccc --host 0.0.0.0
 This keeps localhost access working while also letting other devices on the same network open `http://YOUR_LAN_IP:8848/ui/`.
 The native launcher also honors the binding saved in **Settings > This instance > Web Access**, including the 0.4.35 `settings.yaml` during migration. Explicit `--host` / `--port` flags still take precedence.
 
-If CCCC is running inside WSL2's default NAT networking, this is the exception: `0.0.0.0` only opens the port inside the Linux VM. For true LAN access from other devices, enable WSL mirrored networking or add a Windows `netsh interface portproxy` rule plus matching firewall allow.
+<a id="wsl-networking"></a>If CCCC is running inside WSL2's default NAT networking, this is the exception: `0.0.0.0` only opens the port inside the Linux VM. For true LAN access from other devices, enable WSL mirrored networking or add a Windows `netsh interface portproxy` rule plus matching firewall allow.
+
+With mirrored networking on Windows 11 22H2 and WSL 2.0.9 or newer, the Hyper-V firewall is enabled by default. Per Microsoft's [WSL networking documentation](https://learn.microsoft.com/en-us/windows/wsl/networking) ("Mirrored mode networking"), allow inbound traffic for CCCC's Web port (default `8848`; use yours if you changed it) in an administrator PowerShell window:
+
+```powershell
+New-NetFirewallHyperVRule -Name CCCCWeb -DisplayName "CCCC Web" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8848
+```
+
+If CCCC runs directly on Windows and a phone on the same Wi-Fi cannot open it, check whether Windows treats that network as Public or Private. Per Microsoft's [network settings guide](https://support.microsoft.com/en-us/windows/essential-network-settings-and-tasks-in-windows-f21a9bbc-c582-55cd-35e0-73431160a1b9) ("Make a network public or private"), Windows 11 defaults new networks to Public, which hides the PC from other devices on the network. Only on a network where you trust the other people and devices, open **Settings > Network & internet > Wi-Fi**, select the connected network, and set **Network profile type** to **Private network**. When Windows first asks whether to let CCCC receive connections, allow it: per Microsoft's Windows Firewall rules documentation ("Applications rules"), answering no or canceling the prompt creates block rules, and on an account that is not a local administrator block rules are created whatever the answer.
 
 ### Your own Cloudflare Tunnel
 

@@ -18,6 +18,10 @@ export type WebLoginExchange = "signed_in" | "expired" | "origin_mismatch" | "fa
 
 type ExchangeAnswer = { ok?: unknown; error?: { code?: unknown } };
 
+// The sign-in page can neither be left nor retried while a request is out: on a stalled
+// network, give up and let the person choose Sign In again.
+const EXCHANGE_TIMEOUT_MS = 10_000;
+
 /**
  * Redeem a one-time sign-in code. It bypasses apiJson on purpose: no stored bearer goes
  * along, and the 401 of a used link must not sign out a page that is already open.
@@ -32,6 +36,8 @@ export async function exchangeWebLogin(code: string): Promise<WebLoginExchange> 
       cache: "no-store",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code }),
+      // The same signal also ends a body that stops arriving.
+      signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS),
     });
   } catch {
     return "failed";
@@ -106,6 +112,13 @@ export async function updateObservability(args: {
 
 export async function fetchRemoteAccessState() {
   return apiJson<{ remote_access: RemoteAccessState }>("/api/v1/remote_access");
+}
+
+/** Reads, once, the addresses a phone may open. Only on demand: the server may ask Tailscale or WSL. */
+export async function fetchPhoneEntries(signal?: AbortSignal) {
+  return apiJson<{ remote_access: RemoteAccessState }>("/api/v1/remote_access?phone_entries=1", {
+    signal,
+  });
 }
 
 export async function fetchMembership(signal?: AbortSignal) {

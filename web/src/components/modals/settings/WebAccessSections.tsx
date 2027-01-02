@@ -5,14 +5,15 @@ import { ActorConfigTabs } from "../ActorConfigTabs";
 /** Keep Web login management apart from reachability, preserving both sets of drafts. */
 export function WebAccessSections({
   isActive,
-  focusReach,
-  reachSectionRef,
+  focus,
+  focusRef,
   tokens,
   children,
 }: {
   isActive: boolean;
-  focusReach: boolean;
-  reachSectionRef: RefObject<HTMLElement | null>;
+  /** Open on the overview, scrolled to `focusRef`. */
+  focus: boolean;
+  focusRef: RefObject<HTMLElement | null>;
   tokens: ReactNode;
   children: ReactNode;
 }) {
@@ -20,22 +21,22 @@ export function WebAccessSections({
   const [section, setSection] = useState("overview");
 
   useEffect(() => {
-    if (isActive && focusReach) setSection("overview");
-  }, [focusReach, isActive]);
+    if (isActive && focus) setSection("overview");
+  }, [focus, isActive]);
 
   useEffect(() => {
-    if (!isActive || !focusReach || section !== "overview") return;
+    if (!isActive || !focus || section !== "overview") return;
     let innerFrame = 0;
     const outerFrame = window.requestAnimationFrame(() => {
       innerFrame = window.requestAnimationFrame(() => {
-        reachSectionRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+        focusRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
       });
     });
     return () => {
       window.cancelAnimationFrame(outerFrame);
       if (innerFrame) window.cancelAnimationFrame(innerFrame);
     };
-  }, [focusReach, isActive, reachSectionRef, section]);
+  }, [focus, focusRef, isActive, section]);
 
   return (
     <ActorConfigTabs

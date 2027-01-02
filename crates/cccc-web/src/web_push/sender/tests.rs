@@ -305,3 +305,22 @@ async fn a_test_sender_does_not_post_to_a_push_service_it_was_not_given() {
         .await;
     assert_eq!(outcome, Outcome::Retry);
 }
+
+#[tokio::test]
+async fn test_notification_has_a_short_ttl_only_on_its_own_request() {
+    let (url, seen) = push_service(StatusCode::CREATED).await;
+    let sender = Sender::new().expect("sender");
+    for client in [&sender.for_test_notifications(), &sender] {
+        let result = client
+            .post(
+                Url::parse(&url).expect("loopback URL"),
+                "vapid".into(),
+                Vec::new(),
+            )
+            .await;
+        assert_eq!(result, Outcome::Accepted);
+    }
+    let requests = seen.lock().expect("requests");
+    assert_eq!(requests[0].0["ttl"], "60");
+    assert_eq!(requests[1].0["ttl"], "86400");
+}

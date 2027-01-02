@@ -1,11 +1,17 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { NotificationsTab } from "./NotificationsTab";
 import * as push from "../../../features/pushNotifications/subscription";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { count?: number }) =>
+      values?.count === undefined ? key : `${key}:${values.count}`,
+    i18n: { language: "ja", resolvedLanguage: "ja" },
+  }),
+}));
 // These tests cover system notifications; Sound alerts have their own tests.
 vi.mock("./PageSoundSection", () => ({ PageSoundSection: () => null }));
 vi.mock("../../../features/pushNotifications/subscription", async (importOriginal) => ({
@@ -23,6 +29,7 @@ vi.mock("../../../features/pushNotifications/subscription", async (importOrigina
   bindSubscription: vi.fn(),
   updateSubscriptionLevel: vi.fn(),
   removeSubscription: vi.fn(),
+  requestTestNotification: vi.fn(),
   subscriptionKeyMatches: vi.fn(),
 }));
 
@@ -799,4 +806,132 @@ it("reports a generic level update failure when the server did not change the le
   expect(status()).toBe("notifications.status.enabled");
   expect(levelRadio("all")?.checked).toBe(true);
   expect(alert()).toBe("notifications.error.updateLevel");
+});
+
+describe("a test notification", () => {
+  const testNote = () => host.querySelectorAll('[role="status"]')[1]?.textContent ?? "";
+  const showEnabled = async () => {
+    bound = entry;
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission });
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(status()).toBe("notifications.status.enabled");
+  };
+
+  it("is offered only once this browser is enabled", async () => {
+    expect(status()).toBe("notifications.status.disabled");
+    expect(() => button("notifications.test")).toThrow();
+    await showEnabled();
+    expect(button("notifications.test")).toBeDefined();
+  });
+
+  it("asks for the subscription the browser has now, and says only that it was accepted", async () => {
+    await showEnabled();
+    // The browser subscribed again since the page read it.
+    const renewed = { subscription: { endpoint: "https://push.example/renewed" } };
+    bound = renewed as push.BrowserSubscription;
+    vi.mocked(push.requestTestNotification).mockResolvedValue({ accepted: true });
+    vi.useFakeTimers();
+
+    await act(async () => button("notifications.test").click());
+    expect(push.requestTestNotification).toHaveBeenCalledExactlyOnceWith(
+      "https://push.example/renewed",
+      "ja",
+    );
+    expect(testNote()).toBe("notifications.testAccepted");
+    expect(alert()).toBeUndefined();
+
+    // "Lock now" is true only until the server tries, five seconds on.
+    await act(async () => vi.advanceTimersByTime(4900));
+    expect(testNote()).toBe("notifications.testAccepted");
+    await act(async () => vi.advanceTimersByTime(100));
+    expect(testNote()).toBe("");
+    // No word about where to look until the notification has had time to arrive.
+    await act(async () => vi.advanceTimersByTime(9900));
+    expect(testNote()).toBe("");
+    await act(async () => vi.advanceTimersByTime(100));
+    expect(testNote()).toBe("notifications.testHelp");
+    expect(alert()).toBeUndefined();
+  });
+
+  it("drops what a test said once the page shows another subscription, or none", async () => {
+    await showEnabled();
+    vi.mocked(push.requestTestNotification).mockResolvedValue({ accepted: true });
+    vi.useFakeTimers();
+    await act(async () => button("notifications.test").click());
+    expect(testNote()).toBe("notifications.testAccepted");
+
+    // Disabled, then enabled again with a new subscription: nothing was asked for it.
+    await act(async () => button("notifications.disable").click());
+    expect(status()).toBe("notifications.status.disabled");
+    bound = { subscription: { endpoint: "https://push.example/next" } } as push.BrowserSubscription;
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission });
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(status()).toBe("notifications.status.enabled");
+    expect(testNote()).toBe("");
+    await act(async () => vi.advanceTimersByTime(20000));
+    expect(testNote()).toBe("");
+  });
+
+  it("ends the wait message when the wait is over", async () => {
+    await showEnabled();
+    vi.mocked(push.requestTestNotification).mockResolvedValue({
+      accepted: false,
+      code: "push_test_cooldown",
+      retryAfterSeconds: 3,
+    });
+    vi.useFakeTimers();
+    await act(async () => button("notifications.test").click());
+    expect(testNote()).toBe("notifications.testCooldown:3");
+    await act(async () => vi.advanceTimersByTime(2900));
+    expect(testNote()).toBe("notifications.testCooldown:3");
+    await act(async () => vi.advanceTimersByTime(100));
+    expect(testNote()).toBe("");
+  });
+
+  it("says another Web process sends the notifications instead of offering a test", async () => {
+    vi.mocked(push.readPushConfig).mockResolvedValue({
+      vapid_public_key: "fixture",
+      subscriptions: [],
+      sender: "elsewhere",
+    });
+    await showEnabled();
+    expect(() => button("notifications.test")).toThrow();
+    expect(host.textContent).toContain("notifications.testElsewhere");
+    expect(push.requestTestNotification).not.toHaveBeenCalled();
+  });
+
+  it("says how long to wait, and which failures are not the device's", async () => {
+    await showEnabled();
+    vi.mocked(push.requestTestNotification).mockResolvedValueOnce({
+      accepted: false,
+      code: "push_test_cooldown",
+      retryAfterSeconds: 12,
+    });
+    await act(async () => button("notifications.test").click());
+    expect(testNote()).toBe("notifications.testCooldown:12");
+
+    vi.mocked(push.requestTestNotification).mockResolvedValueOnce({
+      accepted: false,
+      code: "push_sender_elsewhere",
+    });
+    await act(async () => button("notifications.test").click());
+    expect(testNote()).toBe("");
+    expect(alert()).toBe("notifications.testElsewhere");
+
+    // No answer: the server may have accepted it, so it is neither done nor failed.
+    vi.mocked(push.requestTestNotification).mockResolvedValueOnce({
+      accepted: false,
+      code: "NETWORK_ERROR",
+    });
+    await act(async () => button("notifications.test").click());
+    expect(alert()).toBe("notifications.testUnknown");
+  });
+
+  it("does not ask when the browser no longer has a subscription", async () => {
+    await showEnabled();
+    bound = null;
+    await act(async () => button("notifications.test").click());
+    expect(push.requestTestNotification).not.toHaveBeenCalled();
+    expect(alert()).toBe("notifications.error.subscriptionNotFound");
+  });
 });

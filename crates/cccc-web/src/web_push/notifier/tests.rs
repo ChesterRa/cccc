@@ -1135,3 +1135,190 @@ async fn the_sender_state_says_whether_this_process_sends() {
     assert!(take_claim(&blocked, &runtime, &mut stopped).await.is_none());
     assert_eq!(runtime.state(), SenderState::Unavailable);
 }
+
+#[tokio::test]
+async fn test_notification_is_delayed_private_and_independent_of_the_ledger() {
+    let mut f = Fixture::new();
+    let group = f.group();
+    let phone = f.subscribe("phone", 201).await;
+    let desk = f.subscribe("desk", 201).await;
+    let store = &f.notifier.store;
+    store
+        .set_level(
+            &phone.endpoint,
+            &Owner::Local,
+            NotificationLevel::RequestsOnly,
+        )
+        .expect("level");
+    let queue = test_notification::Queue::default();
+    let rx = queue.listen();
+    let sender = f.notifier.sender.for_test_notifications();
+    tokio::time::pause();
+    queue
+        .schedule(f.subscription(&phone), Locale::Zh)
+        .expect("schedule");
+    drop(queue);
+    let tests = test_notification::run(&f.home, &sender, rx);
+    tokio::pin!(tests);
+    tokio::select! {
+        () = &mut tests => panic!("sent without waiting"),
+        () = tokio::time::sleep(Duration::from_secs(4)) => {}
+    }
+    assert_eq!(phone.device.tries(), 0);
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::time::resume();
+    tests.await;
+    assert_eq!(phone.device.tries(), 1);
+    assert_eq!(desk.device.tries(), 0);
+    let bodies = phone.device.bodies.lock().expect("bodies");
+    let plain = decrypt(&bodies[0], &phone.key, &phone.receiver).expect("decrypt");
+    let data: Value = serde_json::from_slice(&plain).expect("notification JSON");
+    assert_eq!(
+        data,
+        json!({"web_push":8030,"notification":{
+            "title":"CCCC","body":"这是 CCCC 测试通知。","tag":"cccc-test",
+            "navigate":"https://cccc.example/ui/"
+        }})
+    );
+    assert_eq!(
+        f.subscription(&phone).level,
+        NotificationLevel::RequestsOnly
+    );
+    assert!(
+        ledger::tail(&f.groups.ledger_path(&group).expect("ledger path"), 10)
+            .expect("ledger")
+            .iter()
+            .all(|e| e.kind != "chat.message")
+    );
+}
+
+#[tokio::test]
+async fn test_notification_does_not_follow_an_unbound_replaced_or_revoked_target() {
+    let mut f = Fixture::new();
+    let unbound = f.subscribe("unbound", 201).await;
+    let moved = f.subscribe("moved", 201).await;
+    let revoked = f.subscribe("revoked", 201).await;
+    let tokens = AccessTokenStore::new(f.home.clone()).expect("tokens");
+    let member = tokens
+        .create("member", vec!["g_one".into()], false, None)
+        .expect("member token");
+    let store = &f.notifier.store;
+    let owner = Owner::Token {
+        user_id: member.user_id.clone(),
+        token_id: member.token_id(),
+        created_at: member.created_at.clone(),
+    };
+    bind(store, &revoked.endpoint, owner);
+    let queue = test_notification::Queue::default();
+    let rx = queue.listen();
+    tokio::time::pause();
+    for browser in [&unbound, &moved, &revoked] {
+        queue
+            .schedule(f.subscription(browser), Locale::Ja)
+            .expect("schedule");
+    }
+    store
+        .unbind(&unbound.endpoint, &Owner::Local)
+        .expect("unbind");
+    bind(store, &moved.endpoint, Owner::Local);
+    tokens.delete(&member.token_id()).expect("revoke");
+    drop(queue);
+    tokio::time::advance(DELAY).await;
+    tokio::time::resume();
+    test_notification::run(&f.home, &f.notifier.sender.for_test_notifications(), rx).await;
+    for browser in [&unbound, &moved, &revoked] {
+        assert_eq!(browser.device.tries(), 0);
+    }
+}
+
+#[tokio::test]
+async fn test_notification_cooldown_survives_rebind_and_a_closed_queue_rejects_work() {
+    let mut f = Fixture::new();
+    let phone = f.subscribe("phone", 201).await;
+    let queue = test_notification::Queue::default();
+    let rx = queue.listen();
+    tokio::time::pause();
+    queue
+        .schedule(f.subscription(&phone), Locale::En)
+        .expect("schedule");
+    bind(&f.notifier.store, &phone.endpoint, Owner::Local);
+    tokio::time::advance(Duration::from_millis(29_100)).await;
+    assert_eq!(
+        queue.schedule(f.subscription(&phone), Locale::En),
+        Err(ScheduleError::Cooldown(1))
+    );
+    tokio::time::advance(Duration::from_millis(900)).await;
+    queue
+        .schedule(f.subscription(&phone), Locale::En)
+        .expect("schedule after cooldown");
+    drop(rx);
+    tokio::time::advance(COOLDOWN).await;
+    assert_eq!(
+        queue.schedule(f.subscription(&phone), Locale::En),
+        Err(ScheduleError::Unavailable)
+    );
+}
+
+#[tokio::test]
+async fn test_notification_forgets_only_gone_bindings_and_does_not_retry() {
+    let mut f = Fixture::new();
+    let gone = f.subscribe("gone", 410).await;
+    let busy = f.subscribe("busy", 503).await;
+    let queue = test_notification::Queue::default();
+    let rx = queue.listen();
+    tokio::time::pause();
+    for browser in [&gone, &busy] {
+        queue
+            .schedule(f.subscription(browser), Locale::En)
+            .expect("schedule");
+    }
+    drop(queue);
+    tokio::time::advance(DELAY).await;
+    tokio::time::resume();
+    test_notification::run(&f.home, &f.notifier.sender.for_test_notifications(), rx).await;
+    let (_, remaining) = f.notifier.store.snapshot().expect("snapshot").expect("key");
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].endpoint, busy.endpoint);
+    assert_eq!(gone.device.tries(), 1);
+    assert_eq!(busy.device.tries(), 1);
+}
+
+#[tokio::test]
+async fn test_notification_is_cancelled_on_shutdown_without_blocking_normal_messages() {
+    let mut f = Fixture::new();
+    let group = f.group();
+    let browser = f.subscribe("normal", 201).await;
+    let subscription = f.subscription(&browser);
+    let runtime = Arc::new(Runtime::default());
+    let (stop, _) = broadcast::channel(1);
+    let worker = tokio::spawn(run_with_sender(
+        f.home.clone(),
+        LedgerEventHub::new(f.home.clone()),
+        runtime.clone(),
+        stop.subscribe(),
+        f.notifier.sender,
+    ));
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while runtime.state() != SenderState::Here {
+            tokio::task::yield_now().await;
+        }
+        runtime
+            .tests
+            .schedule(subscription, Locale::Ja)
+            .expect("schedule");
+        let mut event = to_user("normal message during a test");
+        event.group_id = group.clone();
+        ledger::append(&f.groups.ledger_path(&group).expect("ledger path"), &event)
+            .expect("append");
+        browser.device.arrived.notified().await;
+        assert_eq!(browser.received(), [event.id]);
+    })
+    .await
+    .expect("normal message arrived before the test was due");
+    stop.send(()).expect("shutdown");
+    worker.await.expect("worker");
+    assert_eq!(runtime.state(), SenderState::Unavailable);
+    tokio::time::pause();
+    tokio::time::advance(DELAY).await;
+    assert_eq!(browser.device.tries(), 1);
+}

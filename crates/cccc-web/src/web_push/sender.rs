@@ -3,7 +3,7 @@
 //! an endpoint is the capability to notify that browser.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE};
@@ -36,10 +36,12 @@ pub(crate) enum Outcome {
     Refused,
 }
 
+#[derive(Clone)]
 pub(crate) struct Sender {
+    ttl: &'static str,
     client: reqwest::Client,
     /// Authorization values per push service origin, with their expiry.
-    tokens: Mutex<HashMap<String, (String, u64)>>,
+    tokens: Arc<Mutex<HashMap<String, (String, u64)>>>,
     /// Tests send each endpoint to a push service on loopback.
     #[cfg(test)]
     pub(crate) stand_ins: HashMap<String, Url>,
@@ -61,10 +63,20 @@ impl Sender {
             .build()?;
         Ok(Self {
             client,
-            tokens: Mutex::new(HashMap::new()),
+            ttl: TTL_SECONDS,
+            tokens: Arc::default(),
             #[cfg(test)]
             stand_ins: HashMap::new(),
         })
+    }
+
+    /// A test arriving hours later would be misleading. Share the HTTP
+    /// client and authorization cache with regular sends.
+    pub(super) fn for_test_notifications(&self) -> Self {
+        Self {
+            ttl: "60",
+            ..self.clone()
+        }
     }
 
     pub(crate) async fn send(
@@ -127,7 +139,7 @@ impl Sender {
         let response = self
             .client
             .post(url)
-            .header("TTL", TTL_SECONDS)
+            .header("TTL", self.ttl)
             .header("Urgency", "normal")
             .header(CONTENT_ENCODING, "aes128gcm")
             .header(CONTENT_TYPE, "application/octet-stream")

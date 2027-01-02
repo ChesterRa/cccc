@@ -1351,6 +1351,21 @@ export type MembershipState = {
   } | null;
 };
 
+/** An address another device may open, for the listener that is actually running. */
+export type PhoneEntry = { url: string; interface: string | null };
+
+/** Why no phone entry can be given; null when there are entries. */
+export type PhoneEntryReason =
+  | "local_only"
+  | "binding_mismatch"
+  | "not_running"
+  | "use_membership"
+  | "invalid_public_url"
+  | "no_lan_address"
+  | "tailscale_unconfirmed"
+  | "wsl_nat"
+  | "wsl_unknown";
+
 export type RemoteAccessState = {
   provider: "off" | "manual" | "tailscale" | "reach" | string;
   mode: string;
@@ -1420,6 +1435,9 @@ export type RemoteAccessState = {
     last_apply_error?: string | null;
     tailscale_installed?: boolean | null;
     tailscale_backend_state?: string | null;
+    /** Only in answers to `?phone_entries=1`: addresses another device may open. */
+    phone_entries?: PhoneEntry[];
+    phone_entry_reason?: PhoneEntryReason | null;
   } | null;
   config?: {
     web_host?: string;

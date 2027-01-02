@@ -82,3 +82,32 @@ it("tells an address mismatch apart from a failure worth retrying", async () => 
   );
   await expect(exchangeWebLogin(CODE)).resolves.toBe("failed");
 });
+
+it("gives up on a sign-in that stalls, so Sign In can be chosen again", async () => {
+  vi.useFakeTimers();
+  // AbortSignal.timeout runs on a separate clock in the test environment.
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const deadline = new AbortController();
+    setTimeout(() => deadline.abort(), ms);
+    return deadline.signal;
+  });
+  const stalled = vi.fn(
+    (_path: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) =>
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+      ),
+  );
+  vi.stubGlobal("fetch", stalled);
+  try {
+    let result: string | undefined;
+    void exchangeWebLogin(CODE).then((value) => (result = value));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toBe("failed");
+    expect(stalled).toHaveBeenCalledTimes(1);
+  } finally {
+    timeout.mockRestore();
+    vi.useRealTimers();
+  }
+});

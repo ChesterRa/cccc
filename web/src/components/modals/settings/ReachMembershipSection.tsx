@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { copyTextToClipboard } from "../../../utils/copy";
 import {
   hostnameLooksTokenless,
   membershipAdminWebUrl,
@@ -12,7 +11,6 @@ import {
   membershipPublicAddress,
   type MembershipState,
 } from "./reachMembershipModel";
-import { QrCode } from "./QrCode";
 import { primaryButtonClass, secondaryButtonClass } from "./types";
 
 interface ReachMembershipSectionProps {
@@ -33,8 +31,6 @@ interface ReachMembershipSectionProps {
   onCreateWebLogin: () => Promise<string>;
   onReachOn: () => void;
   onReachOff: () => void;
-  onCopied: () => void;
-  onCopyFailed: () => void;
 }
 
 export function ReachMembershipSection({
@@ -55,11 +51,8 @@ export function ReachMembershipSection({
   onCreateWebLogin,
   onReachOn,
   onReachOff,
-  onCopied,
-  onCopyFailed,
 }: ReachMembershipSectionProps) {
   const { t, i18n } = useTranslation("settings");
-  const [copied, setCopied] = useState<"public" | "admin" | null>(null);
   const [webLoginBusy, setWebLoginBusy] = useState(false);
   const kind = membership
     ? membershipPanelKind(membership)
@@ -123,17 +116,6 @@ export function ReachMembershipSection({
                       ? t("webAccess.reach.adminTokenRequired")
                       : t("webAccess.reach.loggedInOffline");
 
-  const copyValue = async (id: "public" | "admin", value: string) => {
-    const ok = await copyTextToClipboard(value);
-    if (!ok) {
-      onCopyFailed();
-      return;
-    }
-    setCopied(id);
-    window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 1500);
-    onCopied();
-  };
-
   const openAdminWeb = async () => {
     if (webLoginBusy) return;
     const popup = window.open("about:blank", "_blank");
@@ -147,17 +129,6 @@ export function ReachMembershipSection({
       }
       if (popup) popup.location.replace(url);
       else window.open(url, "_blank", "noopener,noreferrer");
-    } finally {
-      setWebLoginBusy(false);
-    }
-  };
-
-  const copyAdminWeb = async () => {
-    if (webLoginBusy) return;
-    setWebLoginBusy(true);
-    try {
-      const url = await onCreateWebLogin();
-      if (url) await copyValue("admin", url);
     } finally {
       setWebLoginBusy(false);
     }
@@ -320,52 +291,21 @@ export function ReachMembershipSection({
 
       {kind === "online" ? (
         <div className="mt-4 space-y-4 border-t border-[var(--glass-border-subtle)] pt-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-[var(--color-text-primary)]">
-                {t("webAccess.reach.publicAddressLabel")}
-              </div>
-              <div className="mt-1 text-xs leading-5 text-[var(--color-text-muted)]">
-                {publicAddress
-                  ? t("webAccess.reach.publicAddressHelp")
-                  : t("webAccess.reach.publicAddressMissing")}
-              </div>
-              {publicAddress ? (
-                <code className="mt-2 block break-all font-mono text-xs text-[var(--color-text-secondary)]">
-                  {publicAddress}
-                </code>
-              ) : null}
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-[var(--color-text-primary)]">
+              {t("webAccess.reach.publicAddressLabel")}
+            </div>
+            <div className="mt-1 text-xs leading-5 text-[var(--color-text-muted)]">
+              {publicAddress
+                ? t("webAccess.reach.publicAddressHelp")
+                : t("webAccess.reach.publicAddressMissing")}
             </div>
             {publicAddress ? (
-              <button
-                type="button"
-                onClick={() => void copyValue("public", publicAddress)}
-                className={`${secondaryButtonClass("sm")} shrink-0`}
-              >
-                {copied === "public" ? t("webAccess.reach.copied") : t("webAccess.reach.copy")}
-              </button>
+              <code className="mt-2 block select-all break-all font-mono text-xs text-[var(--color-text-secondary)]">
+                {publicAddress}
+              </code>
             ) : null}
           </div>
-
-          {publicAddress ? (
-            <div className="hidden flex-wrap items-center gap-4 sm:flex">
-              <QrCode
-                value={publicAddress}
-                alt={t("webAccess.reach.phoneQrAlt")}
-                loadingLabel={t("webAccess.reach.phoneQrLoading")}
-                errorLabel={t("webAccess.reach.phoneQrFailed")}
-                sizeClass="h-32 w-32 shrink-0"
-              />
-              <div className="min-w-0 flex-1 basis-64">
-                <div className="text-xs font-medium text-[var(--color-text-primary)]">
-                  {t("webAccess.reach.phoneTitle")}
-                </div>
-                <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--color-text-muted)]">
-                  {t("webAccess.reach.phoneHelp")}
-                </p>
-              </div>
-            </div>
-          ) : null}
 
           {unsafeHostname ? (
             <p
@@ -375,37 +315,6 @@ export function ReachMembershipSection({
               {t("webAccess.reach.hostnameUnsafe")}
             </p>
           ) : null}
-
-          {adminWebUrl ? (
-            <details className="text-xs text-[var(--color-text-secondary)]">
-              <summary className="cursor-pointer font-medium text-[var(--color-text-primary)]">
-                {t("webAccess.reach.adminAccessSummary")}
-              </summary>
-              <p
-                data-status-tone="warning"
-                className="mt-2 max-w-3xl leading-5 text-amber-700 dark:text-amber-300"
-              >
-                {t("webAccess.reach.adminAccessWarning")}
-              </p>
-              <button
-                type="button"
-                onClick={() => void copyAdminWeb()}
-                disabled={webLoginBusy}
-                className={`${secondaryButtonClass("sm")} mt-3`}
-              >
-                {copied === "admin"
-                  ? t("webAccess.reach.copied")
-                  : t("webAccess.reach.copyAdminLink")}
-              </button>
-            </details>
-          ) : (
-            <p
-              data-status-tone="warning"
-              className="text-xs leading-5 text-amber-700 dark:text-amber-300"
-            >
-              {t("webAccess.reach.adminAccessMissing")}
-            </p>
-          )}
         </div>
       ) : null}
     </div>

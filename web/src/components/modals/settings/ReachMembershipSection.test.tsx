@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-import QRCode from "qrcode";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -38,8 +35,6 @@ function props(membership: MembershipState | null, options: Options = {}) {
     onCreateWebLogin: async () => "https://reach.example.test/ui/#login=wlg_test",
     onReachOn: noop,
     onReachOff: noop,
-    onCopied: noop,
-    onCopyFailed: noop,
   };
 }
 
@@ -87,57 +82,26 @@ describe("ReachMembershipSection", () => {
 
     expect(html).toContain("https://d-one.example");
     expect(html).toContain("webAccess.reach.publicAddressLabel");
-    expect(html).toContain("webAccess.reach.adminAccessSummary");
-    expect(html).toContain("webAccess.reach.copyAdminLink");
     expect(html).not.toContain("token=admin-secret");
     expect(html).not.toContain("webAccess.reach.webLabel");
   });
 
-  it("explains phone access only while there is a safe public address to open", () => {
-    const linked = { logged_in: true, web_url: "https://d-one.example/ui/", online: true };
-    const text = "webAccess.reach.phoneHelp";
-
-    expect(render({ ...linked, hostname: "https://d-one.example" })).toContain(text);
-    expect(
-      render({ ...linked, hostname: "https://d-one.example/ui/?token=acc_secret" }),
-    ).not.toContain(text);
-    expect(render({ ...linked, hostname: "https://d-one.example", online: false })).not.toContain(
-      text,
+  // The phone guide above owns copying, the code and the one-time sign-in link.
+  it("shows the public address as text, without a second copy, code or sign-in link", () => {
+    const html = render(
+      {
+        logged_in: true,
+        hostname: "https://d-one.example",
+        web_url: "https://d-one.example/ui/",
+        online: true,
+      },
+      { hasAdminToken: true },
     );
-  });
 
-  it("draws only the current public address in the code, never a sign-in link", async () => {
-    const waiting = new Map<string, (url: string) => void>();
-    vi.spyOn(QRCode, "toDataURL").mockImplementation(
-      ((value: string) => new Promise((resolve) => waiting.set(value, resolve))) as never,
-    );
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    const show = (name: string) =>
-      act(async () =>
-        root.render(
-          <ReachMembershipSection
-            {...props({
-              logged_in: true,
-              hostname: `https://${name}.example`,
-              web_url: `https://${name}.example/ui/`,
-              online: true,
-            })}
-          />,
-        ),
-      );
-    const code = () => container.querySelector("img")?.getAttribute("src");
-
-    await show("d-one");
-    expect(code()).toBeUndefined();
-    await act(async () => waiting.get("https://d-one.example")!("data:one"));
-    expect(code()).toBe("data:one");
-    await show("d-two");
-    expect(code()).toBeUndefined();
-    await act(async () => waiting.get("https://d-two.example")!("data:two"));
-    expect(code()).toBe("data:two");
-    expect([...waiting.keys()]).toEqual(["https://d-one.example", "https://d-two.example"]);
-    await act(async () => root.unmount());
+    expect(html).toContain("https://d-one.example");
+    expect(html).not.toContain("webAccess.reach.copy");
+    expect(html).not.toContain("webAccess.reach.copyAdminLink");
+    expect(html).not.toContain("<img");
   });
 
   it("offers the first missing prerequisite before Reach can start", () => {

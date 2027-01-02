@@ -6,7 +6,7 @@ import { WebAccessReachabilityActions } from "./WebAccessReachabilityActions";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const callbacks = { onSave: vi.fn(), onApply: vi.fn(), onCopyEndpoint: vi.fn() };
+const callbacks = { onSave: vi.fn(), onApply: vi.fn() };
 
 function renderActions(
   overrides: Partial<Parameters<typeof WebAccessReachabilityActions>[0]> = {},
@@ -20,7 +20,6 @@ function renderActions(
       hasAdminToken={false}
       saveBusy={false}
       applyBusy={false}
-      endpoint="http://192.168.1.8:8848/ui/"
       {...callbacks}
       {...overrides}
     />,
@@ -31,32 +30,35 @@ function renderActions(
 }
 
 describe("WebAccessReachabilityActions", () => {
-  it("disables apply and endpoint copy for remote access without an admin token", () => {
-    const [primary, copy] = renderActions().buttons;
+  it("disables apply for remote access without an admin token", () => {
+    const [primary] = renderActions().buttons;
 
     expect(primary.disabled).toBe(true);
-    expect(copy.disabled).toBe(true);
     expect(primary.title).toBe("webAccess.remoteAdminTokenRequiredHint");
   });
 
-  it("uses the draft goal for save while keeping a saved local endpoint copyable", () => {
-    const [primary, copy] = renderActions({ action: "save", savedGoal: "local" }).buttons;
+  it("uses the draft goal for save", () => {
+    const [primary] = renderActions({ action: "save", savedGoal: "local" }).buttons;
 
     expect(primary.disabled).toBe(true);
-    expect(copy.disabled).toBe(false);
   });
 
   it("keeps remote actions enabled once an admin token exists", () => {
-    const [primary, copy] = renderActions({ hasAdminToken: true }).buttons;
+    const [primary] = renderActions({ hasAdminToken: true }).buttons;
 
     expect(primary.disabled).toBe(false);
-    expect(copy.disabled).toBe(false);
   });
 
   it("does not require a token for local-only apply", () => {
-    const [primary, copy] = renderActions({ draftGoal: "local", savedGoal: "local" }).buttons;
+    const [primary] = renderActions({ draftGoal: "local", savedGoal: "local" }).buttons;
 
     expect(primary.disabled).toBe(false);
-    expect(copy.disabled).toBe(false);
+  });
+
+  // The phone guide owns the address a phone should open; the configured endpoint may be 0.0.0.0.
+  it("offers no endpoint copy next to save and apply", () => {
+    const { buttons } = renderActions({ hasAdminToken: true });
+
+    expect(buttons).toHaveLength(1);
   });
 });

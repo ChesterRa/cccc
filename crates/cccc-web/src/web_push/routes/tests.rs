@@ -453,6 +453,7 @@ async fn an_exhibit_neither_shows_nor_changes_notification_settings() {
     for (method, path) in [
         ("GET", "/api/v1/push/config"),
         ("POST", "/api/v1/push/key"),
+        ("POST", "/api/v1/push/test"),
         ("PUT", "/api/v1/push/subscription"),
         ("PATCH", "/api/v1/push/subscription"),
         ("DELETE", "/api/v1/push/subscription"),
@@ -557,5 +558,102 @@ async fn nothing_is_bound_where_nothing_can_send() {
     assert_eq!(
         (status, code(&body)),
         (StatusCode::SERVICE_UNAVAILABLE, "push_sender_unavailable")
+    );
+}
+
+#[tokio::test]
+async fn test_notification_checks_binding_origin_sender_and_concurrent_requests() {
+    use super::SenderState;
+    let f = fixture(WebMode::Normal).await;
+    let path = "/api/v1/push/test";
+    let (_, config) = f.call("POST", "/api/v1/push/key", &f.member, None).await;
+    let key = config["result"]["vapid_public_key"].as_str().expect("key");
+    let (status, _) = f
+        .call(
+            "PUT",
+            "/api/v1/push/subscription",
+            &f.member,
+            Some(subscription(ENDPOINT, key)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let test = json!({"endpoint":ENDPOINT, "locale":"ja"});
+    let send = || f.call("POST", path, &f.member, Some(test.clone()));
+    for origin in [None, Some("https://other.example")] {
+        let (status, body) = f
+            .request("POST", path, &f.member, Some(test.clone()), origin)
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::FORBIDDEN, "push_origin_invalid")
+        );
+    }
+    // Both schemes are permitted by this fixture's Host, but only one owns the binding.
+    for (who, origin, endpoint) in [
+        (&f.admin, ORIGIN, ENDPOINT),
+        (&f.member, "https://127.0.0.1:8848", ENDPOINT),
+        (
+            &f.member,
+            ORIGIN,
+            "https://fcm.googleapis.com/fcm/send/not-bound",
+        ),
+    ] {
+        let (status, body) = f
+            .request(
+                "POST",
+                path,
+                who,
+                Some(json!({"endpoint":endpoint,"locale":"en"})),
+                Some(origin),
+            )
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::NOT_FOUND, "push_subscription_not_found")
+        );
+        assert!(!body.to_string().contains(endpoint));
+    }
+    for invalid in [
+        json!({"endpoint":ENDPOINT,"locale":"fr"}),
+        json!({"endpoint":ENDPOINT,"locale":"zh","body":"custom"}),
+        json!({"endpoint":ENDPOINT,"locale":"en","navigate":"https://other.example"}),
+    ] {
+        let (status, _) = f.call("POST", path, &f.member, Some(invalid)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    for (state, error) in [
+        (SenderState::Elsewhere, "push_sender_elsewhere"),
+        (SenderState::Starting, "push_sender_unavailable"),
+        (SenderState::Unavailable, "push_sender_unavailable"),
+    ] {
+        f.state.push.set(state);
+        let (status, body) = send().await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::SERVICE_UNAVAILABLE, error)
+        );
+    }
+    f.state.push.set(SenderState::Here);
+    let (mut first, mut second) = tokio::join!(send(), send());
+    if first.0 != StatusCode::ACCEPTED {
+        std::mem::swap(&mut first, &mut second);
+    }
+    assert_eq!(
+        first,
+        (
+            StatusCode::ACCEPTED,
+            json!({"ok":true,"result":{"accepted":true,"delay_seconds":5,"retry_after_seconds":30}})
+        )
+    );
+    assert_eq!(
+        (second.0, code(&second.1)),
+        (StatusCode::TOO_MANY_REQUESTS, "push_test_cooldown")
+    );
+    assert!(
+        (1..=30).contains(
+            &second.1["error"]["details"]["retry_after_seconds"]
+                .as_u64()
+                .expect("remaining seconds")
+        )
     );
 }

@@ -166,7 +166,8 @@ export function SettingsModal({
   const [groupTab, setGroupTab] = useState<GroupTabId>(() => initialLocation.groupTab);
   const [globalTab, setGlobalTab] = useState<GlobalTabId>(() => initialLocation.globalTab);
   const [accountReturnToWebAccess, setAccountReturnToWebAccess] = useState(false);
-  const [focusReachOnOpen, setFocusReachOnOpen] = useState(false);
+  // Where the Web Access page opens: the phone guide for the menu entry, remote access on return from Account.
+  const [webAccessFocus, setWebAccessFocus] = useState<"phone" | "reach" | null>(null);
   const [canAccessGlobalSettings, setCanAccessGlobalSettings] = useState<boolean | null>(null);
   const [webAccessSession, setWebAccessSession] = useState<WebAccessSession | null>(null);
   const [webModelProvider, setWebModelProvider] = useState<api.WebModelView>("chatgpt_web");
@@ -378,7 +379,7 @@ export function SettingsModal({
     setVoiceAudioRequest(0);
     setVoiceFeatureRequest(0);
     setAccountReturnToWebAccess(false);
-    setFocusReachOnOpen(false);
+    setWebAccessFocus(null);
   }, [isOpen]);
 
   useEffect(() => {
@@ -560,13 +561,13 @@ export function SettingsModal({
     if (nextScope === "global") {
       setScope("global");
       setAccountReturnToWebAccess(false);
-      // Whoever asks for this page from outside came for remote access, not the overview.
-      setFocusReachOnOpen(nextTab === "webAccess");
+      // Only "Open on your phone" asks for this page from outside.
+      setWebAccessFocus(nextTab === "webAccess" ? "phone" : null);
       if (nextTab) setGlobalTab(nextTab as GlobalTabId);
     } else if (nextScope === "group") {
       setScope("group");
       setAccountReturnToWebAccess(false);
-      setFocusReachOnOpen(false);
+      setWebAccessFocus(null);
       if (nextTab) setGroupTab(nextTab as GroupTabId);
     }
     if (settingsTarget.voiceSection) setVoiceSection(settingsTarget.voiceSection);
@@ -602,20 +603,20 @@ export function SettingsModal({
   const mobilePanelTab = phoneLayout && tabs.some((tab) => tab.id === activeTab);
   const setActiveTab = (tab: GroupTabId | GlobalTabId) => {
     setAccountReturnToWebAccess(false);
-    setFocusReachOnOpen(false);
+    setWebAccessFocus(null);
     if (scope === "group") setGroupTab(tab as GroupTabId);
     else setGlobalTab(tab as GlobalTabId);
   };
 
   const openAccountFromWebAccess = () => {
     setAccountReturnToWebAccess(true);
-    setFocusReachOnOpen(false);
+    setWebAccessFocus(null);
     setGlobalTab("account");
   };
 
   const openWebAccessFromAccount = () => {
     setAccountReturnToWebAccess(false);
-    setFocusReachOnOpen(true);
+    setWebAccessFocus("reach");
     setGlobalTab("webAccess");
   };
 
@@ -687,7 +688,7 @@ export function SettingsModal({
             if (nextScope !== scope && !settingsBeforeLeave.current()) return;
             sectionChosen.current = true;
             setAccountReturnToWebAccess(false);
-            setFocusReachOnOpen(false);
+            setWebAccessFocus(null);
             setScope(nextScope);
           }}
           onTabChange={(tab) => {
@@ -754,7 +755,7 @@ export function SettingsModal({
                         }
                         onOpenAccount={() => {
                           setAccountReturnToWebAccess(false);
-                          setFocusReachOnOpen(false);
+                          setWebAccessFocus(null);
                           setScope("global");
                           setGlobalTab("account");
                         }}
@@ -966,7 +967,8 @@ export function SettingsModal({
                   <WebAccessTab
                     isDark={isDark}
                     isActive={scope === "global" && activeTab === "webAccess"}
-                    focusReach={focusReachOnOpen}
+                    focus={webAccessFocus}
+                    groupId={groupId}
                     onOpenAccount={openAccountFromWebAccess}
                   />
                 )}

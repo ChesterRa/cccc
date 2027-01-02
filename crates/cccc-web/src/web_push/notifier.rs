@@ -39,6 +39,9 @@ use super::sender::{Outcome, Sender};
 use super::store::{NotificationLevel, Owner, PushStore, Subscription, is_page_origin};
 use crate::ledger_event_hub::LedgerEventHub;
 
+mod test_notification;
+pub(super) use test_notification::{COOLDOWN, DELAY, Locale, ScheduleError};
+
 const TITLE_CHARS: usize = 80;
 const BODY_CHARS: usize = 140;
 const FIRST_RETRY: Duration = Duration::from_secs(60);
@@ -68,6 +71,7 @@ pub(crate) struct Runtime {
     /// Wakes the notifier when a browser subscribes.
     pub(crate) wake: Notify,
     state: AtomicU8,
+    pub(super) tests: test_notification::Queue,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,7 +135,7 @@ async fn run(
     home: HomeLayout,
     events: LedgerEventHub,
     runtime: Arc<Runtime>,
-    mut shutdown: broadcast::Receiver<()>,
+    shutdown: broadcast::Receiver<()>,
 ) {
     let sender = match Sender::new() {
         Ok(sender) => sender,
@@ -141,9 +145,38 @@ async fn run(
             return;
         }
     };
+    run_with_sender(home, events, runtime, shutdown, sender).await;
+}
+
+async fn run_with_sender(
+    home: HomeLayout,
+    events: LedgerEventHub,
+    runtime: Arc<Runtime>,
+    mut shutdown: broadcast::Receiver<()>,
+    sender: Sender,
+) {
+    let tests = runtime.tests.listen();
     let Some(_claim) = take_claim(&home, &runtime, &mut shutdown).await else {
         return;
     };
+    // Both futures live inside the claim. A test's delay or network timeout
+    // cannot hold up ledger notifications, and stopping drops pending tests.
+    let test_sender = sender.for_test_notifications();
+    tokio::select! {
+        biased;
+        _ = shutdown.recv() => {}
+        () = follow_ledgers(home.clone(), sender, events, &runtime) => {}
+        () = test_notification::run(&home, &test_sender, tests) => {}
+    }
+    runtime.set(SenderState::Unavailable);
+}
+
+async fn follow_ledgers(
+    home: HomeLayout,
+    sender: Sender,
+    events: LedgerEventHub,
+    runtime: &Runtime,
+) {
     let mut notifier = Notifier::new(home, sender);
     loop {
         match notifier.subscribed() {
@@ -153,7 +186,6 @@ async fn run(
             // to time; what was written meanwhile follows its starting point.
             _ => {
                 tokio::select! {
-                    _ = shutdown.recv() => return,
                     () = runtime.wake.notified() => {}
                     () = tokio::time::sleep(SWEEP) => {}
                 }
@@ -167,7 +199,6 @@ async fn run(
         while notifier.active {
             let retry = notifier.retry;
             tokio::select! {
-                _ = shutdown.recv() => return,
                 // A new binding is taken up by the next batch it is owed.
                 () = runtime.wake.notified() => {}
                 () = until(retry) => notifier.retry_pending().await,
@@ -1364,29 +1395,9 @@ impl Notifier {
         } else {
             Permit::Skip
         };
-        let Owner::Token {
-            user_id,
-            token_id,
-            created_at,
-        } = &current.owner
-        else {
-            return level_permit;
-        };
-        let tokens = match AccessTokenStore::new(self.home.clone()).and_then(|store| store.list()) {
-            Ok(tokens) => tokens,
-            Err(_) => return Permit::Unknown,
-        };
-        let Some(token) = tokens.iter().find(|token| {
-            token.token_id() == *token_id
-                && token.created_at == *created_at
-                && token.user_id == *user_id
-        }) else {
-            return Permit::Gone;
-        };
-        if token.is_admin || token.allowed_groups.iter().any(|group| group == group_id) {
-            level_permit
-        } else {
-            Permit::Skip
+        match owner_permit(&self.home, &current.owner, Some(group_id)) {
+            Permit::Send => level_permit,
+            other => other,
         }
     }
 
@@ -1408,6 +1419,36 @@ impl Notifier {
             },
             Err(_) => GroupNames::unknown(group_id),
         }
+    }
+}
+
+// A test contains no Group data but still requires the same live token.
+fn owner_permit(home: &HomeLayout, owner: &Owner, group_id: Option<&str>) -> Permit {
+    let Owner::Token {
+        user_id,
+        token_id,
+        created_at,
+    } = owner
+    else {
+        return Permit::Send;
+    };
+    let tokens = match AccessTokenStore::new(home.clone()).and_then(|store| store.list()) {
+        Ok(tokens) => tokens,
+        Err(_) => return Permit::Unknown,
+    };
+    let Some(token) = tokens.iter().find(|token| {
+        token.token_id() == *token_id
+            && token.created_at == *created_at
+            && token.user_id == *user_id
+    }) else {
+        return Permit::Gone;
+    };
+    if token.is_admin
+        || group_id.is_none_or(|id| token.allowed_groups.iter().any(|group| group == id))
+    {
+        Permit::Send
+    } else {
+        Permit::Skip
     }
 }
 

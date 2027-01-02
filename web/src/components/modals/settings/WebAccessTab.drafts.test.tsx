@@ -23,6 +23,16 @@ vi.mock("../../../services/api", async (original) => ({
   createAccessToken: vi.fn(),
   deleteAccessToken: vi.fn(),
   fetchRemoteAccessState: vi.fn(),
+  // The phone guide at the top of the page reads its addresses once; these tests are about drafts.
+  fetchPhoneEntries: vi.fn(async () => ({
+    ok: true,
+    result: {
+      remote_access: {
+        ...localState,
+        diagnostics: { phone_entries: [], phone_entry_reason: "binding_mismatch" },
+      },
+    },
+  })),
   updateRemoteAccessConfig: vi.fn(),
 }));
 
@@ -305,7 +315,7 @@ describe("Web Access connection drafts", () => {
     expect(panel().textContent).toContain("new-owner");
 
     await act(async () =>
-      root.render(<WebAccessTab isDark={false} focusReach onOpenAccount={() => {}} />),
+      root.render(<WebAccessTab isDark={false} focus="reach" onOpenAccount={() => {}} />),
     );
     expect(button("webAccess.overviewTab").getAttribute("aria-selected")).toBe("true");
   });

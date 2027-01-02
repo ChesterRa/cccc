@@ -3,7 +3,7 @@
 //! only, and endpoints come back only as hashes.
 
 use axum::extract::{DefaultBodyLimit, Extension, State};
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::crypto::{CryptoError, ReceiverKeys};
 use super::endpoint;
-use super::notifier::{SenderState, starting_points};
+use super::notifier::{COOLDOWN, DELAY, Locale, ScheduleError, SenderState, starting_points};
 use super::store::{
     BindError, NewSubscription, NotificationLevel, Owner, PushStore, SetLevelError,
 };
@@ -29,6 +29,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/push/config", get(config))
         .route("/api/v1/push/key", post(key))
+        .route("/api/v1/push/test", post(test_notification))
         .route(
             "/api/v1/push/subscription",
             axum::routing::put(bind).patch(set_level).delete(unbind),
@@ -130,20 +131,15 @@ async fn key(
     Ok(success(json!({ "vapid_public_key": key })))
 }
 
-async fn bind(
-    State(state): State<AppState>,
-    Extension(principal): Extension<Principal>,
-    headers: HeaderMap,
-    Json(body): Json<SubscriptionBody>,
-) -> ApiResult {
+fn page_origin(state: &AppState, headers: &HeaderMap) -> Result<String, ApiError> {
     // Notification links lead back to the page that subscribed, so its
     // origin must be one this server is reached at.
-    let origin = crate::request_origin::source_origin(&headers)
+    crate::request_origin::source_origin(headers)
         .filter(|origin| {
             crate::request_origin::origin_allowed_with_proxy(
-                &headers,
+                headers,
                 origin,
-                crate::request_origin::proxy_headers_trusted(&state),
+                crate::request_origin::proxy_headers_trusted(state),
             )
         })
         .ok_or_else(|| {
@@ -151,7 +147,79 @@ async fn bind(
                 "push_origin_invalid",
                 "subscribe from a CCCC page this server is reached at",
             )
-        })?;
+        })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TestBody {
+    endpoint: String,
+    locale: Locale,
+}
+
+async fn test_notification(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    Json(body): Json<TestBody>,
+) -> Result<Response, ApiError> {
+    let origin = page_origin(&state, &headers)?;
+    let owner = owner(&state, &principal)?;
+    let target = store(&state)
+        .snapshot()
+        .map_err(unavailable)?
+        .and_then(|(_, subscriptions)| {
+            subscriptions
+                .into_iter()
+                .find(|s| s.endpoint == body.endpoint && s.owner == owner && s.origin == origin)
+        })
+        .ok_or_else(subscription_not_found)?;
+    let unavailable = || {
+        ApiError::unavailable(
+            "push_sender_unavailable",
+            "a test notification cannot be sent from this server now",
+        )
+    };
+    match state.push.state() {
+        SenderState::Here => {}
+        SenderState::Elsewhere => {
+            return Err(ApiError::unavailable(
+                "push_sender_elsewhere",
+                "another Web process sends notifications",
+            ));
+        }
+        _ => return Err(unavailable()),
+    }
+    match state.push.tests.schedule(target, body.locale) {
+        Ok(()) => Ok((StatusCode::ACCEPTED, success(json!({
+            "accepted":true, "delay_seconds":DELAY.as_secs(), "retry_after_seconds":COOLDOWN.as_secs(),
+        }))).into_response()),
+        Err(ScheduleError::Unavailable) => Err(unavailable()),
+        Err(ScheduleError::Cooldown(seconds)) => Ok((
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, seconds.to_string())],
+            Json(json!({"ok":false, "error":{
+                "code":"push_test_cooldown", "message":"wait before testing this subscription again",
+                "details":{"retry_after_seconds":seconds},
+            }})),
+        ).into_response()),
+    }
+}
+
+fn subscription_not_found() -> ApiError {
+    ApiError::not_found_code(
+        "push_subscription_not_found",
+        "this browser has no active notification subscription for this account",
+    )
+}
+
+async fn bind(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    Json(body): Json<SubscriptionBody>,
+) -> ApiResult {
+    let origin = page_origin(&state, &headers)?;
     let owner = owner(&state, &principal)?;
     if state.push.state() == SenderState::Unavailable {
         return Err(ApiError::unavailable(
@@ -224,10 +292,7 @@ async fn set_level(
     let owner = owner(&state, &principal)?;
     match store(&state).set_level(&body.endpoint, &owner, body.level) {
         Ok(()) => Ok(success(json!({ "updated": true, "level": body.level }))),
-        Err(SetLevelError::NotFound) => Err(ApiError::not_found_code(
-            "push_subscription_not_found",
-            "this browser has no active notification subscription for this account",
-        )),
+        Err(SetLevelError::NotFound) => Err(subscription_not_found()),
         Err(SetLevelError::Io(error)) => Err(unavailable(error)),
     }
 }

@@ -156,7 +156,7 @@
   "themeClickToChange": "主题：{{theme}}。点击切换。",
   "connecting": "连接中…",
   "enterToken": "输入访问令牌以继续",
-  "tokenLoginHint": "请输入在「Web 访问」中创建的访问令牌。如果你刚刚在另一个标签页里创建过令牌，那个标签页可能已经自动登录。",
+  "tokenLoginHint": "请输入在「Web 访问」中创建的访问令牌。要在手机上登录，在电脑上的 CCCC 里打开设置菜单中的「在手机上打开」，照着做。",
   "accessToken": "访问令牌",
   "showToken": "显示",
   "hideToken": "隐藏",

@@ -2,11 +2,10 @@ import { useTranslation } from "react-i18next";
 
 import {
   isReachabilityActionBlockedByMissingAdminToken,
-  isRemoteAccessBlockedByMissingAdminToken,
   type AccessGoal,
   type ReachabilityAction,
 } from "./webAccessReachabilityModel";
-import { primaryButtonClass, secondaryButtonClass } from "./types";
+import { primaryButtonClass } from "./types";
 
 interface WebAccessReachabilityActionsProps {
   action: ReachabilityAction;
@@ -16,10 +15,8 @@ interface WebAccessReachabilityActionsProps {
   hasAdminToken: boolean;
   saveBusy: boolean;
   applyBusy: boolean;
-  endpoint: string | null;
   onSave: () => void;
   onApply: () => void;
-  onCopyEndpoint: () => void | Promise<void>;
 }
 
 export function WebAccessReachabilityActions({
@@ -30,10 +27,8 @@ export function WebAccessReachabilityActions({
   hasAdminToken,
   saveBusy,
   applyBusy,
-  endpoint,
   onSave,
   onApply,
-  onCopyEndpoint,
 }: WebAccessReachabilityActionsProps) {
   const { t } = useTranslation("settings");
   const primaryBlocked = isReachabilityActionBlockedByMissingAdminToken(
@@ -42,7 +37,6 @@ export function WebAccessReachabilityActions({
     savedGoal,
     hasAdminToken,
   );
-  const endpointBlocked = isRemoteAccessBlockedByMissingAdminToken(savedGoal, hasAdminToken);
   const blockedHint = t("webAccess.remoteAdminTokenRequiredHint");
   const primaryBusy = action === "save" ? saveBusy : applyBusy;
 
@@ -61,7 +55,7 @@ export function WebAccessReachabilityActions({
             {primaryBlocked ? blockedHint : actionHint}
           </div>
         </div>
-        <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2 xl:flex xl:w-auto xl:shrink-0 xl:flex-nowrap xl:justify-end">
+        <div className="grid w-full grid-cols-1 gap-2 xl:flex xl:w-auto xl:shrink-0 xl:flex-nowrap xl:justify-end">
           <button
             type="button"
             onClick={() => {
@@ -83,19 +77,6 @@ export function WebAccessReachabilityActions({
                   : t("webAccess.applyNow")
                 : t("webAccess.savedState")}
           </button>
-          {endpoint ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (!endpointBlocked) void onCopyEndpoint();
-              }}
-              disabled={endpointBlocked}
-              title={endpointBlocked ? blockedHint : undefined}
-              className={`${secondaryButtonClass()} w-full xl:w-auto xl:whitespace-nowrap`}
-            >
-              {t("webAccess.copyEndpoint")}
-            </button>
-          ) : null}
         </div>
       </div>
     </div>

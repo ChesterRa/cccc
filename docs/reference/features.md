@@ -196,7 +196,7 @@ the page reloads.
   announced from after its import when that is among its newest 128 events;
   otherwise from its start if it has at most 64 events by then, and from its
   next event if it has more.
-- A push service is asked to keep a notification for up to a day while the
+- A push service is asked to keep a chat notification for up to a day while the
   device cannot be reached. It can deliver it late or drop it, and the
   device's notification settings decide whether it is shown; it is not sent
   again. Messages stay in the chat, and open requests under Waiting for you.
@@ -206,7 +206,7 @@ the page reloads.
   subscriptions get nothing more and are removed when the next notification
   would go to them. Subscribing the same browser again keeps its place; under
   another token, it moves to that token and starts again.
-- Every notification is a declarative push message (`"web_push": 8030`, W3C
+- Each chat notification is a declarative push message (`"web_push": 8030`, W3C
   Push API) linking to its message. Safari 18.5 or later on macOS, and Home
   Screen web apps on iOS and iPadOS 18.4 or later, show it themselves and
   try to open that link when it is opened, loading CCCC at the message. A
@@ -233,7 +233,7 @@ the page reloads.
   does not finish the jump. A reload before the page takes the target can
   still lose the jump. The message remains in its Group's chat and an open
   request in **Waiting for you**.
-- The notification carries the Group's title, the sender and up to 140
+- A chat notification carries the Group's title, the sender and up to 140
   characters of the question's prompt or the message text, which a locked
   screen may show. Payloads are encrypted for the browser (RFC 8291) and signed
   with a VAPID key (RFC 8292) that the Web service makes the first time a
@@ -280,6 +280,18 @@ the page reloads.
     the caller returns 404 `push_subscription_not_found`.
   - `DELETE /api/v1/push/subscription` takes `{"endpoint": …}` and removes
     the caller's subscription.
+  - `POST /api/v1/push/test` takes `{"endpoint": …, "locale": "en"}` (`en`,
+    `zh` or `ja`). The origin rules for `PUT` apply. The endpoint must match
+    an active subscription for this caller and page origin (404 otherwise).
+    Only the sending Web process accepts tests. A 202 response confirms
+    acceptance. CCCC waits five seconds to let you lock the device, then
+    tries once if the same binding and credentials are still valid.
+    Restarting the sender discards pending tests. A second test of the same
+    endpoint within 30 seconds returns 429 with `Retry-After`.
+    The test uses fixed text and opens `/ui/`. It sends no chat message
+    and leaves notification preferences unchanged. CCCC asks the push
+    service to keep it for up to 60 seconds. Delivery to the device is
+    unconfirmed.
 
 ### Sound Alerts
 

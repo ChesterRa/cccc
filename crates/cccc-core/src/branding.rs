@@ -182,20 +182,13 @@ pub fn web_app_manifest(raw: &Map<String, Value>) -> Value {
             }),
         ]
     } else {
-        vec![
-            json!({
-                "src": "/ui/logo.svg",
-                "sizes": "any",
-                "type": "image/svg+xml",
-                "purpose": "any"
-            }),
-            json!({
-                "src": "/ui/logo.png",
-                "sizes": "512x512",
-                "type": "image/png",
-                "purpose": "any maskable"
-            }),
-        ]
+        // Opaque: dark rings on nothing disappear on a dark taskbar or home screen.
+        vec![json!({
+            "src": "/ui/logo.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        })]
     };
     json!({
         "id": "/ui/",
@@ -284,8 +277,8 @@ mod tests {
 
         assert_eq!(manifest["id"], "/ui/");
         assert_eq!(manifest["name"], "CCCC");
-        assert_eq!(manifest["icons"][0]["src"], "/ui/logo.svg");
-        assert_eq!(manifest["icons"][1]["src"], "/ui/logo.png");
+        assert_eq!(manifest["icons"].as_array().map(Vec::len), Some(1));
+        assert_eq!(manifest["icons"][0]["src"], "/ui/logo.png");
     }
 
     #[test]

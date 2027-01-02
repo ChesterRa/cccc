@@ -14,8 +14,8 @@ vi.mock("./modals/settings/GuidanceTab", () => ({
   GuidanceTab: () => <div data-guidance-settings />,
 }));
 vi.mock("./modals/settings/WebAccessTab", () => ({
-  WebAccessTab: ({ focusReach }: { focusReach?: boolean }) => (
-    <div data-web-access={focusReach ? "remote access" : "overview"} />
+  WebAccessTab: ({ focus, groupId }: { focus?: string | null; groupId?: string }) => (
+    <div data-web-access={focus || "overview"} data-web-access-group={groupId} />
   ),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -147,10 +147,12 @@ it("lets an entry with its own target open that page and remember it", async () 
 const webAccessStart = () =>
   host.querySelector("[data-web-access]")?.getAttribute("data-web-access");
 
-it("starts at remote access for a direct entry, and at the overview from the list", async () => {
+it("starts at the phone guide for a direct entry, and at the overview from the list", async () => {
   useModalStore.getState().openSettingsTarget({ scope: "global", tab: "webAccess" });
   await open("g1");
-  await vi.waitFor(() => expect(webAccessStart()).toBe("remote access"));
+  await vi.waitFor(() => expect(webAccessStart()).toBe("phone"));
+  // The guide offers a one-group token for the group open behind Settings.
+  expect(host.querySelector("[data-web-access]")?.getAttribute("data-web-access-group")).toBe("g1");
 
   await click("nav button", "tabs.voice");
   await click("nav button", "tabs.webAccess");

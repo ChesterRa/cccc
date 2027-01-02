@@ -58,7 +58,7 @@ async fn branding_is_public_to_read_and_admin_only_to_mutate() {
     );
     assert_eq!(
         json(default_manifest).await["icons"][0]["src"],
-        "/ui/logo.svg"
+        "/ui/logo.png"
     );
 
     let boundary = "branding-boundary";

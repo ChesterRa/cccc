@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use crate::AppState;
 use crate::api::{ApiError, ApiResult, body_object, call, object};
 
+mod phone_entries;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/remote_access", get(state).put(configure))
@@ -16,9 +18,18 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/remote_access/apply", post(apply))
 }
 
-async fn state(State(state): State<AppState>) -> ApiResult {
+async fn state(
+    State(state): State<AppState>,
+    method: axum::http::Method,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult {
     let mut response = call(&state, "remote_access_state", Map::new()).await?;
-    super::remote_access_projection::apply(&state, &mut response.0["result"]["remote_access"]);
+    let remote = &mut response.0["result"]["remote_access"];
+    super::remote_access_projection::apply(&state, remote);
+    // Polls and HEAD requests must never run local discovery commands.
+    if method == axum::http::Method::GET && query.get("phone_entries").is_some_and(|v| v == "1") {
+        phone_entries::apply(remote).await;
+    }
     Ok(response)
 }
 

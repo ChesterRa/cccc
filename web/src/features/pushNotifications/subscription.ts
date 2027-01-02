@@ -315,6 +315,41 @@ export async function updateSubscriptionLevel(
   return response.result.level;
 }
 
+export type PushTestLocale = "zh" | "en" | "ja";
+
+export type PushTestResult =
+  | { accepted: true }
+  | { accepted: false; code: string; retryAfterSeconds?: number };
+
+/**
+ * Ask for one test notification to this browser's subscription. Acceptance is
+ * not delivery: the server tries a few seconds later, and the device decides
+ * whether it is shown. One request, never retried here.
+ */
+export async function requestTestNotification(
+  endpoint: string,
+  locale: PushTestLocale,
+): Promise<PushTestResult> {
+  const response = await pushRequest<{ accepted: boolean }>("/api/v1/push/test", {
+    method: "POST",
+    body: JSON.stringify({ endpoint, locale }),
+  });
+  if (response.ok) {
+    return response.result?.accepted === true
+      ? { accepted: true }
+      : { accepted: false, code: "push_test_unknown" };
+  }
+  const details = response.error.details as { retry_after_seconds?: unknown } | undefined;
+  const seconds = details?.retry_after_seconds;
+  return {
+    accepted: false,
+    code: response.error.code,
+    ...(typeof seconds === "number" && Number.isInteger(seconds) && seconds > 0
+      ? { retryAfterSeconds: seconds }
+      : {}),
+  };
+}
+
 /**
  * Stop server delivery, then remove the browser subscription. Removing it from
  * the browser is what stops notifications here, so it goes ahead when the

@@ -405,15 +405,13 @@ Web polling do not consume messages.
 
 ### How do I access CCCC from my phone?
 
-On the computer, open **Settings and more → Open on your phone** and follow the steps. It needs a
-CCCC account and gives this computer a fixed HTTPS address.
-[Step by step](/guide/getting-started/web#_6-open-cccc-from-your-phone).
+On the computer, open **Settings and more → Open on your phone** and follow its four steps.
+**Same Wi-Fi** and **Tailscale** need no CCCC account but use plain HTTP, so the phone gets no
+system notifications. **Away from home** uses a CCCC account and gives this computer a fixed HTTPS
+address. [Step by step](/guide/getting-started/web#_6-open-cccc-from-your-phone).
 
-Without an account, first make sure you have an **Admin Access Token** in
-**Settings > This instance > Web Access**; you sign in with it on the phone. Then use one of these:
-
-- **Tailscale**, when starting CCCC: `cccc --host "$(tailscale ip -4)"`
-- **Your own Cloudflare Tunnel**: `cloudflared tunnel --url http://127.0.0.1:8848`
+Your own tunnel works too, for example `cloudflared tunnel --url http://127.0.0.1:8848`; see
+[Your own Cloudflare Tunnel](/guide/web-ui#your-own-cloudflare-tunnel).
 
 To talk to your agents from a chat app instead, set up an [IM bridge](/guide/im-bridge/).
 
