@@ -435,4 +435,79 @@ mod tests {
         assert_eq!(state().as_deref(), Some("withdrawn"));
         assert!(!in_flight_now());
     }
+
+    #[test]
+    fn a_freed_in_flight_slot_wakes_a_refill_waiting_for_room() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("tokio runtime");
+        rt.block_on(async {
+            let _ = take_drain_pending();
+            let temp = tempfile::tempdir().expect("tempdir");
+            let home = HomeLayout::from_path(temp.path()).expect("home");
+            let store = GroupStore::new(home.clone()).expect("store");
+            let mut group = store.create("full table", "").expect("group");
+            let mut actor = Actor::new("peer1");
+            actor.external_session_id = "ext-session-1".into();
+            group.actors.push(actor.clone());
+            store.save(&group).expect("save actor");
+
+            // Fill the member's in-flight table: a pending refill cannot
+            // dispatch until one of these slots is released.
+            let event_id = |index: usize| format!("event-{index}");
+            if let Ok(mut pending) = in_flight().lock() {
+                for index in 0..QUEUE_CAPACITY {
+                    pending.insert((group.group_id.clone(), actor.id.clone(), event_id(index)));
+                }
+            }
+            let job = |index: usize| {
+                let mut event = Event::new("chat.message", &group.group_id);
+                event.id = event_id(index);
+                DeliveryJob {
+                    home: home.clone(),
+                    group: group.clone(),
+                    actor: actor.clone(),
+                    event,
+                    claimed: false,
+                    transport: "pty",
+                }
+            };
+
+            // Releasing a slot with no refill waiting must not wake the drain.
+            release_in_flight(&job(0));
+            assert!(
+                !has_drain_pending(),
+                "a freed slot without a waiting refill must not wake maintenance"
+            );
+
+            // The refill's own request wakes once; consume that edge, then a
+            // freed slot must wake the drain again for the still-pending refill.
+            set_refill(&group.group_id, &actor.id, true);
+            let requested = drain_notified();
+            tokio::pin!(requested);
+            requested.as_mut().enable();
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_millis(100), requested.as_mut())
+                    .await
+                    .is_ok(),
+                "requesting a refill wakes the drain"
+            );
+            let _ = take_drain_pending();
+            let waiting = drain_notified();
+            tokio::pin!(waiting);
+            waiting.as_mut().enable();
+            release_in_flight(&job(1));
+            let woke = tokio::time::timeout(std::time::Duration::from_millis(100), waiting).await;
+            assert!(woke.is_ok(), "a freed slot must wake a waiting refill");
+            assert!(has_drain_pending());
+
+            // Restore the shared tables for other tests.
+            set_refill(&group.group_id, &actor.id, false);
+            let _ = take_drain_pending();
+            if let Ok(mut pending) = in_flight().lock() {
+                pending.retain(|(id, _, _)| id != &group.group_id);
+            }
+        });
+    }
 }
