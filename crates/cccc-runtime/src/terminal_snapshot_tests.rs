@@ -251,3 +251,58 @@ fn kilo_accepts_wrapped_model_labels_only_with_the_complete_input_border() {
     mirror.process(b"\x1b[5;3HX\x1b[2;6H");
     assert!(!mirror.kilo_composer_ready());
 }
+
+#[test]
+fn printable_terminal_strings_allow_snapshots_only_after_the_terminator() {
+    for string in [
+        &b"\x1b_25a1;s\x1b\\"[..],
+        b"\x1b_tsp;q;{\"q\":\"hello\"}\x1b\\",
+        b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
+        b"\x1bX ~\x1b\\",
+        b"\x1b^private\x1b\\",
+    ] {
+        let mut mirror = TerminalStateMirror::new(24, 4);
+        mirror.process(b"before");
+        for (i, byte) in string.iter().enumerate() {
+            mirror.process(std::slice::from_ref(byte));
+            if i > 0 && i + 1 < string.len() {
+                assert!(mirror.snapshot(7 + i as u64).is_none());
+            }
+        }
+        mirror.process(b"after");
+        let snap = mirror
+            .snapshot(11 + string.len() as u64)
+            .expect("complete string");
+        let mut restored = Screen::new(24, 4, 512);
+        restored.process(&snap.data);
+        assert!(visible_text(&restored).contains("beforeafter"));
+    }
+}
+
+#[test]
+fn a_printable_apc_never_restores_an_unsafe_snapshot() {
+    for bytes in [
+        &b"\x1bP+q544e\x1b\\"[..],
+        b"\x1bPqgraphics\x1b\\",
+        b"\x1b_\xe4\xb8\xadTAG\x1b\\",
+        b"\x1b_bad\x07\x1b\\",
+        b"\x1b_bad\x7f\x1b\\",
+        b"\x1b_abc\x18",
+        b"\x1b^abc\x1a",
+        b"\x1bXabc\x9c",
+        b"\x1b_abc\x1b[0m",
+        b"\x9fabc\x1b\\",
+    ] {
+        let mut mirror = TerminalStateMirror::new(24, 4);
+        mirror.process(bytes);
+        assert!(mirror.snapshot(bytes.len() as u64).is_none());
+        let apc = b"\x1b_25a1;s\x1b\\";
+        mirror.process(apc);
+        assert!(mirror.snapshot((bytes.len() + apc.len()) as u64).is_none());
+    }
+    let mut mirror = TerminalStateMirror::new(24, 4);
+    mirror.process(b"\x1b_");
+    mirror.process(&vec![b'a'; 65536]);
+    mirror.process(b"\x1b\\");
+    assert!(mirror.snapshot(65540).is_none());
+}

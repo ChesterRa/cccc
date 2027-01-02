@@ -25,19 +25,22 @@ Native PTY agents always keep terminal output in two bounded memory layers, with
 
 Fresh WebSocket clients negotiate `snapshot_v1`. Rust maintains a bounded headless terminal mirror beside the raw byte ring and serializes its current screen plus up to 512 recent scrollback lines into one ANSI snapshot. The snapshot carries the exact raw PTY cursor it represents; after xterm parses and acknowledges it, the stream continues with untouched PTY bytes after that cursor. Snapshot encoding bytes never advance the raw cursor. This makes a newly opened agent show the latest terminal state immediately instead of parsing the oldest retained output first.
 
-Reconnects with a valid consumed cursor remain tail-only and do not reset the terminal. If the cursor has expired, the server sends a new snapshot. Unsupported stateful graphics/control strings, unsafe mirror dimensions, an oversized snapshot, or a client that does not negotiate `snapshot_v1` automatically uses the retained raw ANSI replay path. The raw ring and optional durable transcript remain the source for `/terminal/history`; older durable sessions are not injected into an interactive xterm attach.
+Reconnects with a valid consumed cursor remain tail-only and do not reset the terminal. If the cursor has expired, the server sends a new snapshot. A complete SOS, PM or APC string leaves snapshots available if it starts with `ESC X`, `ESC ^` or `ESC _`, contains only printable ASCII between delimiters, ends with `ESC \` and fits in 64 KiB including both delimiters. While such a string is incomplete, a fresh connection uses raw replay. The server also uses raw replay for DCS, other unsupported stateful graphics or control strings, unsafe mirror dimensions, oversized snapshots and clients that do not negotiate `snapshot_v1`. The raw ring and optional durable transcript remain the source for `/terminal/history`; older durable sessions are not injected into an interactive xterm attach.
 
 For a control connection that explicitly takes ownership, the browser includes its fitted rows and columns in the attach negotiation. The runtime serializes writer registration, that initial resize, and snapshot capture under one session lock, so the returned owner and snapshot dimensions cannot come from different concurrent takeovers. The browser always parses a snapshot at the snapshot's advertised rows and columns, then refits its local xterm if the visible viewport differs; a viewer never resizes the shared PTY. `term_resize` remains the canonical later resize operation. WebSocket bridges include their attachment ID so the runtime atomically rejects resize requests from a controller that has already been replaced. Native Rust also accepts its former `terminal_resize` spelling as a compatibility input, but new clients should not emit that alias.
 
 ## Cursor and restart boundaries
 
 `terminal_replay` is an active-session operation: it never stitches an older
-durable transcript into a new interactive terminal. Memory-only absolute
-cursors remain continuous across replacement sessions while the same daemon
-process owns the agent. A daemon restart does not transfer that live PTY, its
-input mode, or its hot output ring. The agent is
-started again; provider-level session resume, where supported, is a separate
-runtime feature.
+durable transcript into a new interactive terminal. A replacement session
+continues the previous in-memory cursor if the session owner still has the
+previous session in its completed-session cache. A normal daemon stop does not
+carry over an agent's live PTY, its input mode or its hot output ring. When the
+agent starts again, it gets a new terminal. Provider-level session resume,
+where supported, is a separate runtime feature. An agent kept running across a
+restart keeps all three, and the terminal handling of the CCCC version that
+started it, until you relaunch it. See
+[Keeping agents across a restart](operations.md#keeping-agents-across-a-restart).
 
 With durable persistence enabled, `/terminal/history` and `terminal_since` can
 query the retained transcript and its stored cursor after a daemon restart.

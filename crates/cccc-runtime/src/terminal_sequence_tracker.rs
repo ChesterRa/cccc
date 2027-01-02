@@ -41,7 +41,7 @@ impl TerminalSequenceTracker {
     }
 
     pub(crate) const fn snapshot_safe(&self) -> bool {
-        self.snapshot_safe
+        self.snapshot_safe && !matches!(self.state, SequenceState::UnsupportedString { .. })
     }
 
     pub(crate) fn pending(&self) -> &[u8] {
@@ -92,7 +92,10 @@ impl TerminalSequenceTracker {
             b'[' => self.state = SequenceState::Csi,
             b']' => self.state = SequenceState::Osc { escaped: false },
             b'P' | b'X' | b'^' | b'_' => {
-                self.snapshot_safe = false;
+                // Only plain 7-bit SOS, PM and APC may be ignored by both parsers.
+                if !matches!(self.pending.as_slice(), [0x1b, b'X' | b'^' | b'_']) {
+                    self.snapshot_safe = false;
+                }
                 self.state = SequenceState::UnsupportedString { escaped: false };
             }
             0x1b => self.restart_escape(),
@@ -115,6 +118,11 @@ impl TerminalSequenceTracker {
     }
 
     fn advance_string(&mut self, byte: u8, escaped: bool, unsupported: bool) {
+        // Keep the entire history unsafe for a non-printable byte or an
+        // interrupted string. Only ESC followed by backslash terminates it safely.
+        if unsupported && !matches!((escaped, byte), (false, 0x20..=0x7e | 0x1b) | (true, b'\\')) {
+            self.snapshot_safe = false;
+        }
         if escaped {
             if byte == b'\\' {
                 self.push_pending(byte);

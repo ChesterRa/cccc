@@ -89,9 +89,6 @@ impl TerminalStateMirror {
         }
         let query_responses = self.queries.process(data);
         self.sequences.process(data);
-        if !self.sequences.snapshot_safe() {
-            self.snapshot_enabled = false;
-        }
         if !self.emulator_enabled {
             let mut responses = Vec::new();
             let mut start = 0;
