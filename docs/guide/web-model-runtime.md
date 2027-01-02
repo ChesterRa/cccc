@@ -569,7 +569,8 @@ Codex-style `cccc_apply_patch` accepts exact `@@ context` anchors, ordered hunks
 `*** End of File`, `*** Move to:` and additions in new directories. It preserves
 existing line endings and the final-newline convention. An unanchored hunk must
 match uniquely; an exact unique anchor searches forward for the first matching
-block. No whitespace or punctuation guessing is performed. Move destinations
+block. No whitespace or punctuation guessing is performed. A hunk that only adds
+lines goes directly after its anchor, or at the end of the file without one. Move destinations
 must not exist; combine edits to the same path into one section. All sections
 are checked before writing, but multiple files are not one filesystem transaction:
 if an OS write fails, inspect the reported completed paths before retrying.

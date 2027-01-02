@@ -286,7 +286,17 @@ fn update<'a>(current: &'a str, body: &[&'a str]) -> Result<String, String> {
             i += 1;
         }
         let at = if old.is_empty() {
-            source.len()
+            if anchor.is_some() {
+                if eof && search_start != source.len() {
+                    return Err(
+                        "anchored End of File insertion requires the anchor to be the last line"
+                            .into(),
+                    );
+                }
+                search_start
+            } else {
+                source.len()
+            }
         } else {
             let candidates: Vec<_> = (search_start..=source.len().saturating_sub(old.len()))
                 .filter(|&n| {
