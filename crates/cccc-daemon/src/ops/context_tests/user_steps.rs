@@ -731,3 +731,86 @@ fn broken_reply_history_does_not_erase_the_user_step() {
     assert_eq!(row["state"], "unknown");
     assert_eq!(row["user_tasks"]["count"], 1);
 }
+
+#[test]
+fn snooze_tracks_instruction_order_and_never_advances_the_task_revision() {
+    let (_temp, home, g) = seeded();
+    let a = message(&home, &g, "peer-1");
+    let b = message(&home, &g, "peer-1");
+    let task =
+        create_op(json!({"assignee":"peer-1","waiting_on":"user","user_instructions":[a,b]}));
+    sync(&home, &sync_request(&g, json!([task]), "peer-1")).expect("create task");
+    let read = || {
+        call(
+            &home,
+            "user_reply_requests_summary",
+            json!({"by":"user","group_ids":[g],
+        "web_reader":"admin","include_user_tasks":true,"include_snoozes":true}),
+        )
+        .expect("summary")["groups"][0]
+            .clone()
+    };
+    let update = |rev: u64, until: &Value, seconds: Option<u64>| {
+        call(
+            &home,
+            "user_snooze_set",
+            json!({
+                "by":"user","group_id":g,"kind":"task","id":"T001","if_task_rev":rev,
+                "web_reader":"admin","duration_seconds":seconds,"if_until":until
+            }),
+        )
+    };
+    let item = read()["user_tasks"]["items"][0].clone();
+    let first = update(1, &Value::Null, Some(86400)).expect("snooze task");
+    let slept = read();
+    assert_eq!(slept["user_tasks"]["items"][0], item);
+    assert_eq!(slept["snooze"]["task_count"], 0);
+    assert_eq!(slept["snooze"]["items"][0]["until"], first["until"]);
+    sync(
+        &home,
+        &sync_request(
+            &g,
+            json!([{"op":"task.update","task_id":"T001","notes":"still waiting"}]),
+            "peer-1",
+        ),
+    )
+    .expect("edit notes");
+    assert_eq!(read()["snooze"]["task_count"], 0);
+    assert_eq!(
+        update(1, &first["until"], None)
+            .expect_err("stale task")
+            .code,
+        "task_conflict"
+    );
+    let changed = update(2, &first["until"], Some(604800)).expect("reschedule");
+    assert_ne!(changed["until"], first["until"]);
+    assert_eq!(
+        update(2, &first["until"], None)
+            .expect_err("stale deadline")
+            .code,
+        "snooze_conflict"
+    );
+    assert_eq!(read()["snooze"]["items"][0]["until"], changed["until"]);
+    sync(
+        &home,
+        &sync_request(
+            &g,
+            json!([{"op":"task.update","task_id":"T001","user_instructions":[b,a]}]),
+            "peer-1",
+        ),
+    )
+    .expect("reorder instructions");
+    assert_eq!(read()["snooze"]["task_count"], 1);
+    assert_eq!(read()["snooze"]["items"], json!([]));
+    let renewed = update(3, &Value::Null, Some(172800)).expect("new instructions");
+    assert!(notices(&home, &g).is_empty());
+    done(&home, &g, "T001", 3).expect("confirm step");
+    assert_eq!(
+        update(3, &renewed["until"], None)
+            .expect_err("step already done")
+            .code,
+        "snooze_conflict"
+    );
+    assert_eq!(read()["snooze"]["items"], json!([]));
+    assert_eq!(read()["snooze"]["task_count"], 0);
+}

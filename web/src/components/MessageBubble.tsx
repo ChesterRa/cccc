@@ -1,5 +1,5 @@
 import type { ReplyAttention } from "../utils/currentReplyErrors";
-import { memo, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { FloatingPortal, autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react";
 import { useTranslation } from "react-i18next";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
@@ -127,6 +127,9 @@ export interface MessageBubbleProps {
   ) => void;
   onOpenTaskRef?: (ref: TaskMessageRef, event: LedgerEvent) => void;
   onOpenReplyTarget?: (replyToEventId: string) => void;
+  /** A control a list adds to the head, before the message's own actions, such as the
+   * Waiting for you list's Snooze. Keep it the same element while nothing changes. */
+  headAction?: ReactNode;
 }
 
 export const MessageBubble = memo(
@@ -157,6 +160,7 @@ export const MessageBubble = memo(
     onOpenPresentationRef,
     onOpenTaskRef,
     onOpenReplyTarget,
+    headAction,
   }: MessageBubbleProps) {
     const isUserMessage = ev.by === "user";
     const isChetAnswerMessage = isChetAnswer(ev);
@@ -993,6 +997,7 @@ export const MessageBubble = memo(
               {t("showInConversation")}
             </button>
           ) : null}
+          {headAction}
           <MessageHeadActions actions={messageActionProps} />
         </div>
         {agentStateTooltip}
@@ -1031,7 +1036,8 @@ export const MessageBubble = memo(
       prevProps.onOpenSource === nextProps.onOpenSource &&
       prevProps.onOpenPresentationRef === nextProps.onOpenPresentationRef &&
       prevProps.onOpenTaskRef === nextProps.onOpenTaskRef &&
-      prevProps.onOpenReplyTarget === nextProps.onOpenReplyTarget
+      prevProps.onOpenReplyTarget === nextProps.onOpenReplyTarget &&
+      prevProps.headAction === nextProps.headAction
     );
   },
 );

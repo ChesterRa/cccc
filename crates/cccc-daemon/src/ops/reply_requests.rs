@@ -2,13 +2,15 @@
 //! ones of a Group or a summary across Groups. Chet's authenticated reply
 //! path also uses this writer for unattended answers.
 
+use super::user_snoozes::{self, Snoozes};
 use cccc_contracts::reply_question::{self, Answer, FieldError, Stored};
-use cccc_contracts::{DaemonRequest, Event, utc_now};
+use cccc_contracts::{DaemonRequest, Event};
 use cccc_core::chet_history::{GroupInputStage, GroupInputStates, Store as ChetHistoryStore};
 use cccc_core::user_requests::{self, OpenRequestFact, PageError};
 use cccc_core::{
     GroupDoc, HomeLayout, actors, connect_groups, ledger, unattended, voice_notifications,
 };
+use chrono::Utc;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
@@ -426,7 +428,16 @@ fn invalid_answer(error: FieldError) -> OpError {
 
 pub(super) fn page(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     require_user(request)?;
+    let snoozes = match request.args.get("view") {
+        None => None,
+        Some(Value::String(view)) if view == "now" => {
+            user_snoozes::authorize(home, request, &required_arg(request, "group_id")?)?;
+            Some(Snoozes::read(home, Utc::now()).map_err(OpError::io)?)
+        }
+        _ => return Err(OpError::invalid("view")),
+    };
     let group = super::messaging::load(home, request)?;
+    let hidden = snoozes.as_ref().and_then(|s| s.group(&group.group_id));
     let limit = match request.args.get("limit") {
         None | Some(Value::Null) => DEFAULT_PAGE,
         Some(value) => value
@@ -442,17 +453,18 @@ pub(super) fn page(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     };
     let before = string_arg(request, "before");
     let page =
-        user_requests::page(home, &group.group_id, before.as_deref(), limit).map_err(|error| {
-            match error {
-                PageError::CursorStale => OpError::new(
-                    "cursor_stale",
-                    "the requests changed since this page was read; read again from the newest",
-                ),
-                PageError::InvalidCursor => {
-                    OpError::new("invalid_cursor", "before is not a cursor from this list")
-                }
-                PageError::Io(error) => unreadable(error),
+        user_requests::page_matching(home, &group.group_id, before.as_deref(), limit, |id| {
+            !hidden.is_some_and(|s| s.hides(id))
+        })
+        .map_err(|error| match error {
+            PageError::CursorStale => OpError::new(
+                "cursor_stale",
+                "the requests changed since this page was read; read again from the newest",
+            ),
+            PageError::InvalidCursor => {
+                OpError::new("invalid_cursor", "before is not a cursor from this list")
             }
+            PageError::Io(error) => unreadable(error),
         })?;
     let ids = page
         .events
@@ -495,6 +507,40 @@ enum BreakdownContext {
         history: Option<Arc<GroupInputStates>>,
         history_unreadable: bool,
     },
+}
+
+impl BreakdownContext {
+    fn classify(
+        &mut self,
+        home: &HomeLayout,
+        group: &GroupDoc,
+        facts: &[OpenRequestFact],
+    ) -> Option<Value> {
+        match self {
+            Self::Disabled => None,
+            Self::Unreadable(code) => Some(json!({"state":"unknown","error":code})),
+            Self::Ready {
+                unattended,
+                history,
+                history_unreadable,
+            } => {
+                if facts.is_empty() {
+                    return Some(json!({"state":"fresh","needs_user":0,"waiting":0,
+                                       "waiting_unregistered":0,"dispatched_input_ids":[]}));
+                }
+                if history.is_none() && !*history_unreadable {
+                    match ChetHistoryStore::new(home.root()).try_group_input_states() {
+                        Ok(states) => *history = Some(states),
+                        Err(_) => *history_unreadable = true,
+                    }
+                }
+                Some(match history {
+                    Some(states) => classify_open_requests(group, facts, unattended, states),
+                    None => json!({"state":"unknown","error":"chet_history_unreadable"}),
+                })
+            }
+        }
+    }
 }
 
 fn classify_open_requests(
@@ -618,11 +664,17 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if include_chet_breakdown {
         require_unbound_user_for_chet_breakdown(request)?;
     }
-    let views = if request.args.contains_key("web_reader") {
-        super::user_messages::read(home, request)?
-    } else {
-        None
+    let include_snoozes = match request.args.get("include_snoozes") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(OpError::invalid("include_snoozes")),
     };
+    if include_snoozes {
+        super::user_steps::require_user(request)?;
+    }
+    let reader = (include_snoozes || request.args.contains_key("web_reader"))
+        .then(|| super::user_messages::resolve(home, request))
+        .transpose()?;
     let store = store(home)?;
     let group_ids = match request.args.get("group_ids") {
         None | Some(Value::Null) => store
@@ -643,6 +695,14 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             ));
         }
     };
+    if include_snoozes
+        && reader
+            .as_ref()
+            .is_some_and(|r| group_ids.iter().any(|id| !r.allows(id)))
+    {
+        return Err(OpError::new("permission_denied", "group access denied"));
+    }
+    let views = reader.and_then(|r| r.indicators(home));
     let mut breakdown_ctx = if include_chet_breakdown {
         match unattended::load(home) {
             Ok(settings) if settings.enabled => BreakdownContext::Ready {
@@ -657,115 +717,75 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         BreakdownContext::Disabled
     };
     let contexts = include_tasks.then(|| cccc_core::context::ContextStore::new(home.clone()));
-    let as_of = utc_now();
+    let now = Utc::now();
+    let as_of = now.to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+    let snoozes = include_snoozes.then(|| Snoozes::read(home, now));
+    let empty = user_snoozes::Group::default();
     let groups = group_ids
         .iter()
         .map(|group_id| {
-            let loaded_group = store.load(group_id).map_err(|_| "group_not_found");
-            let user_tasks = contexts.as_ref().map(|contexts| {
-                if let (Ok(group), Ok(contexts)) = (&loaded_group, contexts)
+            let hidden = snoozes
+                .as_ref()
+                .and_then(|result| result.as_ref().ok())
+                .map(|s| s.group(group_id).unwrap_or(&empty));
+            let group = store.load(group_id).ok();
+            let need_facts = !matches!(breakdown_ctx, BreakdownContext::Disabled)
+                || hidden.is_some_and(|s| s.has_requests());
+            let projection = group.as_ref().ok_or("group_not_found").and_then(|_| {
+                if need_facts {
+                    user_requests::summary_with_open_facts(home, group_id)
+                } else {
+                    user_requests::summary(home, group_id).map(|summary| (summary, Vec::new()))
+                }
+                .map_err(|_| "unreadable")
+            });
+            let (mut row, mut facts) = match projection {
+                Err(code) => (
+                    json!({"group_id":group_id,"state":"unknown","pending":null,
+                                "error":code,"as_of":as_of}),
+                    Vec::new(),
+                ),
+                Ok((summary, facts)) => {
+                    let mut row = json!({"group_id":group_id,"state":"fresh","pending":summary.open,
+                    "oldest_ts":summary.oldest_ts,"revision":summary.revision,"as_of":as_of});
+                    if let Some(views) = &views {
+                        views.project(group_id, &summary, &mut row);
+                    }
+                    (row, facts)
+                }
+            };
+            if let Some(contexts) = &contexts {
+                row["user_tasks"] = if let (Some(group), Ok(contexts)) = (&group, contexts)
                     && let Ok(items) = contexts.user_task_items(group_id)
                 {
                     user_task_summary(group, items)
                 } else {
                     json!({"state":"unknown","count":null,"items":null})
-                }
-            });
-            let mut row = match loaded_group {
-                Err(code) => json!({
-                    "group_id": group_id,
-                    "state": "unknown",
-                    "pending": null,
-                    "error": code,
-                    "as_of": as_of,
-                }),
-                Ok(group) => {
-                    let read_breakdown = !matches!(breakdown_ctx, BreakdownContext::Disabled);
-                    let projection = if read_breakdown {
-                        user_requests::summary_with_open_facts(home, group_id)
-                            .map_err(|_| "unreadable")
+                };
+            }
+            if let Some(group) = &group
+                && row["pending"].is_number()
+                && let Some(breakdown) = breakdown_ctx.classify(home, group, &facts)
+            {
+                row["chet_breakdown"] = breakdown;
+            }
+            if let Some(hidden) = hidden {
+                let before = facts.len();
+                let mut view = hidden.project(&row, &mut facts);
+                if let Some(original) = row.get("chet_breakdown")
+                    && let Some(group) = &group
+                {
+                    view["chet_breakdown"] = if before == facts.len() {
+                        original.clone()
                     } else {
-                        user_requests::summary(home, group_id)
-                            .map(|summary| (summary, Vec::new()))
-                            .map_err(|_| "unreadable")
+                        breakdown_ctx
+                            .classify(home, group, &facts)
+                            .expect("breakdown enabled")
                     };
-                    match projection {
-                        Err(code) => json!({
-                            "group_id": group_id,
-                            "state": "unknown",
-                            "pending": null,
-                            "error": code,
-                            "as_of": as_of,
-                        }),
-                        Ok((summary, facts)) => {
-                            let mut entry = json!({
-                                "group_id": group_id,
-                                "state": "fresh",
-                                "pending": summary.open,
-                                "oldest_ts": summary.oldest_ts,
-                                "revision": summary.revision,
-                                "as_of": as_of,
-                            });
-                            if let Some(views) = &views {
-                                views.project(group_id, &summary, &mut entry);
-                            }
-                            if read_breakdown {
-                                let chet_breakdown = match &mut breakdown_ctx {
-                                    BreakdownContext::Disabled => unreachable!(),
-                                    BreakdownContext::Unreadable(code) => json!({
-                                        "state": "unknown",
-                                        "error": code,
-                                    }),
-                                    BreakdownContext::Ready {
-                                        unattended: unattended_settings,
-                                        history,
-                                        history_unreadable,
-                                    } => {
-                                        if summary.open == 0 {
-                                            json!({
-                                                "state": "fresh",
-                                                "needs_user": 0,
-                                                "waiting": 0,
-                                                "waiting_unregistered": 0,
-                                                "dispatched_input_ids": [],
-                                            })
-                                        } else {
-                                            if history.is_none() && !*history_unreadable {
-                                                match ChetHistoryStore::new(home.root())
-                                                    .try_group_input_states()
-                                                {
-                                                    Ok(states) => *history = Some(states),
-                                                    Err(_) => *history_unreadable = true,
-                                                }
-                                            }
-                                            if let Some(states) = history.as_ref() {
-                                                classify_open_requests(
-                                                    &group,
-                                                    &facts,
-                                                    unattended_settings,
-                                                    states,
-                                                )
-                                            } else {
-                                                json!({
-                                                    "state": "unknown",
-                                                    "error": "chet_history_unreadable",
-                                                })
-                                            }
-                                        }
-                                    }
-                                };
-                                entry
-                                    .as_object_mut()
-                                    .expect("summary object")
-                                    .insert("chet_breakdown".into(), chet_breakdown);
-                            }
-                            entry
-                        }
-                    }
                 }
-            };
-            if let Some(tasks) = user_tasks {
-                row["user_tasks"] = tasks;
+                row["snooze"] = view;
+            } else if include_snoozes {
+                row["snooze"] = json!({"state":"unknown"});
             }
             row
         })

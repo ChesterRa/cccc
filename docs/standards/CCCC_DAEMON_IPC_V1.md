@@ -8625,7 +8625,14 @@ Read the user's open requests in one Group, newest page first.
 
 Args:
 ```ts
-{ group_id: string; by?: "user"; before?: string; limit?: number } // limit 1..200, default 50
+{
+  group_id: string
+  by?: "user"
+  before?: string
+  limit?: number // 1..200, default 50
+  view?: "now"
+  web_reader?: string
+}
 ```
 
 Result:
@@ -8641,6 +8648,15 @@ Result:
 
 A request is open until the user replies, a Chet answer on the user's behalf
 is recorded, or it is cancelled (CCCS §§6.3–6.4).
+By default all open requests count. The Web route
+`GET /api/v1/groups/{group_id}/reply-requests/pending?view=now` asks for
+`view: "now"` with the same authorization as `user_snooze_set`. Exclude
+active snoozes **before** computing the total and applying the cursor and
+limit. The cursor still marks a ledger position. Start again at the newest
+page if the set of snoozed request IDs changes. An unknown view fails with
+`invalid_args`. If the snooze store cannot be read, the filtered read fails
+and the original unfiltered read remains available.
+
 Pages and totals come from one projection of the ledger kept from committed
 byte offsets, so a request that closes or arrives between pages neither shifts
 nor hides another. Unlike ordinary ledger reads, which skip records that do not
@@ -8677,6 +8693,7 @@ Args:
   group_ids?: string[]            // omitted: every Group
   include_chet_breakdown?: boolean // admin/unbound user only; default false
   include_user_tasks?: boolean     // explicit unbound by:"user" only, default false
+  include_snoozes?: boolean        // private Web, default false
   web_reader?: string             // private Web, derived from the authenticated principal
 }
 ```
@@ -8780,6 +8797,76 @@ Actor bindings cannot request this view.
 as the first daemon startup with this feature and the scoped token, if any.
 Otherwise it is null. Without a reader or with unreadable view state the
 field is absent. Polling never marks messages seen.
+
+With `include_snoozes: true`, require an explicit unbound user and an
+authorized `web_reader` for every requested Group. The Web requests this
+option with `include_user_tasks`. Every Group row gains one field:
+
+```ts
+type SnoozedItem =
+  | { kind: "request", id: string, by: string, by_title?: string,
+      ts: string, preview: string | null, until: string }
+  | { kind: "task", id: string, until: string }
+type Snooze = // group.snooze
+  | { state: "fresh", pending: number | null, task_count: number | null,
+      items: SnoozedItem[], chet_breakdown?: ChetBreakdown }
+  | { state: "unknown" }
+```
+
+The original totals, task list, revision and message indicator keep their
+meaning. The nested counts cover the requests and tasks left after excluding
+active snoozes. An unreadable or unrequested source contributes a null count
+and no items of that kind. The other source remains usable. The nested
+`chet_breakdown` follows the same rules and shape as the outer one, using
+only the remaining requests. Web folds both into `unattended` at their
+respective levels and strips both internal breakdowns.
+
+`items` lists every active snooze for work still open, independent of
+pagination. Look up a task's title and current revision in `user_tasks.items`.
+A request carries its original sender, optional sender title, timestamp
+and up to 120 characters of its verified question prompt or first nonempty
+line of text. Without text the preview is null. An unreadable snooze store
+returns `snooze: {state: "unknown"}`. Use the full counts and list and
+disable snooze changes until a fresh read. Polling writes nothing.
+
+#### `user_snooze_set`
+
+Set, replace or clear one deadline. All authorized Web users of a Group
+share its snoozes, including Group-scoped token holders. The Web route
+`POST /api/v1/groups/{group_id}/snooze` supplies the Group from the path
+and the identity from the authenticated principal. Only the other fields
+below are accepted in the JSON body. Cookie write protection applies.
+Exhibit mode and Actor bindings cannot use this operation.
+
+```ts
+type SnoozeArgs = {
+  group_id: string
+  by: "user"
+  web_reader: string
+  duration_seconds: 10800 | 86400 | 172800 | 259200 | 604800 | null
+  if_until: string | null
+} & ({ kind: "request", id: string } | { kind: "task", id: string, if_task_rev: number })
+```
+
+Under the Group write lock, require the full event ID of an open request or
+the task ID and current revision of a step ready for the user. A revision
+mismatch on a ready task returns `task_conflict`. A target no longer listed
+or a changed deadline returns `snooze_conflict`. Both conflicts use HTTP 409.
+Reload the summary before deciding whether to try again.
+
+Pass `if_until: null` for an item with no active snooze. Otherwise send
+its current `until` unchanged. A duration counts elapsed seconds from the
+server's current time. A null duration clears the matching deadline and
+requires a non-null `if_until`. Invalid fields fail with `invalid_args`.
+On success return `{group_id, kind, id, until}` with the new RFC 3339 UTC
+deadline or null after clearing. A failed store read cannot overwrite it.
+
+A snooze applies only before its deadline. For a task the ordered list of
+instruction event IDs must also match the saved list. A title or notes
+edit alone leaves it in effect. A later handoff of the same task with the
+same list can still match until expiry. Snoozing changes no ledger entry,
+reply obligation, task revision or notification. Expiry restores eligibility
+on the next read without sending a reminder.
 
 #### `user_message_seen`
 

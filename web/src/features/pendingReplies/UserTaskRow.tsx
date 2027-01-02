@@ -6,6 +6,7 @@ import { fetchMessageWindow } from "../../services/api/messaging";
 import { markUserStepDone } from "../../services/api/pendingReplies";
 import { useUIStore } from "../../stores/useUIStore";
 import type { Actor, LedgerEvent, Task } from "../../types";
+import { SnoozeMenu } from "./SnoozeMenu";
 import { PendingReplyStoreContext, stepKey, stepReplyHeld } from "./store";
 import type { UserTaskItem } from "./usePendingSummary";
 import { UserTaskReply } from "./UserTaskReply";
@@ -74,6 +75,7 @@ export function UserTaskRow({
   onChanged,
   onOpenTaskDetails,
   onViewConversation,
+  canSnooze = false,
 }: {
   groupId: string;
   /** The Group is paused or stopped: a notice is recorded but wakes no member. */
@@ -87,6 +89,8 @@ export function UserTaskRow({
   onOpenTaskDetails: (groupId: string, taskId: string) => void;
   /** Opens the task's conversation in its Group, addressed to this member when there is one. */
   onViewConversation: (taskId: string, title: string, memberId: string) => void;
+  /** The Group's snooze state was read: the row offers Snooze. */
+  canSnooze?: boolean;
 }) {
   const { t } = useTranslation(["layout", "common", "chat"]);
   const [open, setOpen] = useState(false);
@@ -110,6 +114,10 @@ export function UserTaskRow({
   // Words, files or a send not confirmed: marking done now would pass them by.
   const held = useSyncExternalStore(subscribe, () =>
     store ? stepReplyHeld(store.getState().steps[key]) : false,
+  );
+  // Only a send on its way holds Snooze: a draft waits in the store for the step to come back.
+  const sending = useSyncExternalStore(subscribe, () =>
+    store ? !!store.getState().steps[key]?.attempt : false,
   );
 
   useEffect(() => {
@@ -211,6 +219,16 @@ export function UserTaskRow({
             ) : null}
           </span>
         </button>
+        {canSnooze ? (
+          <SnoozeMenu
+            groupId={groupId}
+            target={{ kind: "task", id: item.taskId, rev: item.rev }}
+            until={null}
+            // A reply or a mark on its way decides the step first.
+            disabled={busy || sending}
+            onChanged={onChanged}
+          />
+        ) : null}
         <button
           type="button"
           data-user-task-details={item.taskId}

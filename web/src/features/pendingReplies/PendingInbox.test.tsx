@@ -18,10 +18,11 @@ vi.mock("react-i18next", () => ({
     i18n: { language: "en" },
   }),
 }));
-const mocks = vi.hoisted(() => ({ page: vi.fn(), statuses: vi.fn() }));
+const mocks = vi.hoisted(() => ({ page: vi.fn(), statuses: vi.fn(), snooze: vi.fn() }));
 vi.mock("../../services/api/pendingReplies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/api/pendingReplies")>()),
   fetchPendingReplies: mocks.page,
+  setSnooze: mocks.snooze,
 }));
 vi.mock("../../services/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/api")>()),
@@ -128,6 +129,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   mocks.page.mockReset();
   mocks.statuses.mockReset();
+  mocks.snooze.mockReset();
   pages = {};
   mocks.page.mockImplementation(async (groupId: string) => pages[groupId]);
   opened.length = 0;
@@ -429,4 +431,149 @@ it("opens a pasted picture from any Group's card in the list's own viewer", asyn
     useAttachmentPreviewStore.setState({ sets: {}, viewing: null });
     useGroupStore.setState({ selectedGroupId: selected });
   }
+});
+
+it("keeps snoozed items out of Now and lists them under Snoozed, each with its clock and Wake now", async () => {
+  const task = (taskId: string) => ({
+    taskId,
+    title: `Task ${taskId}`,
+    assignee: "worker",
+    assigneeName: "Worker",
+    rev: 4,
+    instructions: [`m-${taskId}`],
+    replyTarget: null,
+  });
+  const snoozed = (id: string, until: string) => ({
+    kind: "request" as const,
+    id,
+    by: "peer",
+    byName: "Peer",
+    ts: "2026-12-03T10:00:00Z",
+    preview: `Question ${id}`,
+    until,
+  });
+  pages = { g_alpha: page([["a1", "open"]], "g_alpha") };
+  mocks.snooze.mockResolvedValue({
+    ok: true,
+    result: { group_id: "g_alpha", kind: "request", id: "a1", until: "2027-01-02T08:00:00Z" },
+  });
+  const summary: Summary = {
+    state: "fresh",
+    pending: 2,
+    revision: "a",
+    tasks: { state: "fresh", count: 2, items: [task("T1"), task("T2")] },
+    snooze: {
+      state: "fresh",
+      pending: 1,
+      taskCount: 1,
+      items: [
+        snoozed("a2", "2027-01-03T08:00:00Z"),
+        { kind: "task", id: "T2", until: "2027-01-02T09:00:00Z" },
+      ],
+    },
+  };
+  await render(groups(["g_alpha", "Alpha"]), { g_alpha: summary });
+
+  // Now reads the pages without what was put off, and shows the rest.
+  expect(mocks.page.mock.calls[0][3]).toBe("now");
+  expect(cards()).toEqual(["a1", "task:T1"]);
+  const tabs = [...host.querySelectorAll('[role="tab"]')].map((node) => node.textContent);
+  expect(tabs).toEqual(["pendingInboxNow", "pendingInboxSnoozed"]);
+
+  // The clock on a request: the five spans, then the one chosen is saved for that request.
+  const clock = host.querySelector<HTMLButtonElement>(
+    '[data-pending-inbox-card="a1"] [data-snooze-trigger]',
+  )!;
+  expect(clock.getAttribute("aria-label")).toBe("snooze");
+  expect(
+    host.querySelector('[data-pending-inbox-card="task:T1"] [data-snooze-trigger]'),
+  ).not.toBeNull();
+  await act(async () => clock.click());
+  const choices = [...document.querySelectorAll("[data-snooze-duration]")].map((node) =>
+    node.getAttribute("data-snooze-duration"),
+  );
+  expect(choices).toEqual(["10800", "86400", "172800", "259200", "604800"]);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[data-snooze-duration="10800"]')!.click(),
+  );
+  expect(mocks.snooze).toHaveBeenCalledWith("g_alpha", { kind: "request", id: "a1" }, 10800, null);
+  expect(useUIStore.getState().notice?.message).toBe("snoozeDone");
+
+  // Snoozed: soonest back first, each opening its own place; Wake now sends back the time it holds.
+  const snoozedTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')][1];
+  await act(async () => snoozedTab.click());
+  const rows = [...host.querySelectorAll("[data-snoozed-item]")].map((node) =>
+    node.getAttribute("data-snoozed-item"),
+  );
+  expect(rows).toEqual(["T2", "a2"]);
+  expect(host.querySelector('[data-snoozed-item="a2"]')!.textContent).toContain("Question a2");
+  expect(host.querySelector('[data-snoozed-item="a2"]')!.textContent).toContain("Peer");
+  expect(host.querySelector('[data-snoozed-item="T2"]')!.textContent).toContain("Task T2");
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-snoozed-item="a2"] button')!.click(),
+  );
+  expect(opened).toEqual([["g_alpha", "a2"]]);
+  mocks.snooze.mockResolvedValueOnce({
+    ok: true,
+    result: { group_id: "g_alpha", kind: "task", id: "T2", until: null },
+  });
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-snooze-wake="T2"]')!.click());
+  expect(mocks.snooze).toHaveBeenLastCalledWith(
+    "g_alpha",
+    { kind: "task", id: "T2", rev: 4 },
+    null,
+    "2027-01-02T09:00:00Z",
+  );
+  expect(useUIStore.getState().notice?.message).toBe("snoozeWoken");
+
+  // Nothing snoozed any more: the tabs leave and Now is shown.
+  await render(groups(["g_alpha", "Alpha"]), {
+    g_alpha: { ...summary, snooze: { state: "fresh", pending: 2, taskCount: 2, items: [] } },
+  });
+  expect(host.querySelector('[role="tab"]')).toBeNull();
+  expect(host.querySelector("[data-snoozed-list]")).toBeNull();
+});
+
+it("shows everything, without the clock, while snoozes cannot be read", async () => {
+  pages = { g_alpha: page([["a1", "open"]], "g_alpha") };
+  await render(groups(["g_alpha", "Alpha"]), {
+    g_alpha: { state: "fresh", pending: 1, revision: "a", snooze: { state: "unknown" } },
+  });
+  expect(mocks.page.mock.calls[0][3]).toBeUndefined();
+  expect(cards()).toEqual(["a1"]);
+  expect(host.querySelector("[data-snooze-unknown]")?.textContent).toBe("snoozeUnavailable");
+  expect(host.querySelector("[data-snooze-trigger]")).toBeNull();
+  expect(host.querySelector('[role="tab"]')).toBeNull();
+});
+
+it("says nothing needs you now, not that nothing waits, while everything is snoozed", async () => {
+  await render(groups(["g_alpha", "Alpha"]), {
+    g_alpha: {
+      state: "fresh",
+      pending: 1,
+      revision: "a",
+      snooze: {
+        state: "fresh",
+        pending: 0,
+        taskCount: 0,
+        items: [
+          {
+            kind: "request",
+            id: "a1",
+            by: "peer",
+            byName: "peer",
+            ts: "2026-12-03T10:00:00Z",
+            preview: "Question a1",
+            until: "2027-01-03T08:00:00Z",
+          },
+        ],
+      },
+    },
+  });
+  expect(mocks.page).not.toHaveBeenCalled();
+  expect(cards()).toEqual([]);
+  const tabs = [...host.querySelectorAll('[role="tab"]')].map((node) => node.textContent);
+  expect(tabs).toEqual(["pendingInboxNow", "pendingInboxSnoozed"]);
+  expect(host.textContent).toContain("pendingInboxNowEmpty");
+  expect(host.textContent).not.toContain("pendingInboxEmpty");
 });

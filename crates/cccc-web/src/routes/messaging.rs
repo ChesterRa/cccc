@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/reply-requests/summary",
             get(user_reply_requests_summary),
         )
+        .route("/api/v1/groups/{group_id}/snooze", post(user_snooze_set))
         .route(
             "/api/v1/groups/{group_id}/messages/seen",
             post(user_message_seen),
@@ -178,6 +179,7 @@ async fn reply_request_answer(
 }
 #[derive(serde::Deserialize)]
 struct PendingQuery {
+    view: Option<String>,
     before: Option<String>,
     limit: Option<u64>,
 }
@@ -188,6 +190,13 @@ async fn user_reply_requests(
     Query(query): Query<PendingQuery>,
 ) -> ApiResult {
     let mut args = object(json!({"group_id": group_id, "by": "user"}));
+    if let Some(view) = query.view {
+        if view != "now" {
+            return Err(ApiError::bad("invalid view"));
+        }
+        args.insert("view".into(), json!(view));
+        args.insert("web_reader".into(), json!(web_reader(&principal)));
+    }
     if let Some(before) = query.before {
         args.insert("before".into(), Value::String(before));
     }
@@ -202,6 +211,27 @@ fn web_reader(principal: &Principal) -> String {
     } else {
         cccc_core::access_tokens::token_id(&principal.raw_token)
     }
+}
+
+async fn user_snooze_set(
+    State(state): State<AppState>,
+    Extension(principal): Extension<Principal>,
+    Path(group_id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let mut args = body_object(body)?;
+    if args.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "kind" | "id" | "if_task_rev" | "duration_seconds" | "if_until"
+        )
+    }) {
+        return Err(ApiError::bad("unexpected snooze field"));
+    }
+    args.insert("group_id".into(), json!(group_id));
+    args.insert("by".into(), json!("user"));
+    args.insert("web_reader".into(), json!(web_reader(&principal)));
+    call(&state, "user_snooze_set", args).await
 }
 
 async fn user_message_seen(
@@ -232,6 +262,7 @@ async fn user_reply_requests_summary(
         args.insert("group_ids".into(), json!(principal.allowed_groups));
     }
     args.insert("include_user_tasks".into(), Value::Bool(true));
+    args.insert("include_snoozes".into(), Value::Bool(true));
     let Json(mut payload) = call(&state, "user_reply_requests_summary", args).await?;
     let needs_live_status = payload
         .get("result")
@@ -309,16 +340,16 @@ fn fold_summary_chet_breakdowns(
         .and_then(|status| status.get("start_problem"))
         .is_some_and(|problem| !problem.is_null());
 
-    for group in groups {
+    let fold = |group: &mut Value| {
         let Some(object) = group.as_object_mut() else {
-            continue;
+            return;
         };
         // Always strip internal `chet_breakdown` regardless of admin status or pending counts.
         let Some(breakdown) = object.remove("chet_breakdown") else {
-            continue;
+            return;
         };
         if !is_admin {
-            continue;
+            return;
         }
         let unknown_unattended = || {
             json!({
@@ -393,6 +424,14 @@ fn fold_summary_chet_breakdowns(
             unknown_unattended()
         };
         object.insert("unattended".into(), unattended);
+    };
+    // The full set already covers all live input IDs. Reuse the same status
+    // for both counts and never send internal IDs in either response shape.
+    for group in groups {
+        fold(group);
+        if let Some(view) = group.get_mut("snooze") {
+            fold(view);
+        }
     }
 }
 async fn inbox_peek(
@@ -766,6 +805,33 @@ mod tests {
                 json["error"]["message"],
                 "attachments exceed 100 MiB in total"
             );
+        }
+    }
+
+    #[test]
+    fn snooze_strips_both_breakdowns_and_folds_only_remaining_requests() {
+        let input = json!({"pending":4,"chet_breakdown":{"state":"fresh","needs_user":1,
+            "waiting":1,"waiting_unregistered":1,"dispatched_input_ids":["private-id"]},
+            "snooze":{"pending":3,"chet_breakdown":{"state":"fresh","needs_user":0,
+            "waiting":1,"waiting_unregistered":1,"dispatched_input_ids":["private-id"]}}});
+        for admin in [false, true] {
+            let mut rows = [input.clone()];
+            let status = json!({"owner_busy":false,"working":["private-id"]});
+            fold_summary_chet_breakdowns(&mut rows, admin, Some(&status), true);
+            let row = &rows[0];
+            assert!(!row.to_string().contains("private-id"));
+            for view in [row, &row["snooze"]] {
+                assert!(view.get("chet_breakdown").is_none());
+                assert_eq!(view.get("unattended").is_some(), admin);
+            }
+            if admin {
+                assert_eq!(row["unattended"]["needs_user"], 1);
+                assert_eq!(
+                    row["snooze"]["unattended"],
+                    json!({"state":"fresh",
+                        "needs_user":0,"with_chet":3,"unknown":0})
+                );
+            }
         }
     }
 

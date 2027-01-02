@@ -61,6 +61,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
         "reply_request_answer" => Operation::new(Write, super::reply_requests::answer),
         "user_reply_requests" => Operation::new(Read, super::reply_requests::page),
         "user_reply_requests_summary" => Operation::new(Read, super::reply_requests::summary),
+        "user_snooze_set" => Operation::new(Write, super::user_snoozes::set),
         "user_message_seen" => Operation::new(Write, super::user_messages::seen),
         "message_deliver" => Operation::new(Write, message_deliver),
         "stream_emit" => Operation::new(Write, stream::emit),

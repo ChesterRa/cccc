@@ -1,3 +1,4 @@
+import { nowSummary } from "./snooze";
 import type { Summary, UserTasks } from "./usePendingSummary";
 
 export type PendingIndicatorTone = "attention" | "chet" | "unknown";
@@ -69,9 +70,11 @@ export function pendingIndicatorSummaryLabel(t: Translator, indicator: PendingIn
 
 /**
  * One Group's count: its requests, plus the tasks handed to the user, which always need the user.
- * The two are read apart; either one that cannot be confirmed leaves a "?" on the total.
+ * The two are read apart; either one that cannot be confirmed leaves a "?" on the total. What
+ * the user put off until later is not counted until it comes back.
  */
-export function pendingIndicator(summary: Summary | undefined): PendingIndicator | null {
+export function pendingIndicator(group: Summary | undefined): PendingIndicator | null {
+  const summary = nowSummary(group);
   const requests = requestIndicator(summary);
   if (!summary || summary.unread || !summary.tasks) return requests;
   return withUserTasks(requests, summary.tasks);
@@ -271,7 +274,7 @@ export function aggregatePendingIndicator(
   let breakdownUnknown = false;
   let daemonUnsupported = false;
   for (const id of new Set(groupIds)) {
-    const summary = summaries[id];
+    const summary = nowSummary(summaries[id]);
     // A total that leaves out a Group not read yet would pass for the whole.
     if (summary?.unread) return null;
     if (summary?.daemonUnsupported) daemonUnsupported = true;

@@ -359,3 +359,50 @@ it("drops the rows on screen when the Group refuses the page or status read", as
     host.remove();
   }
 });
+
+it("keeps a restart asked for during a read, so a request woken elsewhere can be reached", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  mocks.page.mockReset();
+  mocks.statuses.mockReset();
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  let latest!: Result;
+  const newest = Array.from({ length: 50 }, (_, index) => `r${index + 2}`);
+  function Now({ snoozed, revision }: { snoozed: string; revision: string }) {
+    return (
+      <PendingSummaryContext.Provider
+        value={{ summaries: { g: { state: "fresh", pending: 51, revision } }, refresh: () => {} }}
+      >
+        <NowHarness snoozed={snoozed} />
+      </PendingSummaryContext.Provider>
+    );
+  }
+  function NowHarness({ snoozed }: { snoozed: string }) {
+    latest = usePendingPages("g", true, "now", snoozed);
+    return null;
+  }
+  // The oldest of 51 is snoozed: Now holds the 50 others and nothing older.
+  mocks.page.mockResolvedValueOnce(page(newest, null));
+  try {
+    await act(async () => root.render(<Now snoozed='["r1"]' revision="v1" />));
+    expect(mocks.page.mock.calls[0][3]).toBe("now");
+    expect(latest.hasMore).toBe(false);
+
+    // A refresh is on its way when another device wakes the oldest one.
+    let release!: (value: unknown) => void;
+    mocks.page.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    await act(async () => root.render(<Now snoozed='["r1"]' revision="v2" />));
+    await act(async () => root.render(<Now snoozed="[]" revision="v2" />));
+    mocks.page.mockResolvedValueOnce(page(newest, "cursor-1"));
+    await act(async () => release(page(newest, null)));
+    // The queued read starts over from the first page, so the oldest one is a page away.
+    expect(latest.hasMore).toBe(true);
+    expect(latest.before).toBe("cursor-1");
+    mocks.page.mockResolvedValueOnce(page(["r1"], null));
+    await act(async () => latest.loadMore());
+    expect(latest.events.map((event) => event.id)).toEqual(["r1", ...newest]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

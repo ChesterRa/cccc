@@ -804,3 +804,109 @@ async fn user_steps_are_scoped_and_the_user_can_only_confirm_the_seen_revision()
     assert_eq!(response_json(stale).await["error"]["code"], "task_conflict");
     shutdown(home, daemon).await;
 }
+
+#[tokio::test]
+async fn snoozes_are_shared_only_inside_the_permitted_group() {
+    let (_temp, home, g, daemon) = running_home("snoozes").await;
+    let store = GroupStore::new(home.clone()).expect("store");
+    let other = store.create("private", "").expect("other group").group_id;
+    let app = auth_support::authenticated_app(home.clone());
+    let member = cccc_core::access_tokens::AccessTokenStore::new(home.clone())
+        .expect("tokens")
+        .create("member", vec![g.clone()], false, None)
+        .expect("member");
+    let admin = auth_support::TEST_ADMIN_TOKEN;
+    let mut event = cccc_contracts::Event::new("chat.message", &g);
+    event.by = "peer".into();
+    event.data = json!({"to":["user"],"message_mode":"request_reply","text":"Question\nextra",
+        "sender_title":"Writer"})
+    .as_object()
+    .expect("message data")
+    .clone();
+    cccc_core::ledger::append(&store.ledger_path(&g).expect("ledger path"), &event)
+        .expect("append request");
+    let send = async |token: &str, group: &str, body: Value| {
+        let req = Request::post(format!("/api/v1/groups/{group}/snooze"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("write request");
+        let response = app.clone().oneshot(req).await.expect("write response");
+        (response.status(), response_json(response).await)
+    };
+    let read = async |token: &str, path: &str| {
+        let req = Request::get(path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("read request");
+        let response = app.clone().oneshot(req).await.expect("read response");
+        (response.status(), response_json(response).await)
+    };
+    let summary = "/api/v1/reply-requests/summary";
+    let page = format!("/api/v1/groups/{g}/reply-requests/pending");
+    let mut body = json!({"kind":"request","id":event.id,"duration_seconds":10800,"if_until":null});
+    let scoped = &member.token;
+    assert_eq!(
+        send(scoped, &other, body.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        read(
+            scoped,
+            &format!("/api/v1/groups/{other}/reply-requests/pending?view=now")
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    for key in ["web_reader", "by", "group_id", "_cccc_web_binding"] {
+        let mut forged = body.clone();
+        forged[key] = json!("admin");
+        assert_eq!(send(scoped, &g, forged).await.0, StatusCode::BAD_REQUEST);
+    }
+    let (status, saved) = send(scoped, &g, body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(send(admin, &g, body.clone()).await.0, StatusCode::CONFLICT);
+    for token in [admin, scoped] {
+        let (_, data) = read(token, summary).await;
+        let rows = data["result"]["groups"].as_array().expect("visible groups");
+        assert_eq!(rows.len(), if token == admin { 2 } else { 1 });
+        let row = rows
+            .iter()
+            .find(|r| r["group_id"] == g)
+            .expect("requested group");
+        assert_eq!(row["pending"], 1);
+        assert_eq!(row["snooze"]["pending"], 0);
+        let item = &row["snooze"]["items"][0];
+        assert_eq!(item["by_title"], "Writer");
+        assert_eq!(item["preview"], "Question");
+        assert_eq!(item["until"], saved["result"]["until"]);
+        assert_eq!(read(token, &page).await.1["result"]["total"], 1);
+        assert_eq!(
+            read(token, &format!("{page}?view=now")).await.1["result"]["total"],
+            0
+        );
+    }
+    body["if_until"] = saved["result"]["until"].clone();
+    body["duration_seconds"] = Value::Null;
+    let exhibit =
+        auth_support::authenticated_app_with_mode(home.clone(), cccc_web::WebMode::Exhibit);
+    let denied = exhibit
+        .oneshot(
+            Request::post(format!("/api/v1/groups/{g}/snooze"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .expect("exhibit request"),
+        )
+        .await
+        .expect("exhibit denial");
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let (status, wake) = send(admin, &g, body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(wake["result"]["until"], Value::Null);
+    assert_eq!(
+        read(scoped, &format!("{page}?view=now")).await.1["result"]["total"],
+        1
+    );
+    shutdown(home, daemon).await;
+}

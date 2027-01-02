@@ -111,6 +111,7 @@ mod terminal;
 mod terminal_history_source;
 mod terminal_text;
 pub(crate) mod user_messages;
+mod user_snoozes;
 mod user_steps;
 mod voice_notifications;
 pub(crate) use voice_notifications::ordinary_viewed_batch;

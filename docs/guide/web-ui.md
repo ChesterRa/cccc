@@ -593,6 +593,17 @@ the member to send the instructions again. A task that waits on you without list
 stays only on the task board, where its waiting tag shows a crossed-out eye. The tag's tip and
 the task's details say why.
 
+To deal with a request or a step later, choose the clock on its card and pick 3 hours, 1, 2 or 3
+days, or 1 week; each choice shows when it comes back. Until then it leaves the list and the
+**Waiting for you** counts, and it returns by itself without a new notification. While anything
+is snoozed, **Now** and **Snoozed** appear above the list. **Snoozed** shows each item with its
+Group and when it comes back: a request with who asked and its first line, a step with its task.
+Choose the title to open it, the clock to pick another time, or **Wake now** to bring it back at
+once. A request that is answered or withdrawn, or a step that no longer waits on you, leaves both
+lists. A step also comes back early when its instructions change. Every browser that can open
+the Group on this instance sees the same snoozes, whatever sign-in it uses; members do not see
+them. The terminal still lists and counts snoozed requests.
+
 In both views, the question appears above its explanation. Long explanations
 start expanded. When space allows, a short question stays in view while you
 scroll through the explanation before answering. Select **Background** to

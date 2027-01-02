@@ -1,14 +1,24 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { MessageBubble } from "../../components/MessageBubble";
 import { AttachmentLightbox } from "../../components/messageBubble/AttachmentLightbox";
 import { MobileSidebarKey } from "../../components/layout/MobileSidebarKey";
 import { ChevronLeftIcon } from "../../components/Icons";
 import { IconButton } from "../../components/ui/icon-button";
+import { UnderlineTabs } from "../../components/ui/underline-tabs";
 import { useAttachmentPreviewStore } from "../../stores/useAttachmentPreviewStore";
 import { useGroupStore } from "../../stores/useGroupStore";
 import { useUIStore } from "../../stores/useUIStore";
-import type { Actor, GroupMeta, Task } from "../../types";
+import type { Actor, GroupMeta, LedgerEvent, Task } from "../../types";
 import {
   inboxGroupOrder,
   inboxListed,
@@ -19,6 +29,9 @@ import {
 } from "./inbox";
 import { aggregatePendingIndicator, pendingIndicator } from "./indicator";
 import { PendingIndicatorText } from "./PendingIndicator";
+import { nowSummary, snoozedRequestKey, snoozedRows, snoozeWritable } from "./snooze";
+import { SnoozedList } from "./SnoozedList";
+import { SnoozeMenu } from "./SnoozeMenu";
 import { PendingReplyStoreContext, replyKey } from "./store";
 import type { Summary } from "./usePendingSummary";
 import { usePendingPages } from "./usePendingPages";
@@ -44,6 +57,74 @@ function InboxAttachmentViewer({ isDark }: { isDark: boolean }) {
   return groupId ? (
     <AttachmentLightbox groupId={groupId} isDark={isDark} canOpenInPanel={false} />
   ) : null;
+}
+
+/**
+ * One request in Now, with Snooze in its head. The clock waits while an answer is on its way:
+ * the answer decides the request first.
+ */
+function InboxRequestCard({
+  event,
+  groupId,
+  isDark,
+  groupLabelById,
+  readOnly,
+  canSnooze,
+  onViewContext,
+  onRefresh,
+}: {
+  event: LedgerEvent;
+  groupId: string;
+  isDark: boolean;
+  groupLabelById: Record<string, string>;
+  readOnly: boolean;
+  canSnooze: boolean;
+  onViewContext: (eventId: string) => void;
+  onRefresh: () => void;
+}) {
+  const store = useContext(PendingReplyStoreContext);
+  const id = String(event.id);
+  const key = replyKey(groupId, id);
+  const subscribe = useCallback(
+    (onChange: () => void) => store?.subscribe(onChange) ?? (() => {}),
+    [store],
+  );
+  const answering = useSyncExternalStore(
+    subscribe,
+    () => !!store?.getState().entries[key]?.attempt,
+  );
+  // The same element while nothing changes, so the card does not draw again on every refresh.
+  const headAction = useMemo(
+    () =>
+      canSnooze && !readOnly ? (
+        <SnoozeMenu
+          groupId={groupId}
+          target={{ kind: "request", id }}
+          until={null}
+          disabled={answering}
+          onChanged={onRefresh}
+        />
+      ) : null,
+    [answering, canSnooze, groupId, id, onRefresh, readOnly],
+  );
+  return (
+    <MessageBubble
+      event={event}
+      actorById={NO_ACTOR_MAP}
+      actors={NO_ACTORS}
+      displayNameMap={NO_NAMES}
+      agentState={null}
+      taskById={NO_TASKS}
+      isDark={isDark}
+      // Rows from before a failed read keep their text for context and offer no
+      // answer, also while a retry is on its way.
+      readOnly={readOnly}
+      groupId={groupId}
+      groupLabelById={groupLabelById}
+      onViewContext={onViewContext}
+      headAction={headAction}
+    />
+  );
 }
 
 function InboxSection({
@@ -77,13 +158,26 @@ function InboxSection({
   const { t } = useTranslation(["layout", "chat", "common"]);
   const groupId = String(group.group_id || "").trim();
   const title = String(group.title || "").trim() || groupId;
+  // Now leaves out what was put off; while the snooze state cannot be read, it shows everything.
+  const now = nowSummary(summary);
+  const view = summary?.snooze && summary.snooze.state !== "unknown" ? "now" : undefined;
+  const snoozedKey = snoozedRequestKey(summary);
+  const snoozedIds = useMemo(
+    () => new Set<string>(snoozedKey ? (JSON.parse(snoozedKey) as string[]) : []),
+    [snoozedKey],
+  );
+  const canSnooze = snoozeWritable(summary);
   // Requests are read only when the summary lists some; tasks come with the summary itself.
-  const pages = usePendingPages(groupId, inboxReadable(summary));
-  const tasks = inboxTasks(summary);
+  const pages = usePendingPages(groupId, inboxReadable(now), view, snoozedKey);
+  const tasks = inboxTasks(now);
   const groupStopped = group.state === "paused" || group.state === "stopped";
+  // A request snoozed since its page was read leaves at once, before the page is read again.
   const events = useMemo(
-    () => pages.events.filter((event) => event.id && inboxStillOpen(event)),
-    [pages.events],
+    () =>
+      pages.events.filter(
+        (event) => event.id && inboxStillOpen(event) && !snoozedIds.has(event.id),
+      ),
+    [pages.events, snoozedIds],
   );
   // Answers confirmed while a card was on screen get one notice, even once its section is gone.
   useEffect(() => {
@@ -157,20 +251,15 @@ function InboxSection({
               data-message-row=""
               className="outline-none"
             >
-              <MessageBubble
+              <InboxRequestCard
                 event={event}
-                actorById={NO_ACTOR_MAP}
-                actors={NO_ACTORS}
-                displayNameMap={NO_NAMES}
-                agentState={null}
-                taskById={NO_TASKS}
-                isDark={isDark}
-                // Rows from before a failed read keep their text for context and offer no
-                // answer, also while a retry is on its way.
-                readOnly={pages.unverified}
                 groupId={groupId}
+                isDark={isDark}
                 groupLabelById={groupLabelById}
+                readOnly={pages.unverified}
+                canSnooze={canSnooze}
                 onViewContext={viewInGroup}
+                onRefresh={onRefresh}
               />
             </li>
           ))}
@@ -205,6 +294,7 @@ function InboxSection({
                 onChanged={onRefresh}
                 onOpenTaskDetails={onOpenTaskDetails}
                 onViewConversation={viewTaskConversation}
+                canSnooze={canSnooze}
               />
             </li>
           ))}
@@ -320,8 +410,24 @@ export function PendingInbox({
       )
     : null;
   const daemonUnsupported = groups.some((group) => summaries[group.group_id]?.daemonUnsupported);
-  const readable = groups.filter((group) => inboxListed(summaries[group.group_id]));
-  const unknown = groups.filter((group) => inboxUnknown(summaries[group.group_id]));
+  // Now lists what counts; what was put off waits under Snoozed until it comes back.
+  const readable = groups.filter((group) => inboxListed(nowSummary(summaries[group.group_id])));
+  const unknown = groups.filter((group) => inboxUnknown(nowSummary(summaries[group.group_id])));
+  const snoozed = snoozedRows(groups, summaries);
+  const snoozeUnknown = groups.some(
+    (group) => summaries[group.group_id]?.snooze?.state === "unknown",
+  );
+  const [tab, setTab] = useState<"now" | "snoozed">("now");
+  // The tabs are there only while something is snoozed; the last one back returns to Now.
+  const showTabs = snoozed.length > 0;
+  const shownTab = showTabs ? tab : "now";
+  useEffect(() => {
+    if (!showTabs) setTab("now");
+  }, [showTabs]);
+  const openMessage = useCallback(
+    (groupId: string, eventId: string) => onOpenMessage(groupId, eventId),
+    [onOpenMessage],
+  );
   const allUnknown = groups.length > 0 && unknown.length === groups.length;
   // Without the Group list nobody knows whether something waits. The notice that the list could
   // not be read, shown beside this view, has the way to read it again.
@@ -356,7 +462,36 @@ export function PendingInbox({
         {/* The conversation's column, so cards measure it as they do there: their rules end at
             its edge and their actions keep its places (lcd.css). */}
         <div className="chat-reading-width mx-auto flex flex-col gap-6" data-message-column>
-          {daemonUnsupported ? (
+          {showTabs ? (
+            <UnderlineTabs
+              ariaLabel={t("pendingInbox")}
+              idBase="pending-inbox"
+              tabs={[
+                { id: "now", label: t("pendingInboxNow"), panelId: "pending-inbox-panel" },
+                {
+                  id: "snoozed",
+                  label: t("pendingInboxSnoozed", { count: snoozed.length }),
+                  panelId: "pending-inbox-panel",
+                },
+              ]}
+              activeId={shownTab}
+              onChange={(id) => setTab(id === "snoozed" ? "snoozed" : "now")}
+            />
+          ) : null}
+          {shownTab === "snoozed" ? (
+            <div
+              id="pending-inbox-panel"
+              role="tabpanel"
+              aria-labelledby="pending-inbox-tab-snoozed"
+            >
+              <SnoozedList
+                rows={snoozed}
+                onOpenMessage={openMessage}
+                onOpenTaskDetails={onOpenTaskDetails}
+                onRefresh={refresh}
+              />
+            </div>
+          ) : daemonUnsupported ? (
             <p role="status" className="text-sm text-[var(--color-text-secondary)]">
               {t("chat:pendingReply.daemonUnsupported")}
             </p>
@@ -374,6 +509,15 @@ export function PendingInbox({
             </div>
           ) : (
             <>
+              {snoozeUnknown ? (
+                <p
+                  role="status"
+                  className="text-sm text-[var(--color-text-secondary)]"
+                  data-snooze-unknown=""
+                >
+                  {t("snoozeUnavailable")}
+                </p>
+              ) : null}
               {readable.map((group) => (
                 <InboxSection
                   key={group.group_id}
@@ -420,7 +564,16 @@ export function PendingInbox({
                 >
                   {unread
                     ? t("common:loading")
-                    : t(otherInstances ? "pendingInboxEmptyHere" : "pendingInboxEmpty")}
+                    : // With something snoozed, nothing here needs you now; it is not all done.
+                      t(
+                        showTabs
+                          ? otherInstances
+                            ? "pendingInboxNowEmptyHere"
+                            : "pendingInboxNowEmpty"
+                          : otherInstances
+                            ? "pendingInboxEmptyHere"
+                            : "pendingInboxEmpty",
+                      )}
                 </p>
               ) : null}
             </>

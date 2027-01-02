@@ -25,10 +25,16 @@ type PageState = {
 
 type Visit = {
   groupId: string;
+  /** "now" reads without what the user put off; a visit never mixes the two readings. */
+  view?: "now";
+  /** A Now read failed and the summary was asked once whether snoozing can be read. */
+  askedSummary?: boolean;
   state: PageState;
   controller: AbortController;
   pending: boolean;
   refreshQueued: boolean;
+  /** The queued head read must also take its cursor from the new first page. */
+  resetQueued?: boolean;
 };
 
 function empty(key: string): PageState {
@@ -122,9 +128,16 @@ function checkedPage(page: PendingReplyPage, groupId: string): LedgerEvent[] {
   return mergeLedgerEventStatuses(events, page.statuses);
 }
 
-/** A visit is discarded on group/filter change; unsent drafts live in a separate store. */
-export function usePendingPages(groupId: string, enabled: boolean) {
+/**
+ * A visit is discarded on group/filter change; unsent drafts live in a separate store. With
+ * `view` "now" the daemon leaves snoozed requests out before paging. When what is snoozed
+ * changes (`snoozed`, the sorted IDs), the first page is read again from the start; the caller
+ * hides snoozed rows at once, so nothing on screen jumps while it loads.
+ */
+export function usePendingPages(groupId: string, enabled: boolean, view?: "now", snoozed = "") {
   const summary = useContext(PendingSummaryContext);
+  const refreshSummary = useRef<(() => void) | undefined>(undefined);
+  refreshSummary.current = summary?.refresh;
   const active = !!summary && enabled && !!groupId;
   const key = active ? groupId : "";
   const [state, setState] = useState<PageState>(() => empty(key));
@@ -150,7 +163,10 @@ export function usePendingPages(groupId: string, enabled: boolean) {
       !visit.controller.signal.aborted;
     if (!isCurrent()) return false;
     if (visit.pending) {
-      if (direction === "head") visit.refreshQueued = true;
+      if (direction === "head") {
+        visit.refreshQueued = true;
+        if (reset) visit.resetQueued = true;
+      }
       return false;
     }
     if (direction === "older" && (!visit.state.hasMore || !visit.state.before)) return false;
@@ -171,6 +187,7 @@ export function usePendingPages(groupId: string, enabled: boolean) {
         visit.groupId,
         direction === "older" ? (visit.state.before ?? undefined) : undefined,
         { signal: visit.controller.signal },
+        visit.view,
       );
       if (!isCurrent()) return;
       if (!result.ok) {
@@ -181,6 +198,12 @@ export function usePendingPages(groupId: string, enabled: boolean) {
         }
         daemonUnsupported = result.error.code === "unknown_op";
         accessDenied = ACCESS_DENIED_CODES.includes(errorCode(result.error));
+        // Once per visit: if snoozing cannot be read now, the summary says so and the list is
+        // read whole. Otherwise the error stays, with its retry, and no reading loops.
+        if (visit.view && !visit.askedSummary && !accessDenied) {
+          visit.askedSummary = true;
+          refreshSummary.current?.();
+        }
         throw new Error("read failed");
       }
       const page = result.result;
@@ -263,8 +286,10 @@ export function usePendingPages(groupId: string, enabled: boolean) {
       if (isCurrent()) {
         visit.pending = false;
         if (visit.refreshQueued) {
+          const queuedReset = !!visit.resetQueued;
           visit.refreshQueued = false;
-          void readRef.current(visit, "head");
+          visit.resetQueued = false;
+          void readRef.current(visit, "head", queuedReset);
         }
       }
     }
@@ -279,6 +304,7 @@ export function usePendingPages(groupId: string, enabled: boolean) {
     }
     const visit: Visit = {
       groupId,
+      ...(view ? { view } : {}),
       state: empty(groupId),
       controller: new AbortController(),
       pending: false,
@@ -292,7 +318,17 @@ export function usePendingPages(groupId: string, enabled: boolean) {
       visit.controller.abort();
       if (visitRef.current === visit) visitRef.current = null;
     };
-  }, [active, groupId]);
+  }, [active, groupId, view]);
+
+  // Something was snoozed or came back: the first page is read again with a new cursor, and
+  // rows kept on screen are checked as on any refresh.
+  const lastSnoozed = useRef(snoozed);
+  useEffect(() => {
+    if (lastSnoozed.current === snoozed) return;
+    lastSnoozed.current = snoozed;
+    const visit = visitRef.current;
+    if (visit && visit.groupId === groupId && visit.view) void readRef.current(visit, "head", true);
+  }, [groupId, snoozed]);
 
   useEffect(() => {
     const visit = visitRef.current;

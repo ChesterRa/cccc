@@ -1619,7 +1619,7 @@ fn summary_unattended_breakdown_classifies_waiting_handed_back_rebuilt_and_corru
             "message_mode": "request_reply",
         }),
     );
-    let _before_id = before["event"]["id"].as_str().expect("before id");
+    let before_id = before["event"]["id"].as_str().expect("before id");
 
     // While unattended mode is OFF, include_chet_breakdown=true omits chet_breakdown.
     let off_summary = f.ok(
@@ -1817,6 +1817,25 @@ fn summary_unattended_breakdown_classifies_waiting_handed_back_rebuilt_and_corru
     assert_eq!(bd["waiting_unregistered"], 1, "{row}");
     assert_eq!(bd["dispatched_input_ids"], json!([disp_uuid.to_string()]));
 
+    f.ok("user_snooze_set", snooze_request(before_id));
+    f.ok(
+        "user_snooze_set",
+        snooze_request(disp["event"]["id"].as_str().expect("dispatched ID")),
+    );
+    let with_snoozes = f.ok(
+        "user_reply_requests_summary",
+        json!({"by":"user","web_reader":"admin",
+        "include_chet_breakdown":true,"include_snoozes":true}),
+    );
+    let filtered = &with_snoozes["groups"][0];
+    assert_eq!(filtered["chet_breakdown"], *bd);
+    assert_eq!(filtered["snooze"]["pending"], 5);
+    assert_eq!(
+        filtered["snooze"]["chet_breakdown"],
+        json!({"state":"fresh","needs_user":3,
+        "waiting":1,"waiting_unregistered":1,"dispatched_input_ids":[]})
+    );
+
     // Corrupting chet history degrades only chet_breakdown to unknown, never outer pending
     // and never blocks answering a request.
     std::fs::write(
@@ -1843,4 +1862,160 @@ fn summary_unattended_breakdown_classifies_waiting_handed_back_rebuilt_and_corru
         }),
     );
     assert!(answer["event"]["id"].is_string());
+}
+
+fn snooze_request(id: &str) -> Value {
+    json!({"by":"user","web_reader":"admin","kind":"request","id":id,
+           "duration_seconds":10800,"if_until":null})
+}
+
+fn snooze_summary(f: &Fixture) -> Value {
+    f.ok(
+        "user_reply_requests_summary",
+        json!({"by":"user","web_reader":"admin",
+        "group_ids":[f.group_id],"include_user_tasks":true,"include_snoozes":true}),
+    )["groups"][0]
+        .clone()
+}
+
+#[test]
+fn snooze_filters_before_paging_and_does_not_answer_or_change_the_ledger() {
+    let f = Fixture::new();
+    let first = f.ask(choice());
+    let other = f.ask_plain(&format!("\n {}\nsecret second line", "文".repeat(130)));
+    let last = f.ask_plain("last");
+    let before = std::fs::read(f.ledger_path()).expect("ledger before");
+    let raw = f.ok("user_reply_requests_summary", json!({}))["groups"][0].clone();
+    assert!(raw.get("snooze").is_none());
+    assert_eq!(snooze_summary(&f)["snooze"]["pending"], 3);
+    let page = || {
+        f.ok(
+            "user_reply_requests",
+            json!({"view":"now","by":"user","web_reader":"admin","limit":1}),
+        )
+    };
+    let set = f.ok("user_snooze_set", snooze_request(&last));
+    assert_eq!(set["id"], last);
+    assert!(set["until"].is_string());
+    let next = page();
+    assert_eq!(next["events"][0]["id"], other);
+    assert_eq!(next["total"], 2);
+    let previous = f.ok(
+        "user_reply_requests",
+        json!({"view":"now","by":"user","web_reader":"admin","limit":1,"before":next["before"]}),
+    );
+    assert_eq!(previous["events"][0]["id"], first);
+    assert_eq!(previous["has_more"], false);
+    f.ok("user_snooze_set", snooze_request(&other));
+    assert_eq!(page()["events"][0]["id"], first);
+    f.ok("user_snooze_set", snooze_request(&first));
+    let row = snooze_summary(&f);
+    assert_eq!(row["pending"], 3);
+    assert_eq!(row["revision"], raw["revision"]);
+    assert_eq!(row["snooze"]["pending"], 0);
+    assert_eq!(row["snooze"]["task_count"], 0);
+    let items = row["snooze"]["items"].as_array().expect("snoozed items");
+    let item = |id: &str| items.iter().find(|i| i["id"] == id).expect("snoozed ID");
+    assert_eq!(item(&first)["preview"], "Where should the task count go?");
+    assert_eq!(
+        item(&other)["preview"]
+            .as_str()
+            .expect("preview")
+            .chars()
+            .count(),
+        120
+    );
+    assert_eq!(item(&other)["by"], "lead");
+    assert_eq!(page()["total"], 0);
+    assert_eq!(f.ok("user_reply_requests", json!({}))["total"], 3);
+    assert_eq!(
+        std::fs::read(f.ledger_path()).expect("ledger after"),
+        before
+    );
+    f.answer(&last, "answer", json!({"v":1,"text":"done"}));
+    assert_eq!(
+        snooze_summary(&f)["snooze"]["items"]
+            .as_array()
+            .expect("remaining snoozes")
+            .len(),
+        2
+    );
+    assert_eq!(
+        f.fail("user_snooze_set", snooze_request(&last)).code,
+        "snooze_conflict"
+    );
+}
+
+#[test]
+fn snooze_rejects_untrusted_or_stale_writes_and_keeps_damage_visible() {
+    let f = Fixture::new();
+    let id = f.ask_plain("first line\nmore");
+    let write = snooze_request(&id);
+    let file = f.home.root().join("state/user_snoozes.json");
+    for bad in [
+        json!({"kind":"other"}),
+        json!({"if_task_rev":1}),
+        json!({"if_until":"yesterday"}),
+        json!({"duration_seconds":null}),
+        json!({"duration_seconds":0}),
+        json!({"duration_seconds":3600}),
+        json!({"unexpected":null}),
+        json!({"by":"peer"}),
+        json!({"_cccc_web_binding":{}}),
+        json!({"web_reader":"missing"}),
+        json!({"actor_id":"lead"}),
+    ] {
+        let mut args = write.clone();
+        args.as_object_mut()
+            .expect("args")
+            .extend(bad.as_object().expect("bad fields").clone());
+        f.fail("user_snooze_set", args);
+    }
+    for key in ["by", "if_until", "duration_seconds", "web_reader"] {
+        let mut args = write.clone();
+        args.as_object_mut().expect("args").remove(key);
+        f.fail("user_snooze_set", args);
+    }
+    assert!(!file.exists());
+    let page = json!({"view":"now","by":"user","web_reader":"admin"});
+    for bad in [
+        json!({"view":"now"}),
+        json!({"by":"user","view":"later","web_reader":"admin"}),
+        json!({"by":"user","view":"now","web_reader":"missing"}),
+    ] {
+        f.fail("user_reply_requests", bad);
+    }
+    f.fail(
+        "user_reply_requests_summary",
+        json!({"by":"user","include_snoozes":null}),
+    );
+    f.fail(
+        "user_reply_requests_summary",
+        json!({"include_snoozes":true,"web_reader":"admin"}),
+    );
+    let until = f.ok("user_snooze_set", write.clone())["until"].clone();
+    assert_eq!(
+        f.fail("user_snooze_set", write.clone()).code,
+        "snooze_conflict"
+    );
+    let mut record: Value = cccc_core::fs::read_json(&file).expect("snoozes");
+    assert!(!record.to_string().contains("first line"));
+    assert_eq!(record["groups"][&f.group_id]["requests"][&id], until);
+    record["groups"][&f.group_id]["requests"][&id] = json!("2000-01-01T00:00:00Z");
+    cccc_core::fs::write_json(&file, &record).expect("expire");
+    assert_eq!(snooze_summary(&f)["snooze"]["pending"], 1);
+    assert_eq!(f.ok("user_reply_requests", page.clone())["total"], 1);
+    assert_eq!(
+        cccc_core::fs::read_json::<Value>(&file).expect("unchanged snoozes"),
+        record
+    );
+    f.ok("user_snooze_set", write.clone());
+    std::fs::write(&file, b"{").expect("damage");
+    let row = snooze_summary(&f);
+    assert_eq!(row["pending"], 1);
+    assert_eq!(row["snooze"], json!({"state":"unknown"}));
+    f.fail("user_reply_requests", page);
+    assert_eq!(f.ok("user_reply_requests", json!({}))["total"], 1);
+    f.fail("user_snooze_set", write);
+    assert_eq!(std::fs::read(&file).expect("preserve damaged bytes"), b"{");
 }

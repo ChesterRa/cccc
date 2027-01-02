@@ -28,9 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
-/// Projections hold ids, not events: the user's requests and what the user's
-/// replies name. Many Groups stay warm, so a summary across them does not
-/// rebuild each time it is polled.
+/// Projections keep IDs and small labels for open requests. Many Groups stay
+/// warm so one summary poll need not rebuild all of them.
 const CACHE_GROUPS: usize = 256;
 pub const MAX_PAGE: usize = 200;
 const CURSOR_VERSION: &str = "v1";
@@ -99,11 +98,32 @@ pub fn closes(event: &Event) -> Option<&str> {
     .filter(|id| !id.is_empty())
 }
 
+// Save the small label at ingestion. A summary must never reread a compressed
+// ledger prefix every five seconds just to label one old question.
+fn request_preview(event: &Event) -> Option<String> {
+    #[cfg(test)]
+    tests::PREVIEWS.set(tests::PREVIEWS.get() + 1);
+    use cccc_contracts::reply_question::{Stored, stored};
+    let question = stored(&event.data);
+    let text = match &question {
+        Stored::Valid(q) => &q.prompt,
+        _ => event
+            .data
+            .get("text")?
+            .as_str()?
+            .lines()
+            .find(|line| !line.trim().is_empty())?,
+    };
+    Some(crate::context::preview_text(text, 120))
+}
+
 #[derive(Clone)]
 struct OpenRequest {
     id: String,
     ts: String,
     by: String,
+    by_title: Option<String>,
+    preview: Option<String>,
     copy_shape: bool,
     chet_reply_generations: HashSet<String>,
 }
@@ -198,6 +218,14 @@ impl Projection {
                     id: event.id.clone(),
                     ts: event.ts.clone(),
                     by: event.by.clone(),
+                    by_title: event
+                        .data
+                        .get("sender_title")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned),
+                    preview: request_preview(event),
                     copy_shape: event.group_id == self.group_id
                         && crate::unattended::copy_shape(event),
                     chet_reply_generations: HashSet::new(),
@@ -341,6 +369,8 @@ pub struct OpenRequestFact {
     pub id: String,
     pub ts: String,
     pub by: String,
+    pub by_title: Option<String>,
+    pub preview: Option<String>,
     pub copy_shape: bool,
     pub after_imported_marker: bool,
     pub sender_added_before_request: bool,
@@ -378,6 +408,8 @@ pub fn summary_with_open_facts(
                 id: req.id.clone(),
                 ts: req.ts.clone(),
                 by: req.by.clone(),
+                by_title: req.by_title.clone(),
+                preview: req.preview.clone(),
                 copy_shape: req.copy_shape,
                 after_imported_marker: projection
                     .imported_marker
@@ -424,6 +456,18 @@ pub fn page(
     cursor: Option<&str>,
     limit: usize,
 ) -> Result<Page, PageError> {
+    page_matching(home, group_id, cursor, limit, |_| true)
+}
+
+/// Select before applying the page limit. A cursor still names a ledger
+/// position even after its own request is answered or snoozed.
+pub fn page_matching(
+    home: &HomeLayout,
+    group_id: &str,
+    cursor: Option<&str>,
+    limit: usize,
+    include: impl Fn(&str) -> bool,
+) -> Result<Page, PageError> {
     let cursor = cursor
         .map(str::trim)
         .filter(|cursor| !cursor.is_empty())
@@ -441,25 +485,29 @@ pub fn page(
             Some(cursor) => Some(cursor.location),
             None => None,
         };
-        let older = projection
-            .open
-            .keys()
-            .copied()
-            .filter(|location| before.is_none_or(|before| *location < before))
-            .collect::<Vec<_>>();
-        let start = older.len().saturating_sub(limit);
-        let selected = &older[start..];
-        let events = snapshot.events(selected)?;
-        let next = (start > 0)
-            .then(|| {
-                selected
-                    .first()
-                    .map(|first| Cursor::encode(snapshot, *first))
-            })
-            .flatten();
+        let mut total = 0;
+        let mut selected = Vec::with_capacity(limit);
+        let mut more = false;
+        for (&location, request) in projection.open.iter().rev() {
+            if !include(&request.id) {
+                continue;
+            }
+            total += 1;
+            if before.is_some_and(|before| location >= before) {
+                continue;
+            }
+            if selected.len() < limit {
+                selected.push(location);
+            } else {
+                more = true;
+            }
+        }
+        selected.reverse();
+        let events = snapshot.events(&selected)?;
+        let next = more.then(|| Cursor::encode(snapshot, selected[0]));
         Ok(Some(Page {
             events,
-            total: projection.open.len(),
+            total,
             next,
         }))
     })?;
@@ -651,10 +699,53 @@ mod tests {
     thread_local! {
         /// Ledger reads by this thread's projections.
         pub(super) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static PREVIEWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
     fn ids(page: &Page) -> Vec<&str> {
         page.events.iter().map(|event| event.id.as_str()).collect()
+    }
+
+    #[test]
+    fn snooze_filters_across_a_full_page_and_reuses_preview_on_poll() {
+        let f = Fixture::new();
+        let first = f.append(
+            "chat.message",
+            "worker",
+            json!({"to":["user"],"message_mode":"request_reply",
+            "text":"  visible line  \n more","question":{"v":999,"prompt":"wrong"}}),
+        );
+        for _ in 0..49 {
+            f.request("later");
+        }
+        let last = f.append(
+            "chat.message",
+            "worker",
+            json!({"to":["user"],"message_mode":"request_reply","attachments":[{}]}),
+        );
+        let only_first = page_matching(&f.home, &f.group_id, None, 50, |id| id == first.id)
+            .expect("single ready request");
+        assert_eq!(only_first.total, 1);
+        assert_eq!(ids(&only_first), [first.id.as_str()]);
+        assert!(only_first.next.is_none());
+        let rest =
+            page_matching(&f.home, &f.group_id, None, 50, |id| id != first.id).expect("ready page");
+        assert_eq!(rest.total, 50);
+        assert_eq!(rest.events.last().expect("last request").id, last.id);
+        assert!(rest.next.is_none());
+        let full = f.page(None, 50).expect("full page");
+        assert_eq!(full.total, 51);
+        assert_eq!(
+            ids(&f.page(full.next.as_deref(), 50).expect("second page")),
+            [first.id.as_str()]
+        );
+        // A poll still visits the ledger suffix, even when empty. Count
+        // actual preview construction, not calls to the projection visitor.
+        let previews = PREVIEWS.get();
+        let (_, facts) = summary_with_open_facts(&f.home, &f.group_id).expect("summary");
+        assert_eq!(facts[0].preview.as_deref(), Some("visible line"));
+        assert!(facts.last().expect("last request").preview.is_none());
+        assert_eq!(PREVIEWS.get(), previews);
     }
 
     #[test]

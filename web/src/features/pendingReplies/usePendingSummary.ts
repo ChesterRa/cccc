@@ -4,6 +4,7 @@ import {
   markMessageSeen,
   type PendingReplySummary,
 } from "../../services/api/pendingReplies";
+import { parseSnoozes, type Snoozes } from "./snooze";
 
 export type UnattendedBreakdown =
   | { state: "fresh"; needsUser: number; withChet: number; unknown: number }
@@ -24,6 +25,9 @@ export type Summary = {
   unread?: boolean;
   /** Tasks handed to the user, read on their own; absent when the daemon does not list them. */
   tasks?: UserTasks;
+  /** What was put off until later; absent when the daemon does not snooze. The fields above
+   * still count it: nowSummary leaves it out where Now is shown. */
+  snooze?: Snoozes;
 };
 
 export type UserTaskItem = {
@@ -147,7 +151,8 @@ function parseUserTasks(value: unknown): UserTasks | undefined {
 function validSummary(value: PendingReplySummary): Summary {
   // Read first and kept either way: requests that cannot be counted leave the tasks usable.
   const tasks = parseUserTasks(value.user_tasks);
-  const withTasks = tasks ? { tasks } : {};
+  const snooze = parseSnoozes(value.snooze);
+  const withTasks = { ...(tasks ? { tasks } : {}), ...(snooze ? { snooze } : {}) };
   if (
     value.state !== "fresh" ||
     !Number.isSafeInteger(value.pending) ||
@@ -174,9 +179,15 @@ function validSummary(value: PendingReplySummary): Summary {
 /** A failed read keeps the last confirmed counts of both kinds, marked stale. */
 function staleSummary(previous: Summary | undefined): Summary {
   const tasks = previous?.tasks;
-  const withTasks = tasks
-    ? { tasks: tasks.state === "unknown" ? tasks : { ...tasks, state: "stale" as const } }
-    : {};
+  const snooze = previous?.snooze;
+  const withTasks = {
+    ...(tasks
+      ? { tasks: tasks.state === "unknown" ? tasks : { ...tasks, state: "stale" as const } }
+      : {}),
+    ...(snooze
+      ? { snooze: snooze.state === "unknown" ? snooze : { ...snooze, state: "stale" as const } }
+      : {}),
+  };
   if (previous?.pending != null) return { ...previous, state: "stale", ...withTasks };
   return { ...UNKNOWN, ...withTasks };
 }
