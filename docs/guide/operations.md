@@ -213,6 +213,37 @@ Find the agent's `actor_id` in the summary and check `awaiting_count` for
 Mail still waiting. Avoid `cccc inbox` during triage. It advances the agent's
 read cursor, so the agent's next Inbox read skips the returned messages.
 
+### Many large Groups busy at once {#many-large-groups}
+
+CCCC keeps an index of recently used ledgers in memory. For each one it counts a
+weight: the larger of the ledger's size and the estimated memory of its events,
+which can be several times the ledger. With three or more large Groups busy at once,
+or two whose indexes both weigh more than 128 MiB, they can push each other out.
+Each switch then reads a whole ledger again and rebuilds its index. This takes time
+even when the operating system still has the ledger in memory, so watching disk reads
+may show nothing.
+
+To check, open a Group in the Web. In **Settings > This instance > Developer**, turn
+on **Enable developer mode**, choose **Save Developer Settings**, then choose
+**Refresh** under **Debug snapshot (this group)**. Note
+`memory.ledger_index.index_rebuilds` and `memory.ledger_index.evictions`, switch
+between those Groups a few times and refresh again. The first build of each index is
+normal, and the counters cover every Group on this instance. If both keep rising with
+each switch, set `CCCC_LEDGER_INDEX_MIB` in the environment of the daemon and restart
+CCCC.
+
+The value is a base budget in MiB. Set it to at least the total weight of those
+indexes: three ledgers of 80 MiB that weigh about 250 MiB each need 750 or more, and
+the machine should have that much memory to spare. If you don't know the weight, try
+five times the total size of the ledgers and check the counters again.
+`memory.ledger_index.budget_limit_bytes` shows the threshold in use, in bytes:
+134217728 is the default 128 MiB. It is never below the value you set and can be higher,
+because it grows with the largest index.
+
+The default is 128; a smaller or invalid value is ignored. To undo the change, remove
+the variable and restart CCCC. CCCC normally keeps up to 32 indexes, and indexes in
+use can briefly exceed that number or the threshold.
+
 ## 4) Fast Recovery Playbook
 
 ### Agent-level recovery (preferred) {#actor-level-recovery-preferred}

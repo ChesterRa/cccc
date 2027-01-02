@@ -5,7 +5,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 const MAX_ENTRIES: usize = 32;
-const MAX_SOURCE_BYTES: u64 = 128 * 1024 * 1024;
+const MIB: u64 = 1024 * 1024;
+const DEFAULT_BUDGET_MIB: u64 = 128;
+/// Raises the budget on a host where three or more large Groups are busy, or two
+/// whose indexes both weigh more than the default. The weight is the larger of the
+/// ledger's size and the estimated memory of its events. Without room for all of
+/// them, each switch between Groups reads a whole ledger again.
+const BUDGET_ENV: &str = "CCCC_LEDGER_INDEX_MIB";
 
 struct CacheEntry {
     index: Arc<RwLock<LedgerIndex>>,
@@ -194,9 +200,24 @@ impl IndexCache {
     }
 }
 
+/// The configured budget in bytes. A missing, invalid or smaller value keeps the default.
+fn budget_bytes(configured: Option<&str>) -> u64 {
+    configured
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(DEFAULT_BUDGET_MIB)
+        .max(DEFAULT_BUDGET_MIB)
+        .saturating_mul(MIB)
+}
+
 fn cache() -> &'static Mutex<IndexCache> {
     static CACHE: OnceLock<Mutex<IndexCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(IndexCache::new(MAX_ENTRIES, MAX_SOURCE_BYTES)))
+    CACHE.get_or_init(|| {
+        let configured = std::env::var(BUDGET_ENV).ok();
+        Mutex::new(IndexCache::new(
+            MAX_ENTRIES,
+            budget_bytes(configured.as_deref()),
+        ))
+    })
 }
 
 pub(super) fn entry(path: &Path, source_bytes: u64) -> Arc<RwLock<LedgerIndex>> {
@@ -253,6 +274,23 @@ pub(super) fn stats() -> Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn budget_setting_only_raises_the_default() {
+        let default = 128 * 1024 * 1024;
+        for value in [
+            None,
+            Some(""),
+            Some("lots"),
+            Some("-1"),
+            Some("0"),
+            Some("64"),
+        ] {
+            assert_eq!(budget_bytes(value), default, "{value:?}");
+        }
+        assert_eq!(budget_bytes(Some(" 8192 ")), 8192 * 1024 * 1024);
+        assert_eq!(budget_bytes(Some(&u64::MAX.to_string())), u64::MAX);
+    }
 
     #[test]
     fn evicts_least_recently_used_entries_by_count_and_weight() {
