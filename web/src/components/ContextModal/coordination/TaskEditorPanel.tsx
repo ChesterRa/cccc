@@ -262,6 +262,12 @@ export function TaskEditorPanel({
       </span>
     ) : null,
   );
+  // A wait on the user reaches Waiting for you only with the messages a member listed; the
+  // Web cannot list them, so a new task or one without them says it stays on the board.
+  const unlistedWait =
+    taskDraft.waitingOn === "user" &&
+    (taskDraft.status === "planned" || taskDraft.status === "active") &&
+    !(taskEditorMode === "edit" && selectedTask?.user_instructions?.length);
   // The board only records the owner; an agent hears about it in chat.
   const assigneeUnsaved =
     !taskGone && !!taskDraft.assignee && taskDraft.assignee !== taskDraft.base.fields.assignee;
@@ -536,6 +542,17 @@ export function TaskEditorPanel({
               className={ui.inputClass}
               disabled={locked}
             />,
+            unlistedWait ? (
+              <span
+                data-task-unlisted=""
+                className={classNames("mt-1 block text-xs", ui.mutedTextClass)}
+              >
+                {tr(
+                  "context.noUserInstructionsHint",
+                  "Not under Waiting for you: no instructions listed",
+                )}
+              </span>
+            ) : null,
           )}
           {handoffField}
           <div data-task-editor-blocked="" className="min-w-0 sm:col-span-2">

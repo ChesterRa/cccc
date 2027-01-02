@@ -578,8 +578,33 @@ fn classify_open_requests(
     })
 }
 
+fn user_task_summary(group: &GroupDoc, mut items: Vec<Value>) -> Value {
+    // Membership and titles can change without changing the cached task revision.
+    for item in &mut items {
+        let owner = item["assignee"].as_str().unwrap_or_default();
+        let target = super::user_steps::reply_target(group, owner);
+        let title = target
+            .map(|actor| actor.title.trim())
+            .filter(|title| !title.is_empty());
+        // A fallback foreman is not the assignee.
+        let assigned = target.is_some_and(|actor| actor.id == owner);
+        item["assignee_title"] = if assigned { json!(title) } else { Value::Null };
+        item["reply_target"] =
+            target.map_or(Value::Null, |actor| json!({"id": actor.id, "title": title}));
+    }
+    json!({"state":"fresh","count":items.len(),"items":items})
+}
+
 pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     require_user(request)?;
+    let include_tasks = match request.args.get("include_user_tasks") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => {
+            super::user_steps::require_user(request)?;
+            true
+        }
+        Some(_) => return Err(OpError::invalid("include_user_tasks")),
+    };
     let include_chet_breakdown = match request.args.get("include_chet_breakdown") {
         None => false,
         Some(Value::Bool(value)) => *value,
@@ -631,12 +656,22 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     } else {
         BreakdownContext::Disabled
     };
+    let contexts = include_tasks.then(|| cccc_core::context::ContextStore::new(home.clone()));
     let as_of = utc_now();
     let groups = group_ids
         .iter()
         .map(|group_id| {
             let loaded_group = store.load(group_id).map_err(|_| "group_not_found");
-            match loaded_group {
+            let user_tasks = contexts.as_ref().map(|contexts| {
+                if let (Ok(group), Ok(contexts)) = (&loaded_group, contexts)
+                    && let Ok(items) = contexts.user_task_items(group_id)
+                {
+                    user_task_summary(group, items)
+                } else {
+                    json!({"state":"unknown","count":null,"items":null})
+                }
+            });
+            let mut row = match loaded_group {
                 Err(code) => json!({
                     "group_id": group_id,
                     "state": "unknown",
@@ -728,7 +763,11 @@ pub(super) fn summary(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                         }
                     }
                 }
+            };
+            if let Some(tasks) = user_tasks {
+                row["user_tasks"] = tasks;
             }
+            row
         })
         .collect::<Vec<_>>();
     object(json!({"groups": groups, "as_of": as_of}))

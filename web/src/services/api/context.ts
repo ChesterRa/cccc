@@ -881,6 +881,7 @@ export async function sendMessage(
       client_id: clientId,
       refs: refs || [],
     }),
+    signal,
   });
 }
 

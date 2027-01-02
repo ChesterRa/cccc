@@ -78,7 +78,7 @@ as do ordinary files. The attachment area scrolls when needed and local preview
 URLs are released when a file is replaced or removed. When your browser identifies
 a folder you drop or paste into the composer, CCCC skips it and asks you to choose
 files inside it. Other files are checked against the usual attachment limits. The
-same applies when you paste into an answer to a question.
+same applies to files you paste or pick for an answer to a question or a reply to a step.
 
 While a message with attachments is uploading, a stop button appears next to
 **Send**. It ends the wait and keeps your draft: it returns to an empty composer,
@@ -183,13 +183,15 @@ sheet with the same choices and access rules; message area width is offered only
 Message identities, recipients, references, timestamps and actions follow the text-size preference.
 **‘Waiting for you’ indicators** under Appearance hides the **Waiting for you** entry and the
 sidebar counts, including the archived Groups' total and the count on the phone's sidebar button.
+Steps handed to you are then listed nowhere, so **Mark this step done** is not offered either.
 Those requests then read as ordinary messages. Use **Reply** on a request without a question.
 A question keeps its choices so you can answer in place, without the Waiting for you frame.
 An answer already being sent keeps its form until it is confirmed, so it can be retried.
 A question's options can take a note: after you choose one, **+ Add a note (optional)** beside
 **Send answer** opens a box, and the requester receives your choice and your words in one reply.
 A blank note sends the choice alone; **Other** keeps its own box, and switching between them keeps
-what you wrote in each. When a member is removed, the Group closes the unanswered parts of the
+what you wrote in each. **Attach file** beside either box adds files to the answer, also on a phone,
+where pasting a file is seldom possible. When a member is removed, the Group closes the unanswered parts of the
 requests it sent there; a question for you shows that the requester was removed, and a request to
 another member shows it as cancelled. A question left waiting by an earlier removal, whose requester
 is no longer in the Group, offers **Close**. Browser
@@ -552,6 +554,45 @@ drawer. Each Group's count is part of its button. Select the button to open the 
 Answer in the list or choose **Show in chat** for context. Requests and their answers
 also appear in the conversation under **All**.
 
+Below each Group's requests, steps that members hand to you show the task's ID, title and
+assignee. Choose **Task details** beside the title, even on a collapsed row, to open the task
+in its Group. When you close the details, you stay in that Group.
+
+Expand the row to read the instructions with their commands and attachments. If they fail to
+load, choose **Retry** beside the error. Below **Mark this step done**, **Follow-up** shows
+up to 20 of the latest messages you sent or received after the last instruction. It includes
+messages with the task's reference and replies in those threads. It also includes replies to
+the current instructions, even if the member sent them before the task had a number.
+Mentioning the task in the text alone does not add a message to the list.
+**Follow-up** updates when you expand the row and after you send. Use its refresh button to see
+a new reply. **View conversation** opens the task's conversation in its Group, addressed to the member
+a reply goes to unless a draft is already waiting there.
+
+To ask about the step, report back or send a screenshot, write in the box under **To** and the
+member's name, add files with **Attach file** or by pasting, and choose **Send** or use the
+composer's send key. The message goes to the member who owns the task, or to the foreman when no
+member does, as an ordinary message that names the task. Sending does not mark the step done, and the
+task stays in the list. If a check finds that the recipient has changed while you write, the box
+says who the reply goes to now, and you choose **Confirm** before you can send to them; your draft
+stays. When no member owns the task and the Group has no foreman to take it, the box says so and
+keeps what you wrote. If the page cannot confirm a send, **Retry** sends the same message again,
+without sending it twice.
+
+After doing the step, choose **Mark this step done** just below the instructions. This removes
+the step from the list and leaves the task open on the task board; replying about the step, in
+the box or in chat, does not remove it. CCCC tries to notify the member
+who carries it on, or the foreman when no member owns the task. The button stays off while the box
+holds words or files, or while a send is unconfirmed. Send or clear your draft first.
+The page tells you if no member could be notified or if the Group is paused or stopped and no
+member was woken. Sending from the box resumes a paused or stopped Group and re-enables the member
+it goes to.
+
+You can mark the step done only after all instructions for the current task version have been
+shown. If you see **Instructions missing**, you cannot mark the step done. Use the box to ask
+the member to send the instructions again. A task that waits on you without listed messages
+stays only on the task board, where its waiting tag shows a crossed-out eye. The tag's tip and
+the task's details say why.
+
 In both views, the question appears above its explanation. Long explanations
 start expanded. When space allows, a short question stays in view while you
 scroll through the explanation before answering. Select **Background** to
@@ -612,8 +653,9 @@ only that task's messages. The filters make way for a bar that names
 the task, counts its messages and offers **Task details** and **Exit**; you can also press
 Escape outside a field, dialog or menu. The
 view holds messages that carry a reference to the task, messages whose text names its ID as a
-whole word (`T98` does not match `T981`), and their direct and indirect replies, found across the
-Group's whole history through messages the chat shows. Earlier messages that a task message
+whole word (`T98` does not match `T981`), the task's current instructions for you, and direct and
+indirect replies to all of these. CCCC follows replies across the Group's whole history through
+messages the chat shows. Earlier messages that a task message
 answers appear as context when they are found or loaded; when one is missing, the bar says some
 context is not loaded. A copy from another Group can appear as a reply or as context but does not
 join by task ID or reference, since every Group numbers its tasks from `T001`. While the view is
@@ -2246,7 +2288,9 @@ Browser settings and operating-system notification permissions also affect deliv
 
 Notifications are for new messages explicitly addressed to the user. Requests
 already waiting when notifications are enabled remain in **Waiting for you**;
-they are not sent again. Events written while the Web service is stopped are
+they are not sent again. With **Only when a reply is requested**, the messages
+that hand you a step are ordinary messages and are not sent; find those steps
+under **Waiting for you**. Events written while the Web service is stopped are
 not replayed; a sender restart or handover can also leave a gap. During a
 temporary push-service failure, up to 10 unanswered
 requests per browser are retried while the service runs; older requests may

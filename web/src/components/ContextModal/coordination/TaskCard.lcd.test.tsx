@@ -47,6 +47,21 @@ function render(task: Task, searchQuery = "", handlers: Partial<Record<string, (
   return host.querySelector<HTMLElement>("[data-task-row]")!;
 }
 
+it("says on the waiting tag when a task waiting on the user is not under Waiting for you", () => {
+  const hint = "Not under Waiting for you: no instructions listed";
+  const tag = (task: Task) =>
+    render(task).querySelector<HTMLElement>('[data-task-note="waiting-user"]');
+  const waiting: Task = { id: "T7", title: "Push the SDK", status: "active", waiting_on: "user" };
+  // No listed messages: the eye-off icon, named for screen readers, and the tip on the tag.
+  const unlisted = tag(waiting);
+  expect(unlisted?.title).toBe(hint);
+  expect(unlisted?.querySelector('svg[role="img"]')?.getAttribute("aria-label")).toBe(hint);
+  // Listed: the plain tag, as before.
+  const listed = tag({ ...waiting, user_instructions: ["a".repeat(32)] });
+  expect(listed?.title).toBe("");
+  expect(listed?.querySelector("svg")).toBeNull();
+});
+
 it("marks a match in the whole title and quotes nothing the row already shows", () => {
   const task: Task = {
     id: "T7",

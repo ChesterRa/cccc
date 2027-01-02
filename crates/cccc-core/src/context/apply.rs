@@ -31,6 +31,18 @@ pub fn apply_all(
             apply_one(document, name, operation, by)?;
         }
         if let Some(tasks) = tasks {
+            if change.get("replayed").is_none()
+                && let Some(id) = change
+                    .get("task_id")
+                    .or_else(|| operation.get("task_id"))
+                    .and_then(Value::as_str)
+                && let Some(task) = document
+                    .tasks
+                    .iter_mut()
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(id.trim()))
+            {
+                super::user_steps::apply(task, operation)?;
+            }
             super::task_revision::advance(&tasks, &mut document.tasks)?;
         }
         changes.push(change);

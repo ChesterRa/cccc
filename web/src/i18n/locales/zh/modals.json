@@ -509,6 +509,7 @@
     "waitingOnActor": "等待智能体",
     "waitingOnExternal": "等待外部",
     "waitingUser": "等待用户",
+    "noUserInstructionsHint": "不在「等你处理」里：没挂说明",
     "workingStance": "执行姿态",
     "whatChanged": "发生了什么变化",
     "executionNow": "最近报告",

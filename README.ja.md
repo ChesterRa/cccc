@@ -31,7 +31,7 @@
 ## CCCC で得られるもの
 
 - **もうひとつの目。** メーカーの違うエージェントがひとつのチャットで作業し、互いに確かめます。だれが何を確かめ、何を見つけたかが見えます。
-- **あなたの返事が要るものは、ひとところに。** 回答を求める依頼は **あなたの回答待ち** に集まり、パソコンでもスマートフォンでも答えられます。
+- **あなたの対応が要るものは、ひとところに。** 回答を求める依頼と、あなたに任された作業の手順は **あなたの対応待ち** に集まり、パソコンでもスマートフォンでも対応できます。
 - **留守の間は、Chet が答えます。** **無人対応** をオンにすると、どのグループからでも、あなた宛ての新しいメッセージが Chet にも届きます。Chet はすべてのグループで共用するアシスタントで、決められることは代わりに決めます。[Chet の回答はそのまま確定し、判断を誤ることもあります（英語の説明）](https://chesterra.github.io/cccc/guide/web-ui#unattended-mode)。
 - **いまお使いのエージェントのまま。** Claude Code、Codex、GitHub Copilot、OpenCode、Kimi Code、Grok Build、Antigravity、Qoder、Cline、Amp と、[ほか 10 種のコマンドラインエージェント](https://chesterra.github.io/cccc/guide/runtimes)を、ご自身のアカウントで使えます。すでに開いている Claude Code、Codex、Pi、OMP、OpenCode のセッションも参加できます。
 - **あとから確かめられる記録。** メッセージ、タスク、添付ファイルはグループに残り、再起動しても消えません。どの依頼に返事が来たかも見えます。
@@ -90,7 +90,7 @@ cccc send "Read only. Pick one small improvement. Ask implementer to challenge i
 
 ドキュメントサイトは主に英語です。
 
-- [Web UI ガイド](https://chesterra.github.io/cccc/guide/web-ui)：メッセージ、あなたの回答待ち、Chet、通知、リモートアクセス、セキュリティ
+- [Web UI ガイド](https://chesterra.github.io/cccc/guide/web-ui)：メッセージ、あなたの対応待ち、Chet、通知、リモートアクセス、セキュリティ
 - [ユースケース](https://chesterra.github.io/cccc/guide/use-cases)と[ベストプラクティス](https://chesterra.github.io/cccc/guide/best-practices)
 - [IM ブリッジ](https://chesterra.github.io/cccc/guide/im-bridge/)と [CCCC Connect](https://chesterra.github.io/cccc/guide/connect)
 - [CLI リファレンス](https://chesterra.github.io/cccc/reference/cli)と[アーキテクチャ](https://chesterra.github.io/cccc/reference/architecture)（MCP ツールを含む）

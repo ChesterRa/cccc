@@ -1,5 +1,5 @@
 use cccc_contracts::{DaemonRequest, Event};
-use cccc_core::{HomeLayout, ledger};
+use cccc_core::{HomeLayout, context::ContextStore, ledger};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -26,14 +26,14 @@ pub fn tail(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
 pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     let path = ledger_path(home, request)?;
     let include_task_replies = boolean_filter(request, "include_task_replies")?;
-    let query = Query {
+    let mut query = Query {
         kind: kind(request, "all"),
         text: string_arg(request, "q").unwrap_or_default(),
         task_id: task_filter(request)?,
         by: string_arg(request, "by").unwrap_or_default(),
         by_any: sender_ids(request)?,
         has_attachments: boolean_filter(request, "has_attachments")?,
-        include_task_replies,
+        task_replies: None,
         recipient: recipient(request)?,
         since: timestamp(request, "since_ts")?,
         until: timestamp(request, "until_ts")?,
@@ -61,6 +61,17 @@ pub fn search(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             "invalid_args",
             "since_ts must not be later than until_ts",
         ));
+    }
+    if include_task_replies && let Some(id) = &query.task_id {
+        // Release the context lock before inspecting the ledger.
+        let group_id = required_arg(request, "group_id")?;
+        let instructions = ContextStore::new(home.clone())
+            .and_then(|store| store.task_instruction_ids(&group_id, id))
+            .map_err(OpError::io)?;
+        query.task_replies = Some(TaskReplies {
+            group_id,
+            instructions,
+        });
     }
     let page = ledger::inspect(&path, |events, positions| page(events, positions, query))
         .map_err(OpError::io)??;
@@ -162,12 +173,17 @@ impl Kind {
     }
 }
 
+struct TaskReplies {
+    group_id: String,
+    instructions: Vec<String>,
+}
+
 #[derive(Default)]
 struct Query {
     kind: Kind,
     text: String,
     task_id: Option<String>,
-    include_task_replies: bool,
+    task_replies: Option<TaskReplies>,
     by: String,
     by_any: HashSet<String>,
     has_attachments: bool,
@@ -193,8 +209,21 @@ fn page(
         .map_or(0, |index| index.saturating_add(1));
     let end = cursor(events, positions, query.before.as_deref())?.unwrap_or(events.len());
     let range = start.min(end)..end;
-    let mut membership = if query.include_task_replies {
-        vec![None; end]
+    let mut membership = if let Some(task) = &query.task_replies {
+        // Instructions can predate the task number. Seed its visible roots
+        // even before 'after', where replies on this page can still reach them.
+        let mut known = vec![None; end];
+        for id in &task.instructions {
+            if let Some(&index) = positions.get(id)
+                && index < end
+                && events[index].group_id == task.group_id
+                && visible_in_conversation(&events[index])
+                && super::user_steps::ordinary(&events[index])
+            {
+                known[index] = Some(true);
+            }
+        }
+        known
     } else {
         Vec::new()
     };
@@ -222,7 +251,7 @@ fn page(
             })
             && matches_time(event, query.since, query.until)
             && query.task_id.as_deref().is_none_or(|task_id| {
-                if query.include_task_replies {
+                if query.task_replies.is_some() {
                     in_task_conversation(
                         events,
                         positions,

@@ -2,7 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "r
 import { useComposerStore } from "../../stores/useComposerStore";
 import { beginPendingPageWork, usePendingPageWork } from "../../stores/usePendingPageWork";
 import { PendingSummaryContext } from "./context";
-import { createPendingReplyStore, hasUnsentReplyDraft, PendingReplyStoreContext } from "./store";
+import {
+  createPendingReplyStore,
+  hasUnsentReplyDraft,
+  hasUnsentStepDraft,
+  PendingReplyStoreContext,
+  stepKey,
+} from "./store";
 import { usePendingSummary } from "./usePendingSummary";
 
 /** State is scoped to the authenticated app, not persisted in the browser. */
@@ -25,7 +31,10 @@ export function PendingReplyProvider({
   // Drafts and what was read outlive a virtual row, but never the page credential.
   useLayoutEffect(() => {
     if (!enabled || denied) return;
-    const hasUnsentReply = () => hasUnsentReplyDraft(store.getState().entries);
+    const hasUnsentReply = () => {
+      const { entries, steps } = store.getState();
+      return hasUnsentReplyDraft(entries) || hasUnsentStepDraft(steps);
+    };
     usePendingPageWork.setState({ hasUnsentReply });
     const unsubscribe = useComposerStore.subscribe((next, previous) => {
       if (next.personEpoch === previous.personEpoch) return;
@@ -44,7 +53,9 @@ export function PendingReplyProvider({
     if (!embedded || !enabled || denied) return;
     let release: (() => void) | undefined;
     const sync = () => {
-      if (hasUnsentReplyDraft(store.getState().entries)) release ??= beginPendingPageWork();
+      const { entries, steps } = store.getState();
+      if (hasUnsentReplyDraft(entries) || hasUnsentStepDraft(steps))
+        release ??= beginPendingPageWork();
       else {
         release?.();
         release = undefined;
@@ -61,6 +72,17 @@ export function PendingReplyProvider({
     if (enabled && !denied) store.getState().retainGroups(JSON.parse(key) as string[]);
     else store.getState().clearAll();
   }, [denied, enabled, key, store]);
+  // A step that left its Group's fresh list takes its unsent reply with it.
+  useEffect(() => {
+    const listedGroups: string[] = [];
+    const listed: string[] = [];
+    for (const [groupId, summary] of Object.entries(summaries)) {
+      if (summary.tasks?.state !== "fresh") continue;
+      listedGroups.push(groupId);
+      for (const item of summary.tasks.items) listed.push(stepKey(groupId, item.taskId));
+    }
+    if (listedGroups.length) store.getState().retainSteps(listedGroups, listed);
+  }, [store, summaries]);
   useEffect(() => () => store.getState().clearAll(), [store]);
   return (
     <PendingReplyStoreContext.Provider value={enabled && !denied ? store : null}>

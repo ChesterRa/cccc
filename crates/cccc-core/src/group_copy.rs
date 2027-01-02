@@ -248,6 +248,7 @@ pub fn import(
     sanitize_import_profiles(store, &mut group)?;
     let mut files = package.files;
     strip_local_constraint_links(&mut files)?;
+    strip_user_instructions(&mut files)?;
     let identity_changes = source_group_id != final_group_id || old_scope != group.active_scope_key;
     // Outer ZIP entries have already been expanded into memory. Charge each
     // nested gzip member's decoded bytes to that same total as well.
@@ -583,6 +584,33 @@ fn collect_dir(
                 return Err(io::Error::other("group copy exceeds 2 GiB"));
             }
             output.insert(relative, fs::read(path)?);
+        }
+    }
+    Ok(())
+}
+
+// A copied Group keeps its task history, not an instruction to perform the
+// same external action a second time. Preserve untouched task bytes.
+fn strip_user_instructions(files: &mut HashMap<String, Vec<u8>>) -> io::Result<()> {
+    for (name, bytes) in files {
+        let parts: Vec<_> = name.split('/').collect();
+        if let [context, tasks, file] = parts.as_slice()
+            && context.eq_ignore_ascii_case("context")
+            && tasks.eq_ignore_ascii_case("tasks")
+            && file.to_ascii_lowercase().ends_with(".yaml")
+            && crate::context::is_task_id(&file[..file.len() - 5].to_ascii_uppercase())
+        {
+            let mut task: serde_json::Value =
+                serde_yaml::from_slice(bytes).map_err(io::Error::other)?;
+            if task
+                .as_object_mut()
+                .and_then(|row| row.remove("user_instructions"))
+                .is_some()
+            {
+                *bytes = serde_yaml::to_string(&task)
+                    .map_err(io::Error::other)?
+                    .into_bytes();
+            }
         }
     }
     Ok(())

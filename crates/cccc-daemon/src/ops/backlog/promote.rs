@@ -82,6 +82,7 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 )
         })
     });
+    let mut warnings = None;
     let (task_id, reused) = if let Some(task) = existing {
         (
             task.get("id")
@@ -94,6 +95,7 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         context_request.args.insert("dry_run".into(), json!(false));
         let result = super::super::context::sync(home, &context_request)
             .map_err(|error| partial(error, applied.clone()))?;
+        warnings = result.get("task_warnings").cloned();
         let id = result
             .get("changes")
             .and_then(Value::as_array)
@@ -108,6 +110,9 @@ pub(super) fn run(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         (id.to_owned(), false)
     };
     let mut result = state::snapshot(home, &group).map_err(|e| partial(e, applied))?;
+    if let Some(warnings) = warnings {
+        result.insert("task_warnings".into(), warnings);
+    }
     result.insert("entry_id".into(), json!(identified.entry_id));
     result.insert("task_id".into(), json!(task_id));
     result.insert("reused".into(), json!(reused));

@@ -22,6 +22,18 @@ describe("normalizeTaskTree", () => {
     ]);
   });
 
+  it("keeps the listed instructions in order, and adds none to a task without them", () => {
+    const listed = normalizeTaskTree({
+      id: "T004",
+      waiting_on: "user",
+      user_instructions: ["b".repeat(32), "a".repeat(32)],
+    });
+    expect(listed?.user_instructions).toEqual(["b".repeat(32), "a".repeat(32)]);
+    expect(normalizeTaskTree({ id: "T005", waiting_on: "user" })?.user_instructions).toBe(
+      undefined,
+    );
+  });
+
   it("keeps each task's safe revision, including the legacy zero revision", () => {
     const task = normalizeTaskTree({
       id: "T001",

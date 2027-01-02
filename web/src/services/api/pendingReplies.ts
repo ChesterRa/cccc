@@ -9,6 +9,24 @@ export type PendingReplyUnattended = {
   unknown: number | null;
 };
 
+/** A task a member handed to the user: its step is ready and its instructions are listed. */
+export type PendingUserTaskItem = {
+  task_id: string;
+  title: string;
+  assignee: string | null;
+  /** The assignee's title while it is a member with one; null otherwise. */
+  assignee_title?: string | null;
+  rev: number;
+  /** Full event IDs of the messages that tell the user what to do, in order. */
+  user_instructions: string[];
+  /** Who a reply from the inbox goes to: the member the done notice would go to; null if none. */
+  reply_target?: { id: string; title: string | null } | null;
+};
+
+export type PendingUserTasks =
+  | { state: "fresh"; count: number; items: PendingUserTaskItem[] }
+  | { state: "unknown"; count: null; items: null };
+
 export type PendingReplySummary = {
   group_id: string;
   state: "fresh" | "unknown";
@@ -20,6 +38,9 @@ export type PendingReplySummary = {
   new_message_id?: string | null;
   as_of?: string;
   error?: unknown;
+  /** Read on its own: its failure leaves the requests above as they are. Absent from a daemon
+   * that does not list tasks. */
+  user_tasks?: PendingUserTasks;
 };
 
 export type PendingReplyPage = {
@@ -88,4 +109,47 @@ export async function answerPendingReply(
   form.append("answer", JSON.stringify(answer));
   for (const file of files) form.append("files", file);
   return apiForm<{ event: LedgerEvent; duplicate?: boolean }>(`${base}/answer_upload`, form, init);
+}
+
+export type UserStepDoneResult = {
+  task_id: string;
+  rev: number;
+  /** recorded: a notice went into the ledger for the member who carries on; failed: none did. */
+  notification: "recorded" | "failed";
+};
+
+// A mark that never answers must not hold the row: after this the list read again decides.
+const STEP_DONE_TIMEOUT_MS = 10_000;
+
+/**
+ * Marks the user's step on a task done, for the revision whose instructions were shown. Only the
+ * receipt for this task, at a later revision, with a known notice result, counts as marked: an
+ * empty or foreign answer says nothing about the step, and the list read again decides.
+ */
+export async function markUserStepDone(
+  groupId: string,
+  taskId: string,
+  taskRev: number,
+): Promise<ApiResponse<UserStepDoneResult>> {
+  const response = await apiJson<UserStepDoneResult>(
+    `/api/v1/groups/${encodeURIComponent(groupId)}/tasks/${encodeURIComponent(taskId)}/user-step-done`,
+    {
+      method: "POST",
+      body: JSON.stringify({ if_task_rev: taskRev }),
+      signal: AbortSignal.timeout(STEP_DONE_TIMEOUT_MS),
+    },
+  );
+  if (!response.ok) return response;
+  const receipt = response.result as Partial<UserStepDoneResult> | null | undefined;
+  const rev = receipt?.rev;
+  return receipt?.task_id === taskId &&
+    typeof rev === "number" &&
+    Number.isInteger(rev) &&
+    rev > taskRev &&
+    (receipt.notification === "recorded" || receipt.notification === "failed")
+    ? response
+    : {
+        ok: false,
+        error: { code: "unconfirmed_receipt", message: "The answer does not confirm this step." },
+      };
 }

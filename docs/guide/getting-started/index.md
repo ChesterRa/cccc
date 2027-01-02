@@ -84,8 +84,8 @@ with a project that you can restore, for example one in Git. See
   <figcaption>Codex clicks the new button twice and finds a double refund. Real interface, example conversation.</figcaption>
 </figure>
 
-When an agent asks for your reply, the request waits under **Waiting for you** at the top of the
-sidebar.
+When an agent asks for your reply or hands you a step, it waits under **Waiting for you** at the top
+of the sidebar.
 
 **Something is not working?** `cccc doctor` shows which agents CCCC can find and what is wrong with
 the installation, and the [FAQ](../faq) covers the common cases. If you are still stuck, tell us on

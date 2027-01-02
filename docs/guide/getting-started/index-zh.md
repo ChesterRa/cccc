@@ -66,7 +66,7 @@ CCCC 启动的智能体，多数可以不逐次问你，直接改文件、跑命
   <figcaption>Codex 连点两下新按钮，发现会重复退款。界面是真的，对话是示例。</figcaption>
 </figure>
 
-智能体要你答复的时候，会排在侧边栏最上面的**待你答复**里。
+智能体要你答复、或把一步交给你办的时候，会排在侧边栏最上面的**等你处理**里。
 
 **不对劲？** `cccc doctor` 会告诉你找到了哪些智能体、安装哪里有问题；常见的情况在 [FAQ](../faq)（英文）。还是不行，就到 [GitHub](https://github.com/ChesterRa/cccc/issues) 或 [Discord](https://discord.gg/yeXCRxBjKj) 告诉我们。
 

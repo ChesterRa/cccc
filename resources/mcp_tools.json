@@ -2504,7 +2504,7 @@
   },
   {
     "name": "cccc_task",
-    "description": "Shared task board the user and teammates see; it survives restarts. Use it for requests and commitments with several steps, coordination or follow-up: one task per coherent piece of work, routine steps in its checklist. list returns planned and active tasks as one row each, with counts per status; pass task_id to read one in full. Its subtasks come as rows: read each by its own task_id; include_parent adds the parent, not siblings. Use move for status alone, or update with status to change other fields as well. On update, notes and checklist replace the whole field: edit the complete current value and send it with its rev as if_task_rev; after task_conflict, read again. source links the backlog entry a task works on; the entry stays in the file.",
+    "description": "Shared task board the user and teammates see; it survives restarts. Use it for requests and commitments with several steps, coordination or follow-up: one task per coherent piece of work, routine steps in its checklist. list returns planned and active tasks as one row each, with counts per status; pass task_id to read one in full. Its subtasks come as rows: read each by its own task_id; include_parent adds the parent, not siblings. Use move for status alone, or update with status to change other fields as well. On update, notes and checklist replace the whole field: edit the complete current value and send it with its rev as if_task_rev; after task_conflict, read again. source links the backlog entry a task works on; the entry stays in the file. To hand the user a step, send them the instructions, set waiting_on=user and list that message's event ID in user_instructions. When the step is ready, the user can mark it done under Waiting for you. CCCC tries to notify the assigned member or, if no member owns the task, the foreman. The IDs are cleared when the wait ends. When you correct the steps, list the new message instead. For questions, use request_reply.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2637,6 +2637,13 @@
             "external"
           ],
           "description": "user: the next step needs the user; this notifies no one, so tell them in a message. external (outside the Group) and actor (another member) count as blocked. When the wait ends, usually set none."
+        },
+        "user_instructions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "With waiting_on=user, list in order the event IDs of ordinary messages sent to the user in this Group, excluding questions."
         },
         "handoff_to": {
           "type": "string",

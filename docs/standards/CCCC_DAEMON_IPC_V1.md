@@ -7458,8 +7458,13 @@ filters are incompatible and return `invalid_args`. Cursors, page size and
 status options still apply. A missing, null or false option keeps exact
 matching. Other non-boolean values return `invalid_args`.
 
-In this mode a page includes visible direct matches and their visible
-replies at any depth. Each step MUST follow `data.reply_to` to an earlier
+In this mode a page includes visible direct matches, the task's current
+visible instructions and visible replies to either at any depth. An open
+task waiting on the user can list ordinary messages to the user in this
+Group in `user_instructions`. These messages count even when they predate
+the task ID or the task has open dependencies. Each query uses the current
+list. A replaced or cleared instruction can still match by the other rules.
+Each step MUST follow `data.reply_to` to an earlier
 chat message in this Group. Resolve parents across page boundaries before
 applying the limit. A missing or hidden parent breaks the chain. A visible
 message can still match directly. An inbound copy can join by replying
@@ -7474,8 +7479,8 @@ trimmed `src_group_id` is absent or empty and `dst_group_id` is nonempty.
 
 Each page MUST return `include_task_replies: true` only when this mode was
 applied, even on an empty page, and omit the field otherwise. Only a page
-with that marker confirms task membership for a reply that does not itself
-name the task. Older daemons can ignore unknown search arguments.
+with that marker confirms task membership for an instruction or reply that
+does not itself name the task. Older daemons can ignore unknown search arguments.
 
 Timestamp bounds compare
 instants (including offsets), not timestamp strings. Invalid or blank filter
@@ -8334,6 +8339,15 @@ Result:
 
 #### `tracked_send`
 
+For an open task waiting on the user without instructions, a new ordinary
+message sent to the user alone supplies its own event ID as the instruction.
+The second write uses the task revision from before the send. Its result is
+`instructions_attached: true | false`. A lost race leaves the message sent
+and does not overwrite the intervening edit. A replayed send does not reattach
+anything. If a new wait lacks instructions and no attachment was attempted,
+`task_warnings` follows the Context result rules. Both this operation and
+`backlog_promote` return any such warnings at the top level of the result.
+
 Create a durable task and send one linked visible delegation message. This is an
 explicit composite write; the daemon MUST NOT infer it from arbitrary chat text.
 
@@ -8662,6 +8676,7 @@ Args:
   by?: "user"
   group_ids?: string[]            // omitted: every Group
   include_chet_breakdown?: boolean // admin/unbound user only; default false
+  include_user_tasks?: boolean     // explicit unbound by:"user" only, default false
   web_reader?: string             // private Web, derived from the authenticated principal
 }
 ```
@@ -8696,6 +8711,45 @@ Result:
   )[]
 }
 ```
+
+With `include_user_tasks: true`, **each** row above, including a row with
+unknown reply state, additionally has an independent `user_tasks` field:
+
+```ts
+type UserTasks =
+  | { state: "fresh", count: number, items: Array<{
+      task_id: string, title: string, assignee: string | null,
+      assignee_title: string | null, rev: number, user_instructions: string[],
+      reply_target?: { id: string, title: string | null } | null
+    }> }
+  | { state: "unknown", count: null, items: null }
+```
+
+The Web route `GET /api/v1/reply-requests/summary` requests this field within
+the principal's Groups. The TUI and push sender omit the option. Items are
+open tasks waiting on the user with instructions and no open dependencies.
+The list covers all matching tasks in that Group. It carries ordered event IDs,
+not message text. Read the messages separately when expanding a task.
+`assignee_title` is the current member's title or null when the assignee
+is not a current member or has no title. A rename can change this label
+without changing the task revision. Use `assignee` for identity.
+
+`reply_target` names the member to address when writing about this step.
+It uses the same rule as the notice for `user_task_step_done`: the assigned
+Group member, or the unique enabled foreman if the task has no member
+assignee (including when assigned to the user). The title is null if blank.
+The target itself is null if neither is available. Older daemons can omit
+the field. Resolve it from current membership on each read, even when the
+task revision is unchanged.
+
+Send a normal `send` message to the target's explicit ID with a `task_ref`
+in the same Group. Do not default to an empty recipient list or use an
+instruction as the reply parent. Sending the message does not mark the
+step done.
+
+An unreadable task snapshot never erases the reply count, and vice versa.
+Task counts are separate from `pending`, `revision` and all Chet counts.
+A missing field means that task reporting was not requested or is unsupported.
 
 Each Group is computed from its current ledger when queried, using the same
 incremental projection as `user_reply_requests`; polling reads only what was
@@ -9435,6 +9489,7 @@ Result:
   version: string
   constraints_rev?: number
   task_revisions?: Record<string, number>
+  task_warnings?: Array<{ task_id: string, code: "user_instructions_missing", message: string }>
   still_open?: {
     parent: { id: string; assignee: string | null; waiting_on: string } | null
     my_active_sample: Array<{ id: string; waiting_on: string }>
@@ -9485,6 +9540,32 @@ MCP `cccc_task` rejects `action="move"` with any task edit field
 `type` alias for `task_type`) as `invalid_args` before dispatch or remote
 forwarding. This includes an explicit null or empty value. Use
 `action="update"` with `status` to apply edits and the move in one batch.
+
+#### `user_task_step_done`
+
+Only an unbound user may submit this operation. Args are
+`{group_id, task_id, by: "user", if_task_rev: number}`. The Web route
+`POST /api/v1/groups/{group_id}/tasks/{task_id}/user-step-done` takes
+`{"if_task_rev":10}` and supplies the user identity. Scope, read-only and
+cookie write protections apply. A member or Chet cannot confirm for the user.
+
+Under the Context lock check the revision and the same readiness conditions
+as in `user_reply_requests_summary`, including the current dependencies.
+A missing task returns `task_not_found`. A stale revision returns the usual
+`task_conflict`. A matching revision that is no longer ready returns
+`user_task_step_conflict` with `details: {task_id, reason: "not_ready"}`.
+Both conflicts use HTTP 409. Reload before deciding what to do.
+
+On success set `waiting_on` to `none`, clear the instruction references,
+keep the task status, and emit `context.sync`. Return the committed revision
+in `{task_id, rev, notification: "recorded" | "failed"}`. Attempt one
+internal `system.notify` addressed to the assignee, or to the current
+foreman for an unassigned task, an absent member or a task assigned to
+the user. Never broadcast, wake a stopped Group, or post a message as the
+user. `recorded` means the notice was appended, not that anyone read it.
+If no target is available or that append fails, the step stays marked and
+the response is HTTP 200 with `notification: "failed"`. A duplicate click
+cannot advance the revision again or send another notice.
 
 #### `task_list`
 

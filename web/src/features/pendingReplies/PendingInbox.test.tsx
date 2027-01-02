@@ -98,6 +98,8 @@ async function render(
             onOpenSidebar={() => {}}
             onOpenGroup={(groupId) => openedGroups.push(groupId)}
             onOpenMessage={(groupId, eventId) => opened.push([groupId, eventId])}
+            onOpenTaskDetails={() => {}}
+            onViewTaskConversation={() => {}}
           />
         </PendingSummaryContext.Provider>
       </PendingReplyStoreContext.Provider>,

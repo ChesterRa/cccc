@@ -809,6 +809,9 @@ export type Task = {
   /** Read-only dependencies not yet completed, including missing task IDs. */
   open_blocked_by?: string[];
   waiting_on?: TaskWaitingOn | null;
+  /** While waiting on the user: the messages that say what to do, in order. Members set it;
+   * the Web only shows it. */
+  user_instructions?: string[];
   handoff_to?: string | null;
   task_type?: string | null;
   notes?: string | null;

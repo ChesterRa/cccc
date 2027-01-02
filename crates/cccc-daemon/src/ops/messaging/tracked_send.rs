@@ -1,13 +1,20 @@
+use super::super::user_steps;
 use cccc_contracts::{ActorRole, DaemonRequest, Event};
 use cccc_core::context::{ContextDoc, ContextStore};
-use cccc_core::{HomeLayout, actors, ledger};
+use cccc_core::{HomeLayout, actors};
 use serde_json::{Map, Value, json};
 
-use crate::dispatch::{
-    OpError, OpResult, first_non_blank_arg, object, required_arg, store, string_arg,
-};
+use crate::dispatch::{OpError, OpResult, first_non_blank_arg, object, required_arg, string_arg};
 
 pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
+    send_tracked(home, request, super::send_local_session)
+}
+
+fn send_tracked(
+    home: &HomeLayout,
+    request: &DaemonRequest,
+    send: impl FnOnce(&HomeLayout, &DaemonRequest) -> OpResult,
+) -> OpResult {
     super::reject_host_provenance(&request.args)?;
     let group_id = required_arg(request, "group_id")?.trim().to_owned();
     let by = first_non_blank_arg(request, &["by"]).unwrap_or_else(|| "user".into());
@@ -110,7 +117,7 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         let result = contexts
             .sync(&group_id, &[operation], None, &by, false)
             .map_err(OpError::invalid)?;
-        append_context_event(home, &group_id, &by, &result)?;
+        super::super::context::append_sync(home, &group_id, &by, &result)?;
         let task = if client_id.is_empty() {
             result.context.tasks.last()
         } else {
@@ -147,7 +154,7 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     refs.push(task_ref.clone());
     forwarded.args.insert("refs".into(), Value::Array(refs));
 
-    match super::send(home, &forwarded, "chat.message") {
+    let mut result = match send(home, &forwarded) {
         Ok(mut sent) => {
             let event = sent.remove("event").unwrap_or(Value::Null);
             let mut result = object(json!({
@@ -180,7 +187,48 @@ pub(super) fn handle(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
             "message_error":{"code":error.code,"message":error.message,"details":error.details},
             "recovered_from_partial_failure":false,
         })),
+    }?;
+    if user_steps::missing(&task) {
+        // The event ID does not exist when we create the task. A delivered
+        // message stays delivered if a concurrent edit wins the second write.
+        let sent = result
+            .get("event")
+            .and_then(|v| serde_json::from_value::<Event>(v.clone()).ok());
+        if let Some(event) =
+            sent.filter(|e| user_steps::ordinary(e) && recipients(e.data.get("to")).len() == 1)
+        {
+            let op = object(json!({"op":"task.update","task_id":task_id,
+                "if_task_rev":task.get("rev"),"user_instructions":[event.id]}))?;
+            match contexts.sync(&group_id, &[op], None, &by, false) {
+                Ok(attached) => {
+                    let updated = attached
+                        .context
+                        .tasks
+                        .iter()
+                        .find(|t| t.get("id").and_then(Value::as_str) == Some(&task_id));
+                    result.insert("instructions_attached".into(), json!(true));
+                    if let Some(Value::Object(info)) = result.get_mut("context_result") {
+                        info.insert("task".into(), json!(updated));
+                        info.insert("version".into(), json!(&attached.version));
+                    }
+                    if let Err(err) =
+                        super::super::context::append_sync(home, &group_id, &by, &attached)
+                    {
+                        result.insert("context_event_error".into(), json!(err.code));
+                    }
+                }
+                Err(_) => {
+                    result.insert("instructions_attached".into(), json!(false));
+                }
+            }
+        } else if task_created {
+            result.insert(
+                "task_warnings".into(),
+                json!([user_steps::warning(&task_id)]),
+            );
+        }
     }
+    Ok(result)
 }
 
 fn task_operation(
@@ -426,25 +474,6 @@ fn task_reference(task: &Map<String, Value>) -> Value {
     })
 }
 
-fn append_context_event(
-    home: &HomeLayout,
-    group_id: &str,
-    by: &str,
-    result: &cccc_core::context::ContextSyncResult,
-) -> Result<(), OpError> {
-    let mut event = Event::new("context.sync", group_id);
-    event.by = by.into();
-    event.data = json!({"version":result.version,"changes":result.changes})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    ledger::append(
-        &store(home)?.ledger_path(group_id).map_err(OpError::io)?,
-        &event,
-    )
-    .map_err(OpError::io)
-}
-
 fn replayed(event: Event) -> OpResult {
     // Tracked send appends its task after any caller-supplied references.
     let task_ref = event
@@ -475,4 +504,46 @@ fn compact(text: &str, limit: usize) -> String {
         .chars()
         .take(limit)
         .collect()
+}
+
+#[test]
+fn user_steps_a_concurrent_edit_wins_without_making_the_send_fail() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let home = HomeLayout::from_path(temp.path().join("home")).expect("home");
+    let groups = cccc_core::GroupStore::new(home.clone()).expect("groups");
+    let mut group = groups.create("instructions", "").expect("group");
+    group.actors.push(cccc_contracts::Actor::new("foreman-1"));
+    groups.save(&group).expect("save group");
+    let id = &group.group_id;
+    let contexts = ContextStore::new(home.clone()).expect("context");
+    let request = DaemonRequest {
+        v: 1,
+        op: "tracked_send".into(),
+        args: object(json!({"group_id":id, "by":"foreman-1", "to":["user"],
+            "text":"Install", "waiting_on":"user"}))
+        .expect("tracked send arguments"),
+    };
+    let mut replacement = message_request(&request, "");
+    replacement
+        .args
+        .insert("text".into(), json!("Updated instructions"));
+    let edit = super::send_local_session(&home, &replacement).expect("send replacement");
+    let instructions = json!([edit["event"]["id"]]);
+    let result = send_tracked(&home, &request, |home, forwarded| {
+        let sent = super::send_local_session(home, forwarded)?;
+        // After delivery, but before the attempted automatic attachment.
+        let op = object(json!({"op":"task.update","task_id":"T001","if_task_rev":1,
+            "user_instructions":instructions}))?;
+        contexts
+            .sync(id, &[op], None, "foreman-1", false)
+            .expect("intervening task edit");
+        Ok(sent)
+    })
+    .expect("tracked send");
+    assert_eq!(result["message_sent"], true);
+    assert_eq!(result["instructions_attached"], false);
+    let doc = contexts.load(id).expect("read edited task");
+    assert_ne!(instructions[0], result["event_id"]);
+    assert_eq!(doc.tasks[0]["user_instructions"], instructions);
+    assert_eq!(doc.tasks[0]["rev"], 2);
 }

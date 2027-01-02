@@ -17,6 +17,10 @@ pub fn routes() -> Router<AppState> {
             get(context_get).post(context_sync),
         )
         .route("/api/v1/groups/{group_id}/tasks", get(tasks))
+        .route(
+            "/api/v1/groups/{group_id}/tasks/{task_id}/user-step-done",
+            post(user_step_done),
+        )
         .route("/api/v1/groups/{group_id}/ledger/tail", get(ledger_tail))
         .route(
             "/api/v1/groups/{group_id}/ledger/search",
@@ -173,6 +177,30 @@ async fn context_sync(
     args.insert("group_id".into(), Value::String(group_id));
     call(&state, "context_sync", args).await
 }
+
+async fn user_step_done(
+    State(state): State<AppState>,
+    Path((group_id, task_id)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    let args = body_object(body)?;
+    if args.len() != 1 || !args.contains_key("if_task_rev") {
+        return Err(crate::api::ApiError::bad_code(
+            "invalid_args",
+            "expected only if_task_rev",
+            json!({}),
+        ));
+    }
+    call(
+        &state,
+        "user_task_step_done",
+        object(json!({
+            "by":"user","group_id":group_id,"task_id":task_id,"if_task_rev":args["if_task_rev"]
+        })),
+    )
+    .await
+}
+
 async fn tasks(
     State(state): State<AppState>,
     Path(group_id): Path<String>,

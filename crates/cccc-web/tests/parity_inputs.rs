@@ -701,3 +701,106 @@ async fn shutdown(_home: HomeLayout, daemon: tokio::task::JoinHandle<()>) {
 }
 
 cccc_daemon::session_owner_test_entry!();
+
+#[tokio::test]
+async fn user_steps_are_scoped_and_the_user_can_only_confirm_the_seen_revision() {
+    let (_temp, home, group_id, daemon) = running_home("user steps").await;
+    let store = GroupStore::new(home.clone()).expect("groups");
+    let other = store.create("another", "").expect("other group");
+    let mut instruction = cccc_contracts::Event::new("chat.message", &group_id);
+    instruction.by = "worker".into();
+    instruction.data =
+        json!({"message_mode":"send","to":["user"],"text":"Read this on the detail page"})
+            .as_object()
+            .expect("instruction data")
+            .clone();
+    cccc_core::ledger::append(
+        &store.ledger_path(&group_id).expect("ledger path"),
+        &instruction,
+    )
+    .expect("append instruction");
+    cccc_core::context::ContextStore::new(home.clone()).expect("context").sync(&group_id,&[json!({
+        "op":"task.create","title":"one step","waiting_on":"user","user_instructions":[instruction.id]
+    }).as_object().expect("create operation").clone()],None,"user",false).expect("create task");
+    let token = cccc_core::access_tokens::AccessTokenStore::new(home.clone())
+        .expect("tokens")
+        .create("member", vec![group_id.clone()], false, None)
+        .expect("scoped token");
+    let app = auth_support::authenticated_app(home.clone());
+    let auth = format!("Bearer {}", token.token);
+    let summary = app
+        .clone()
+        .oneshot(
+            Request::get("/api/v1/reply-requests/summary")
+                .header(header::AUTHORIZATION, &auth)
+                .body(Body::empty())
+                .expect("summary request"),
+        )
+        .await
+        .expect("summary response");
+    assert_eq!(summary.status(), StatusCode::OK);
+    let data = response_json(summary).await;
+    let groups = data["result"]["groups"].as_array().expect("group rows");
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["group_id"], group_id);
+    assert_eq!(groups[0]["pending"], 0);
+    assert_eq!(groups[0]["user_tasks"]["count"], 1);
+    assert_eq!(
+        groups[0]["user_tasks"]["items"][0]["user_instructions"],
+        json!([instruction.id])
+    );
+    assert!(!data.to_string().contains("detail page"));
+    let post = |g: &str, body: Value| {
+        Request::post(format!("/api/v1/groups/{g}/tasks/T001/user-step-done"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, &auth)
+            .body(Body::from(body.to_string()))
+            .expect("confirm request")
+    };
+    let valid = json!({"if_task_rev":1});
+    let other_group = app
+        .clone()
+        .oneshot(post(&other.group_id, valid.clone()))
+        .await
+        .expect("other group response");
+    assert_eq!(other_group.status(), StatusCode::FORBIDDEN);
+    let exhibit =
+        auth_support::authenticated_app_with_mode(home.clone(), cccc_web::WebMode::Exhibit)
+            .oneshot(post(&group_id, valid.clone()))
+            .await
+            .expect("exhibit response");
+    assert_eq!(exhibit.status(), StatusCode::FORBIDDEN);
+    for invalid in [
+        json!({}),
+        json!({"if_task_rev":1,"by":"worker"}),
+        json!({"if_task_rev":-1}),
+    ] {
+        let rejected = app
+            .clone()
+            .oneshot(post(&group_id, invalid))
+            .await
+            .expect("malformed request response");
+        assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response_json(rejected).await["error"]["code"],
+            "invalid_args"
+        );
+    }
+    let ack = app
+        .clone()
+        .oneshot(post(&group_id, valid.clone()))
+        .await
+        .expect("confirm response");
+    assert_eq!(ack.status(), StatusCode::OK);
+    assert_eq!(
+        response_json(ack).await["result"],
+        json!({"task_id":"T001","rev":2,"notification":"failed"})
+    );
+    let stale = app
+        .oneshot(post(&group_id, valid))
+        .await
+        .expect("stale response");
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    assert_eq!(response_json(stale).await["error"]["code"], "task_conflict");
+    shutdown(home, daemon).await;
+}

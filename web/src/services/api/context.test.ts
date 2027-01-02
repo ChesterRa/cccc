@@ -693,6 +693,19 @@ describe("cross-group attachment API helper", () => {
     ]);
   });
 
+  it("passes the stop signal to a send of words alone", async () => {
+    vi.stubGlobal("window", { location: { search: "" } });
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify({ ok: true, result: {} })));
+    const controller = new AbortController();
+
+    await sendMessage("g1", "text", ["lead"], undefined, "send", "id", [], controller.signal);
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/groups/g1/send");
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+  });
+
   it("uploads files with the destination Group and reply thread", async () => {
     vi.stubGlobal("window", { location: { search: "" } });
     const fetchMock = vi

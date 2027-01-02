@@ -1,5 +1,14 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createPendingReplyStore, hasUnsentReplyDraft, replyKey } from "./store";
+import {
+  createPendingReplyStore,
+  hasUnsentReplyDraft,
+  hasUnsentStepDraft,
+  replyKey,
+  stepKey,
+} from "./store";
+
+const PEER = { id: "peer", name: "Writer" };
+const LEAD = { id: "lead", name: "Lead" };
 
 it("holds automatic reloads only for actual input or a pending submission", () => {
   const store = createPendingReplyStore();
@@ -103,4 +112,54 @@ it("retries only with the very files the uncertain attempt sent", () => {
   const retry = store.getState().begin(key, answer, [file], () => "other");
   expect(retry?.clientId).toBe("id");
   expect(retry?.files[0]).toBe(file);
+});
+
+it("holds a step's reply while it has words or files or a send is not confirmed", () => {
+  const store = createPendingReplyStore();
+  const key = stepKey("g1", "T5");
+  const held = () => hasUnsentStepDraft(store.getState().steps);
+  store.getState().setStepDraft(key, { text: " \u0085", files: [] });
+  expect(held()).toBe(false);
+  store.getState().setStepDraft(key, { text: "\uFEFF", to: "peer" });
+  expect(held()).toBe(true);
+  store.getState().setStepDraft(key, { text: "", files: [new File(["x"], "x.txt")], to: "peer" });
+  expect(held()).toBe(true);
+
+  // Sent and not confirmed: what it carried stays, and the draft cannot change under it.
+  store.getState().setStepDraft(key, { text: "done", to: "peer" });
+  const first = store.getState().beginStep(key, PEER, () => "c1")!;
+  expect(first).toMatchObject({ clientId: "c1", text: "done", to: PEER, phase: "sending" });
+  expect(store.getState().beginStep(key, PEER, () => "c2")).toBeNull();
+  store.getState().failStep(key, "c1", "unknown", true);
+  store.getState().setStepDraft(key, { text: "changed", to: "lead" });
+  expect(store.getState().steps[key].draft.text).toBe("done");
+  const again = store.getState().beginStep(key, LEAD, () => "c3")!;
+  expect(again).toMatchObject({ clientId: "c1", text: "done", to: PEER });
+  store.getState().completeStep(key, "c1");
+  expect(store.getState().steps[key]).toBeUndefined();
+  expect(held()).toBe(false);
+
+  // A refusal frees the draft to change; the next send is a new one.
+  store.getState().setStepDraft(key, { text: "retry", to: "peer" });
+  store.getState().beginStep(key, PEER, () => "c4");
+  store.getState().failStep(key, "c4", "refused", false);
+  expect(store.getState().steps[key]).toMatchObject({ attempt: null, error: "refused" });
+  expect(store.getState().beginStep(key, PEER, () => "c5")?.clientId).toBe("c5");
+});
+
+it("drops step drafts a fresh list no longer holds, but not a send on its way or another Group's", () => {
+  const store = createPendingReplyStore();
+  const kept = stepKey("g1", "T1");
+  const gone = stepKey("g1", "T2");
+  const sending = stepKey("g1", "T3");
+  const elsewhere = stepKey("g2", "T9");
+  for (const key of [kept, gone, sending, elsewhere])
+    store.getState().setStepDraft(key, { text: "draft", to: "peer" });
+  store.getState().beginStep(sending, PEER, () => "c1");
+  store.getState().retainSteps(["g1"], [kept]);
+  expect(Object.keys(store.getState().steps).sort()).toEqual([elsewhere, kept, sending].sort());
+  store.getState().retainGroups(["g1"]);
+  expect(Object.keys(store.getState().steps).sort()).toEqual([kept, sending].sort());
+  store.getState().clearAll();
+  expect(store.getState().steps).toEqual({});
 });

@@ -745,3 +745,5 @@ fn peer_rules_are_unchanged() {
     );
     assert!(result.is_ok(), "peer self-assignment must pass: {result:?}");
 }
+
+mod user_steps;

@@ -714,3 +714,18 @@ it("offers the task's conversation for an existing task only", () => {
   render({ onViewConversation: undefined });
   expect(host.querySelector("[data-task-view-conversation]")).toBeNull();
 });
+
+it("says under Waiting on when a wait on the user stays off Waiting for you", () => {
+  const hint = (opened: Task) => {
+    // A fresh editor each time: the draft is made from the task it opens with.
+    act(() => root.unmount());
+    root = createRoot(host);
+    render({ selectedTask: opened }, opened);
+    return host.querySelector("[data-task-unlisted]")?.textContent ?? null;
+  };
+  const waiting: Task = { ...task, status: "active", waiting_on: "user" };
+  expect(hint(waiting)).toBe("Not under Waiting for you: no instructions listed");
+  expect(hint({ ...waiting, user_instructions: ["a".repeat(32)] })).toBeNull();
+  expect(hint({ ...waiting, status: "done" })).toBeNull();
+  expect(hint({ ...waiting, waiting_on: "none" })).toBeNull();
+});

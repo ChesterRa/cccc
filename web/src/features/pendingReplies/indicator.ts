@@ -1,4 +1,4 @@
-import type { Summary } from "./usePendingSummary";
+import type { Summary, UserTasks } from "./usePendingSummary";
 
 export type PendingIndicatorTone = "attention" | "chet" | "unknown";
 
@@ -67,7 +67,51 @@ export function pendingIndicatorSummaryLabel(t: Translator, indicator: PendingIn
   return t("pendingRepliesIndicator", { value: indicator.text });
 }
 
+/**
+ * One Group's count: its requests, plus the tasks handed to the user, which always need the user.
+ * The two are read apart; either one that cannot be confirmed leaves a "?" on the total.
+ */
 export function pendingIndicator(summary: Summary | undefined): PendingIndicator | null {
+  const requests = requestIndicator(summary);
+  if (!summary || summary.unread || !summary.tasks) return requests;
+  return withUserTasks(requests, summary.tasks);
+}
+
+function withUserTasks(
+  requests: PendingIndicator | null,
+  tasks: UserTasks,
+): PendingIndicator | null {
+  const tasksUnknown = tasks.state === "unknown";
+  const taskCount = tasksUnknown ? 0 : tasks.count;
+  if (!tasksUnknown && taskCount === 0) return requests;
+  let needsUser = 0;
+  let withChet = 0;
+  let someUnknown = tasksUnknown;
+  const stale = tasks.state === "stale" || requests?.state === "stale";
+  if (requests) {
+    if (pendingIndicatorTone(requests) === "chet") withChet = requests.count ?? 0;
+    else {
+      needsUser = requests.needsUserCount ?? requests.count ?? 0;
+      withChet = requests.withChetCount ?? 0;
+      if (requests.count === null || (requests.unknownCount ?? 0) > 0) someUnknown = true;
+    }
+  }
+  const total = Math.min(Number.MAX_SAFE_INTEGER, needsUser + taskCount);
+  // Nothing confirmed needs the user, and the tasks could not be read.
+  if (total === 0) return { text: "?", state: stale ? "stale" : "unknown", count: null };
+  return {
+    text: `${stale ? "~" : ""}${countText(total)}${someUnknown ? "+?" : ""}`,
+    state: stale ? "stale" : someUnknown ? "unknown" : "fresh",
+    count: someUnknown ? null : total,
+    tone: "attention",
+    needsUserCount: total,
+    withChetCount: withChet,
+    // At least one item on one side could not be counted.
+    unknownCount: someUnknown ? Math.max(1, requests?.unknownCount ?? 0) : 0,
+  };
+}
+
+function requestIndicator(summary: Summary | undefined): PendingIndicator | null {
   // Not read yet is not "unavailable": say nothing until the first read has finished.
   if (summary?.unread) return null;
   if (!summary || summary.state === "unknown" || summary.pending === null)
@@ -232,6 +276,10 @@ export function aggregatePendingIndicator(
     if (summary?.unread) return null;
     if (summary?.daemonUnsupported) daemonUnsupported = true;
     if (summary?.unattended) anyUnattended = true;
+    // Tasks handed to the user need the user; read apart from the requests, and counted like them.
+    const tasks = summary?.tasks;
+    if (tasks?.state === "fresh") totalU = Math.min(Number.MAX_SAFE_INTEGER, totalU + tasks.count);
+    else if (tasks) outerUnknown = true;
     if (!summary || summary.state !== "fresh" || summary.pending === null) {
       outerUnknown = true;
       continue;

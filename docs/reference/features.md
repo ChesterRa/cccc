@@ -100,6 +100,21 @@ an option or writes their own answer in place, under the message.
   from the daemon's ledger, not from what a client happens to have loaded.
   Requests relayed from another Group or a Connect instance are listed and
   counted, and answered with an ordinary reply.
+- A member can hand a step to the user: on a task with `waiting_on=user`,
+  `user_instructions` lists, in order, the IDs of ordinary messages sent to the
+  user in that Group that say what to do. Questions do not qualify, and a short
+  ID is resolved among the messages the writer can read. Once the step is
+  ready, with the task open and its dependencies done, it is listed under
+  **Waiting for you** and counted with the Group's requests as needing the
+  user. Without listed messages the task stays only on the task board, and
+  the agent is told so when it sets the wait.
+- **Mark this step done** ends that wait for the task revision shown and
+  clears the IDs; the task itself stays open. CCCC records a notice for the
+  assignee, or for the foreman when no member owns the task, and says when
+  there is no one to notify. A paused or stopped Group records the notice
+  without waking anyone. The IDs are also cleared when the wait ends in any
+  other way or the task is finished or archived; reassigning the task keeps
+  them. A copied Group starts without them.
 - Recording an answer closes the request; whether the agent has received it is
   reported like any delivery. A paused or stopped Group records answers
   without delivering them, and answering neither resumes the Group nor
@@ -111,7 +126,8 @@ an option or writes their own answer in place, under the message.
   ‘Waiting for you’ indicators. The requests then read as ordinary messages,
   and only a request that asks a question, or an answer still being sent,
   keeps its answer form.
-  In the terminal interface, a Group's page has a Waiting for you row. A count that
+  In the terminal interface, a Group's page has a Waiting for you row. It lists
+  requests only; steps handed to the user are in the Web. A count that
   may be out of date is marked as such, one that cannot be confirmed is shown
   as unknown rather than zero, and neither appears in read-only (exhibit)
   mode. When the running daemon does not support Waiting for you, as one

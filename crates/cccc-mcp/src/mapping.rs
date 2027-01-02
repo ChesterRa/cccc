@@ -252,6 +252,7 @@ fn task_edit_field(key: &str) -> bool {
             | "priority"
             | "blocked_by"
             | "waiting_on"
+            | "user_instructions"
             | "handoff_to"
             | "type"
             | "task_type"
@@ -337,6 +338,7 @@ fn task_action(
                     "priority",
                     "blocked_by",
                     "waiting_on",
+                    "user_instructions",
                     "handoff_to",
                     "task_type",
                     "notes",
@@ -486,6 +488,26 @@ mod tests {
     use super::daemon_call;
     use crate::argument_normalization::normalize_message_author;
     use serde_json::{Map, Value, json};
+
+    #[test]
+    fn user_steps_preserve_order_on_create_and_clear_on_update() {
+        let op = |args: Value| {
+            let (name, result) = daemon_call(
+                "cccc_task",
+                args.as_object().expect("task arguments").clone(),
+            )
+            .expect("map task instructions");
+            assert_eq!(name, "context_sync");
+            result["ops"][0].clone()
+        };
+        let create = op(
+            json!({"action":"create","title":"one","waiting_on":"user","user_instructions":["ff012345","aa012345"]}),
+        );
+        assert_eq!(create["user_instructions"], json!(["ff012345", "aa012345"]));
+        let update =
+            op(json!({"action":"update","task_id":"T001","if_task_rev":2,"user_instructions":[]}));
+        assert_eq!(update["user_instructions"], json!([]));
+    }
 
     #[test]
     fn actor_list_does_not_request_web_list_options() {
@@ -1125,6 +1147,7 @@ mod tests {
             ("assignee", Value::Null),
             ("handoff_to", Value::Null),
             ("waiting_on", json!("none")),
+            ("user_instructions", json!([])),
             ("blocked_by", json!([])),
             ("priority", json!("high")),
             ("title", json!("Recheck")),

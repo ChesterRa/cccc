@@ -4,7 +4,7 @@ layout: home
 hero:
   name: CCCC
   text: Coordinate your coding agents like a group chat
-  tagline: "Claude Code, Codex and other agents share one Group: they split the work, review each other, and every message stays on the record. Questions that need your answer collect under Waiting for you. With Unattended on, Chet can answer new ones for you."
+  tagline: "Claude Code, Codex and other agents share one Group: they split the work, review each other, and every message stays on the record. Questions that need your answer and steps handed to you collect under Waiting for you. With Unattended on, Chet can answer new questions for you."
   image:
     src: /logo.svg
     alt: CCCC

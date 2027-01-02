@@ -3,19 +3,18 @@ import { shouldShowInConversation } from "../../hooks/chat/chatTabBasics";
 import { searchChatMessages } from "../../services/api";
 import type { LedgerEvent } from "../../types";
 import { isFormalChatMessageEvent } from "../../utils/chatSend";
-import { replyTarget } from "./taskConversationModel";
 
 const PAGE_SIZE = 200;
 /** A task named in more messages than this shows its most recent ones, and says so. */
 export const MAX_TASK_SEARCH_PAGES = 10;
 
-const NO_REPLIES: ReadonlySet<string> = new Set();
+const NO_MEMBERS: ReadonlySet<string> = new Set();
 
 type State = {
   key: string;
   events: LedgerEvent[];
-  /** Replies the daemon traced to the task, on pages it marked as including them. */
-  serverReplyIds: ReadonlySet<string>;
+  /** Membership confirmed by the daemon, including instructions without a task number. */
+  serverMemberIds: ReadonlySet<string>;
   loaded: boolean;
   loading: boolean;
   error: boolean;
@@ -26,7 +25,7 @@ function empty(key: string): State {
   return {
     key,
     events: [],
-    serverReplyIds: NO_REPLIES,
+    serverMemberIds: NO_MEMBERS,
     loaded: false,
     loading: false,
     error: false,
@@ -35,13 +34,13 @@ function empty(key: string): State {
 }
 
 /**
- * Messages that reference or name the task, and the replies under them, newest page first.
- * The daemon applies the task filter before counting results and advancing the history cursor.
- * Only a page the daemon marks with include_task_replies vouches for its replies: a daemon that
- * ignores the option returns an unmarked page, whose messages the view judges as before.
+ * The task's messages, current instructions and replies, newest page first.
+ * Only a page marked include_task_replies confirms membership for messages
+ * without a task reference or number. Judge unmarked pages locally.
  */
-export function useTaskConversation(groupId: string, taskId: string) {
-  const key = groupId && taskId ? JSON.stringify([groupId, taskId]) : "";
+export function useTaskConversation(groupId: string, taskId: string, instructionKey = "") {
+  // An open step can get a new thread without changing its task ID.
+  const key = groupId && taskId ? JSON.stringify([groupId, taskId, instructionKey]) : "";
   const [state, setState] = useState<State>(() => empty(key));
   const visit = useRef<AbortController | null>(null);
 
@@ -82,19 +81,19 @@ export function useTaskConversation(groupId: string, taskId: string) {
         before = oldest;
       }
       const events: LedgerEvent[] = [];
-      const serverReplyIds = new Set<string>();
+      const serverMemberIds = new Set<string>();
       for (const page of pages) {
         for (const event of page.events) {
           if (!isFormalChatMessageEvent(event) || !shouldShowInConversation(event)) continue;
           events.push(event);
           const id = String(event.id || "").trim();
-          if (page.marked && id && replyTarget(event)) serverReplyIds.add(id);
+          if (page.marked && id) serverMemberIds.add(id);
         }
       }
       setState({
         key,
         events,
-        serverReplyIds,
+        serverMemberIds,
         loaded: true,
         loading: false,
         error: false,
@@ -116,7 +115,7 @@ export function useTaskConversation(groupId: string, taskId: string) {
   return {
     active: !!key,
     events: current.events,
-    serverReplyIds: current.serverReplyIds,
+    serverMemberIds: current.serverMemberIds,
     loaded: current.loaded,
     loading: current.loading || (!!key && !current.loaded && !current.error),
     error: current.error,

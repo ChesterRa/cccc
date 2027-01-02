@@ -41,6 +41,9 @@ pub(crate) fn summary_row(task: &Map<String, Value>) -> Value {
     if let Some(waiting_on) = text(task, "waiting_on").filter(|value| value != "none") {
         row.insert("waiting_on".into(), Value::String(waiting_on));
     }
+    if let Some(ids) = task.get("user_instructions").filter(|v| v.is_array()) {
+        row.insert("user_instructions".into(), ids.clone());
+    }
     for key in ["blocked_by", "open_blocked_by"] {
         let blocked_by = task
             .get(key)

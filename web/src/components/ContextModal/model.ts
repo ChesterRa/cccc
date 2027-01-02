@@ -575,6 +575,9 @@ function coerceBoardTask(entry: TaskBoardEntry, taskMap: Map<string, Task>): Tas
         ? entry.open_blocked_by.map((item) => String(item))
         : undefined,
       waiting_on: typeof entry.waiting_on === "string" ? entry.waiting_on : undefined,
+      user_instructions: Array.isArray(entry.user_instructions)
+        ? entry.user_instructions.map((item) => String(item))
+        : undefined,
       handoff_to: typeof entry.handoff_to === "string" ? entry.handoff_to : null,
       task_type: typeof entry.task_type === "string" ? entry.task_type : null,
       notes: typeof entry.notes === "string" ? entry.notes : "",

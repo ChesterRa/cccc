@@ -498,6 +498,9 @@ export function normalizeTask(value: unknown): Task | null {
       ? asStringArray(record.open_blocked_by)
       : undefined,
     waiting_on: asString(record.waiting_on).trim() || undefined,
+    user_instructions: Array.isArray(record.user_instructions)
+      ? asStringArray(record.user_instructions)
+      : undefined,
     handoff_to: asOptionalString(record.handoff_to),
     task_type: asOptionalString(record.task_type),
     notes: asString(record.notes),

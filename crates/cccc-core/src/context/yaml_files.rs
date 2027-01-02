@@ -18,23 +18,22 @@ pub(super) fn load_tasks(tasks_dir: &Path) -> io::Result<Vec<Map<String, Value>>
         .collect::<io::Result<Vec<_>>>()?;
     paths.retain(|path| is_task_path(path));
     paths.sort();
-    paths
-        .iter()
-        .map(|path| {
-            // An enumerated task must exist and remain readable. Treating it as
-            // empty could recycle its ID and overwrite the user's original file.
-            let mut task = required_yaml_map(path)?;
-            let id = task.get("id").and_then(Value::as_str);
-            if id != path.file_stem().and_then(|stem| stem.to_str()) {
-                return Err(invalid_data(path, "task id must match its filename"));
-            }
-            let rev = task.entry("rev").or_insert(Value::from(0));
-            if rev.as_u64().is_none() {
-                return Err(invalid_data(path, "task rev must be an unsigned integer"));
-            }
-            Ok(task)
-        })
-        .collect()
+    paths.iter().map(|path| load_task(path)).collect()
+}
+
+/// An enumerated task must exist and remain readable. Treating it as empty
+/// could recycle its ID and overwrite the user's original file.
+pub(super) fn load_task(path: &Path) -> io::Result<Map<String, Value>> {
+    let mut task = required_yaml_map(path)?;
+    let id = task.get("id").and_then(Value::as_str);
+    if id != path.file_stem().and_then(|stem| stem.to_str()) {
+        return Err(invalid_data(path, "task id must match its filename"));
+    }
+    let rev = task.entry("rev").or_insert(Value::from(0));
+    if rev.as_u64().is_none() {
+        return Err(invalid_data(path, "task rev must be an unsigned integer"));
+    }
+    Ok(task)
 }
 
 pub(super) fn load_agents(path: &Path) -> io::Result<BTreeMap<String, Map<String, Value>>> {

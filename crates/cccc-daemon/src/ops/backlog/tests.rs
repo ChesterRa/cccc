@@ -406,3 +406,24 @@ fn git_local_exclusion_escapes_literal_paths_and_never_untracks() {
         "backlog_tracked"
     );
 }
+
+#[test]
+fn user_steps_promote_keeps_the_warning_only_on_an_actual_create() {
+    let f = Fixture::new();
+    let empty = f.create();
+    let added=f.call("backlog_add",json!({"path":"BACKLOG.md","section":"Open","title":"Test","body":"Test","if_file_sha256":empty["sha256"]})).expect("add entry");
+    let request = json!({"path":"BACKLOG.md","entry":{"id":added["entry_id"]},"if_file_sha256":added["sha256"],"task":{"title":"Next","waiting_on":"user","client_request_id":"next"}});
+    let promoted = f
+        .call("backlog_promote", request.clone())
+        .expect("promote entry");
+    assert_eq!(promoted["task_warnings"][0]["task_id"], promoted["task_id"]);
+    assert_eq!(
+        promoted["task_warnings"][0]["code"],
+        "user_instructions_missing"
+    );
+    let again = f
+        .call("backlog_promote", request)
+        .expect("replay promotion");
+    assert_eq!(again["reused"], true);
+    assert!(!again.contains_key("task_warnings"));
+}

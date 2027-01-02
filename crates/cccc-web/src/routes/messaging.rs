@@ -231,6 +231,7 @@ async fn user_reply_requests_summary(
     } else {
         args.insert("group_ids".into(), json!(principal.allowed_groups));
     }
+    args.insert("include_user_tasks".into(), Value::Bool(true));
     let Json(mut payload) = call(&state, "user_reply_requests_summary", args).await?;
     let needs_live_status = payload
         .get("result")

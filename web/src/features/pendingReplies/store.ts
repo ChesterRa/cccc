@@ -37,6 +37,48 @@ export const EMPTY_REPLY_ENTRY: ReplyEntry = {
   confirmed: false,
 };
 
+/** What the user is writing, in the inbox, to the member who owns a step waiting for them. */
+export type StepDraft = {
+  text: string;
+  files?: readonly File[];
+  /** The recipient when the draft first held words or files: another one must be confirmed. */
+  to?: string;
+};
+
+/** Who a step's reply goes to, with the name the page showed for them. */
+export type StepRecipient = { id: string; name: string };
+
+type StepAttempt = {
+  clientId: string;
+  /** A retry sends exactly this, under the same client id, to the same member. */
+  text: string;
+  files: readonly File[];
+  to: StepRecipient;
+  phase: "sending" | "uncertain";
+};
+
+export type StepEntry = { draft: StepDraft; attempt: StepAttempt | null; error: string | null };
+
+export const EMPTY_STEP_ENTRY: StepEntry = { draft: { text: "" }, attempt: null, error: null };
+
+export function stepKey(groupId: string, taskId: string): string {
+  return JSON.stringify([groupId, taskId]);
+}
+
+/** Words or files in the box (Rust's trim uses Unicode White_Space, as this does). */
+export function stepDraftHasContent(draft: StepDraft): boolean {
+  return /\P{White_Space}/u.test(draft.text) || !!draft.files?.length;
+}
+
+/** A draft or a send not yet confirmed: the step must not be marked done past it. */
+export function stepReplyHeld(entry: StepEntry | undefined): boolean {
+  return !!entry && (!!entry.attempt || stepDraftHasContent(entry.draft));
+}
+
+export function hasUnsentStepDraft(steps: Record<string, StepEntry>): boolean {
+  return Object.values(steps).some(stepReplyHeld);
+}
+
 type PendingReplyStore = {
   entries: Record<string, ReplyEntry>;
   setDraft: (key: string, draft: ReplyDraft) => void;
@@ -55,6 +97,18 @@ type PendingReplyStore = {
   completeClose: (key: string, token: string, cancelReason?: string) => void;
   failClose: (key: string, token: string, error: string) => void;
   clear: (key: string) => void;
+  steps: Record<string, StepEntry>;
+  setStepDraft: (key: string, draft: StepDraft) => void;
+  /** Starts sending the draft to `to`, or again exactly what an unconfirmed send carried. */
+  beginStep: (key: string, to: StepRecipient, newId: () => string) => StepAttempt | null;
+  failStep: (key: string, clientId: string, error: string, uncertain: boolean) => void;
+  /** The message is on the ledger: the draft is done with. */
+  completeStep: (key: string, clientId: string) => void;
+  /**
+   * Drops drafts for steps a fresh list of their Group no longer holds: the row that showed
+   * them is gone, and an unseen draft must not hold the page. A send on its way stays.
+   */
+  retainSteps: (listedGroups: readonly string[], listed: readonly string[]) => void;
   retainGroups: (groupIds: readonly string[]) => void;
   clearAll: () => void;
 };
@@ -262,25 +316,93 @@ export function createPendingReplyStore(): PendingReplyStoreApi {
         delete entries[key];
         return { entries };
       }),
+    steps: {},
+    setStepDraft: (key, draft) =>
+      set((state) => {
+        const current = state.steps[key] ?? EMPTY_STEP_ENTRY;
+        // While a send is out or unconfirmed, what it carries stays as it was.
+        if (current.attempt) return state;
+        return { steps: { ...state.steps, [key]: { ...current, draft, error: null } } };
+      }),
+    beginStep: (key, to, newId) => {
+      const current = get().steps[key] ?? EMPTY_STEP_ENTRY;
+      if (current.attempt?.phase === "sending") return null;
+      const attempt: StepAttempt = current.attempt
+        ? { ...current.attempt, phase: "sending" }
+        : {
+            clientId: newId(),
+            text: current.draft.text,
+            files: current.draft.files ?? [],
+            to,
+            phase: "sending",
+          };
+      set((state) => ({ steps: { ...state.steps, [key]: { ...current, attempt, error: null } } }));
+      return attempt;
+    },
+    failStep: (key, clientId, error, uncertain) =>
+      set((state) => {
+        const current = state.steps[key];
+        if (current?.attempt?.clientId !== clientId) return state;
+        return {
+          steps: {
+            ...state.steps,
+            [key]: {
+              ...current,
+              attempt: uncertain ? { ...current.attempt, phase: "uncertain" } : null,
+              error,
+            },
+          },
+        };
+      }),
+    completeStep: (key, clientId) =>
+      set((state) => {
+        if (state.steps[key]?.attempt?.clientId !== clientId) return state;
+        const steps = { ...state.steps };
+        delete steps[key];
+        return { steps };
+      }),
+    retainSteps: (listedGroups, listed) =>
+      set((state) => {
+        const groups = new Set(listedGroups);
+        const keep = new Set(listed);
+        let steps: Record<string, StepEntry> | undefined;
+        for (const [key, entry] of Object.entries(state.steps)) {
+          if (keep.has(key) || entry.attempt?.phase === "sending") continue;
+          let groupId: unknown;
+          try {
+            groupId = (JSON.parse(key) as unknown[])[0];
+          } catch {
+            groupId = undefined;
+          }
+          if (typeof groupId !== "string" || !groups.has(groupId)) continue;
+          steps ??= { ...state.steps };
+          delete steps[key];
+        }
+        return steps ? { steps } : state;
+      }),
     retainGroups: (groupIds) =>
       set((state) => {
         const allowed = new Set(groupIds);
-        const entries = Object.fromEntries(
-          Object.entries(state.entries).filter(([key]) => {
-            try {
-              const parsed: unknown = JSON.parse(key);
-              return (
-                Array.isArray(parsed) && typeof parsed[0] === "string" && allowed.has(parsed[0])
-              );
-            } catch {
-              return false;
-            }
-          }),
-        );
-        return Object.keys(entries).length === Object.keys(state.entries).length
+        const kept = <T>(table: Record<string, T>) =>
+          Object.fromEntries(
+            Object.entries(table).filter(([key]) => {
+              try {
+                const parsed: unknown = JSON.parse(key);
+                return (
+                  Array.isArray(parsed) && typeof parsed[0] === "string" && allowed.has(parsed[0])
+                );
+              } catch {
+                return false;
+              }
+            }),
+          );
+        const entries = kept(state.entries);
+        const steps = kept(state.steps);
+        return Object.keys(entries).length === Object.keys(state.entries).length &&
+          Object.keys(steps).length === Object.keys(state.steps).length
           ? state
-          : { entries };
+          : { entries, steps };
       }),
-    clearAll: () => set({ entries: {} }),
+    clearAll: () => set({ entries: {}, steps: {} }),
   }));
 }

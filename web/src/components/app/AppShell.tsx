@@ -14,6 +14,8 @@ import type { CodexVoiceShellState } from "../../features/codexVoice/useCodexVoi
 import { useVoiceViewedMessages } from "../../features/codexVoice/useVoiceViewedMessages";
 import { useUIStore } from "../../stores";
 import { PendingInbox } from "../../features/pendingReplies/PendingInbox";
+import { addressComposerToMember } from "../../features/pendingReplies/askAssignee";
+import { openTaskConversation } from "../../features/taskView/taskViewStore";
 import { useVisiblePendingSummary } from "../../features/pendingReplies/useVisiblePendingSummary";
 import { useChatObscuringView } from "../../hooks/useChatObscuringView";
 import { ActorTab } from "../../pages/ActorTab";
@@ -257,6 +259,25 @@ export function AppShell({
     (groupId: string) => requestWorkspaceNavigation(() => onSelectGroup(groupId)),
     [onSelectGroup],
   );
+  // Task IDs are local to a Group. The details modal reads the selected Group.
+  const openTaskDetailsFromInbox = useCallback(
+    (groupId: string, taskId: string) =>
+      requestWorkspaceNavigation(() => {
+        onSelectGroup(groupId);
+        useModalStore.getState().openContextTask(taskId);
+      }),
+    [onSelectGroup],
+  );
+  // Selecting the Group switches the composer to it before the member is addressed.
+  const viewTaskConversationFromInbox = useCallback(
+    (groupId: string, taskId: string, title: string, memberId: string) =>
+      requestWorkspaceNavigation(() => {
+        onSelectGroup(groupId);
+        openTaskConversation(groupId, taskId, title);
+        if (memberId) addressComposerToMember(groupId, memberId);
+      }),
+    [onSelectGroup],
+  );
   const openGroupAutomation = useCallback(
     (groupId: string) => {
       const open = () => {
@@ -347,6 +368,8 @@ export function AppShell({
               voiceStatusBar={voiceStatusBar}
               onOpenGroup={openGroupFromInbox}
               onOpenMessage={onOpenMessage}
+              onOpenTaskDetails={openTaskDetailsFromInbox}
+              onViewTaskConversation={viewTaskConversationFromInbox}
             />
           ) : (
             <>

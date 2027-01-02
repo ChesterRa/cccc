@@ -1,16 +1,9 @@
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type FormEvent,
-} from "react";
+import { useCallback, useContext, useEffect, useId, useRef, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { AttachmentIcon, SendIcon } from "../Icons";
+import { AttachFilesButton } from "../AttachFilesButton";
 import { ComposerFileTray } from "../../pages/chat/ComposerFileTray";
 import {
   formatAttachmentsTooLargeError,
@@ -32,6 +25,7 @@ import type {
 import { optionDisplayLabel } from "../../features/pendingReplies/model";
 import { MAX_REPLY_SCALARS } from "../../features/pendingReplies/types";
 import { isComposerSendKeystroke, useComposerSendKey } from "../../stores/composerSendKey";
+import { useGrowingTextarea } from "../../hooks/useGrowingTextarea";
 
 /** A controlled draft survives a virtualized message row being unmounted. */
 export function PendingReplyCard({
@@ -108,53 +102,7 @@ export function PendingReplyCard({
     if (!editorVisible) releaseEditor();
   }, [editorVisible, releaseEditor]);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
-  // The answer box grows with its text from its starting rows up to its max-height,
-  // then scrolls inside, so a long answer stays readable while it is written.
-  const fitEditor = useCallback(() => {
-    const node = editorRef.current;
-    if (!node) return;
-    node.style.height = "auto";
-    const style = window.getComputedStyle(node);
-    const borders =
-      (Number.parseFloat(style.borderTopWidth) || 0) +
-      (Number.parseFloat(style.borderBottomWidth) || 0);
-    const natural = node.scrollHeight + borders;
-    const max = Number.parseFloat(style.maxHeight);
-    node.style.height = `${Number.isFinite(max) ? Math.min(natural, max) : natural}px`;
-  }, []);
-  useLayoutEffect(fitEditor, [fitEditor, draft.text, note, other, noteOpen, state]);
-  // A narrower box wraps the same text onto more lines (a turned phone, a side panel),
-  // so it fits again when its width changes, and once the layout and fonts settle after
-  // it appears; its own height changes are ignored.
-  useEffect(() => {
-    const node = editorRef.current;
-    if (!node) return;
-    let cancelled = false;
-    void document.fonts?.ready.then(() => {
-      if (!cancelled) fitEditor();
-    });
-    if (typeof ResizeObserver === "undefined") {
-      return () => {
-        cancelled = true;
-      };
-    }
-    let width = -1;
-    let frame = 0;
-    // Fit on the next frame: resizing the observed box inside its own callback leaves
-    // WebKit with an undelivered notification (a "loop" error).
-    const observer = new ResizeObserver(() => {
-      if (node.clientWidth === width) return;
-      width = node.clientWidth;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fitEditor);
-    });
-    observer.observe(node);
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [fitEditor, other, noteOpen, state]);
+  useGrowingTextarea(editorRef, other ? draft.text : note, `${other}:${noteOpen}:${state}`);
   if (readOnly) return null;
 
   if (state !== "pending") {
@@ -486,6 +434,11 @@ export function PendingReplyCard({
             {t(other ? "pendingReply.answer" : "pendingReply.note")}
           </label>
           {editor}
+          {/* A phone seldom pastes a file: the composer's picker, beside the box it fills. While
+              a send is unconfirmed, the retry is the only key. */}
+          {uncertain ? null : (
+            <AttachFilesButton disabled={locked} onFiles={(picked) => addFiles(picked)} />
+          )}
           {action}
         </div>
       )}

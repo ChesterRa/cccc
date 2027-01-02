@@ -295,6 +295,30 @@ task's token from referring to later work. Direct file editors must coordinate
 with the Context writer and maintain revisions; this API cannot fence edits
 that bypass its storage lock and metadata.
 
+#### Steps for the user
+
+An open task (`planned` or `active`) with `waiting_on: "user"` can carry
+`user_instructions`, an ordered list of message event IDs. Send the steps to
+the user first. The task references the messages, including their attachments.
+It makes no copy of their contents. A reply to a message never clears a step.
+
+- On create or update, a nonempty list requires an open task waiting on the user
+  after that operation. Each ID MUST identify an ordinary `chat.message` in
+  this Group explicitly addressed to the user, with `message_mode: "send"`.
+  Questions, requests for a reply, relay copies, and messages between members
+  are ineligible. Members can name only events readable by their current
+  generation. Short IDs follow the event prefix rule. Store full IDs in order
+  of first occurrence. Reject an invalid reference without applying the batch.
+- An omitted field leaves existing instructions alone. A supplied list replaces
+  them all. An empty list removes the field. Ending the wait or moving to
+  `done` or `archived` clears the field. Reopening cannot bring it back.
+  Changing the assignee, handoff or dependencies alone leaves the references
+  intact. Importing a Group copy drops these links from the imported tasks.
+- The Web inbox includes such a task when it has instructions and no open
+  dependencies. The board's `waiting_user` filter still includes all open tasks
+  waiting on the user. Marking a step done uses `user_task_step_done` in the
+  IPC standard. Ordinary task edits never generate that notification.
+
 #### `task.create`
 
 ```ts
@@ -308,6 +332,7 @@ that bypass its storage lock and metadata.
   priority?: string
   blocked_by?: string[]
   waiting_on?: TaskWaitingOn
+  user_instructions?: string[]
   handoff_to?: string | null
   task_type?: TaskType
   notes?: string
@@ -372,6 +397,7 @@ Rules:
   priority?: string
   blocked_by?: string[]
   waiting_on?: TaskWaitingOn
+  user_instructions?: string[]
   handoff_to?: string | null
   task_type?: TaskType
   notes?: string
@@ -550,6 +576,13 @@ Rules:
 If `context_sync.args.dry_run == true`, the daemon MUST NOT persist changes and SHOULD still return a computed `changes` list.
 
 ## 6. Result Notes
+
+`task_warnings?: Array<{task_id: string, code: "user_instructions_missing", message: string}>`
+reports an open task newly waiting on the user without instructions, or one
+whose last instruction was removed while still waiting. A write can succeed
+with this warning. Check the final state once per affected task, excluding
+dry runs, ordinary edits to an existing wait and replayed creates. The
+warning belongs to the result only. Do not store it in `context.sync`.
 
 `context_sync` returns `changes: Array<{ index, op, detail }>` where `detail` is intended for logs/UI. SDKs SHOULD NOT parse `detail` as a stable machine contract.
 

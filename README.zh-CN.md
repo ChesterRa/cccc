@@ -31,7 +31,7 @@
 ## 你会得到什么
 
 - **多一双眼睛。** 不同厂家的智能体在同一个聊天里干活、互相检查。谁查了什么、查出了什么，你都看得见。
-- **等你的事，归在一处。** 需要你答复的请求集中在**待你答复**，电脑、手机上都能答。
+- **等你的事，归在一处。** 需要你答复的请求和交给你办的步骤，都集中在**等你处理**，电脑、手机上都能办。
 - **你不在，有人替你答。** 打开**无人值守**，各个工作组新发给你的消息也会交给 Chet，它是所有工作组共用的助手，能定的就替你定。[它答了就算定了，也可能判断错（英文说明）](https://chesterra.github.io/cccc/guide/web-ui#unattended-mode)。
 - **就用你手上的智能体。** Claude Code、Codex、GitHub Copilot、OpenCode、Kimi Code、Grok Build、Antigravity、Qoder、Cline、Amp，还有[另外十种命令行智能体](https://chesterra.github.io/cccc/guide/runtimes)，都用你自己的账号登录。已经开着的 Claude Code、Codex、Pi、OMP 或 OpenCode 会话，也能接进来。
 - **有据可查。** 消息、任务和附件跟着工作组留下来，重启也在；哪件事答了、哪件还没答，看得见。
@@ -90,7 +90,7 @@ cccc send "Read only. Pick one small improvement. Ask implementer to challenge i
 
 文档站目前以英文为主。
 
-- [Web UI 指南](https://chesterra.github.io/cccc/guide/web-ui)：消息、待你答复、Chet、通知、远程访问和安全
+- [Web UI 指南](https://chesterra.github.io/cccc/guide/web-ui)：消息、等你处理、Chet、通知、远程访问和安全
 - [使用场景](https://chesterra.github.io/cccc/guide/use-cases)和[最佳实践](https://chesterra.github.io/cccc/guide/best-practices)
 - [IM 桥接](https://chesterra.github.io/cccc/guide/im-bridge/)和 [CCCC Connect](https://chesterra.github.io/cccc/guide/connect)
 - [CLI 参考](https://chesterra.github.io/cccc/reference/cli)和[架构](https://chesterra.github.io/cccc/reference/architecture)（含 MCP 工具）

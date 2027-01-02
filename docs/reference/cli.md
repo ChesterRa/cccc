@@ -61,7 +61,8 @@ checklist, notes and outcome; tasks are edited in the Web UI.
 
 When agents wait for your answer in a Group, the main screen shows the number
 after its name (`[~3]` is from an earlier read, `[?]` cannot be confirmed), and
-its page adds a Waiting for you row. That row lists the open requests and
+its page adds a Waiting for you row. That row lists the open requests (steps
+that members hand to you are listed in the Web) and
 PgUp/PgDn pages through them; Enter opens one. In a request, Up/Down moves
 between its options, Other and Send answer, and Enter selects the highlighted
 row: nothing is chosen until you press Enter on it. Other opens an editor where

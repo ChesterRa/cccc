@@ -1,3 +1,4 @@
+import { EyeOff } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Task } from "../../../types";
 import { evaluateTaskWorkflow, type TaskAttemptVerdict } from "../../../utils/taskWorkflow";
@@ -11,6 +12,7 @@ import {
   type SubtaskProgress,
 } from "../model";
 import { useActorName } from "../actorNames";
+import { LcdIcon } from "../../Icons";
 
 function latestAttemptLabel(verdict: TaskAttemptVerdict, tr: ContextTranslator): string {
   if (verdict === "keep") return tr("context.latestAttemptKeep", "Latest keep");
@@ -37,6 +39,12 @@ export function TaskCardBadges({
   const blocked = live && openBlockedBy.length > 0;
   const waiting = String(task.waiting_on || "none").trim();
   const handoff = String(task.handoff_to || "").trim();
+  // Waiting on the user without the messages that say what to do: not under Waiting for you,
+  // so the count there leaves it out. The tag says why.
+  const unlisted =
+    waiting === "user" && !task.user_instructions?.length
+      ? tr("context.noUserInstructionsHint", "Not under Waiting for you: no instructions listed")
+      : "";
   const checklist = (task.checklist || []).filter((item) => String(item.text || "").trim());
   const checklistDone = checklist.filter((item) => item.status === "done").length;
   // Unknown custom statuses are not proof that an item is still outstanding.
@@ -75,7 +83,12 @@ export function TaskCardBadges({
         ? note("blocked", `${tr("context.blocked", "Blocked")}: ${openBlockedBy.join(", ")}`)
         : null}
       {!compact && live && waiting === "user" ? (
-        <span data-task-note="waiting-user">{waitingLabel(waiting, tr)}</span>
+        <span data-task-note="waiting-user" title={unlisted || undefined}>
+          {waitingLabel(waiting, tr)}
+          {unlisted ? (
+            <LcdIcon icon={EyeOff} glyph="eye-off" size={12} role="img" aria-label={unlisted} />
+          ) : null}
+        </span>
       ) : !compact && live && waiting && waiting !== "none" ? (
         note("waiting", waitingLabel(waiting, tr))
       ) : null}

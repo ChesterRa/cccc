@@ -9,12 +9,20 @@ import { useAttachmentPreviewStore } from "../../stores/useAttachmentPreviewStor
 import { useGroupStore } from "../../stores/useGroupStore";
 import { useUIStore } from "../../stores/useUIStore";
 import type { Actor, GroupMeta, Task } from "../../types";
-import { inboxGroupOrder, inboxReadable, inboxStillOpen, inboxUnknown } from "./inbox";
+import {
+  inboxGroupOrder,
+  inboxListed,
+  inboxReadable,
+  inboxStillOpen,
+  inboxTasks,
+  inboxUnknown,
+} from "./inbox";
 import { aggregatePendingIndicator, pendingIndicator } from "./indicator";
 import { PendingIndicatorText } from "./PendingIndicator";
 import { PendingReplyStoreContext, replyKey } from "./store";
 import type { Summary } from "./usePendingSummary";
 import { usePendingPages } from "./usePendingPages";
+import { UserTaskRow } from "./UserTaskRow";
 import { useVisiblePendingSummary } from "./useVisiblePendingSummary";
 
 // Cards here belong to Groups that are not selected: names come from each message's own
@@ -46,6 +54,9 @@ function InboxSection({
   shown,
   onOpenGroup,
   onOpenMessage,
+  onRefresh,
+  onOpenTaskDetails,
+  onViewTaskConversation,
 }: {
   group: GroupMeta;
   summary: Summary | undefined;
@@ -54,11 +65,22 @@ function InboxSection({
   shown: Shown;
   onOpenGroup: (groupId: string) => void;
   onOpenMessage: (groupId: string, eventId: string) => void;
+  onOpenTaskDetails: (groupId: string, taskId: string) => void;
+  onRefresh: () => void;
+  onViewTaskConversation: (
+    groupId: string,
+    taskId: string,
+    title: string,
+    memberId: string,
+  ) => void;
 }) {
   const { t } = useTranslation(["layout", "chat", "common"]);
   const groupId = String(group.group_id || "").trim();
   const title = String(group.title || "").trim() || groupId;
-  const pages = usePendingPages(groupId, true);
+  // Requests are read only when the summary lists some; tasks come with the summary itself.
+  const pages = usePendingPages(groupId, inboxReadable(summary));
+  const tasks = inboxTasks(summary);
+  const groupStopped = group.state === "paused" || group.state === "stopped";
   const events = useMemo(
     () => pages.events.filter((event) => event.id && inboxStillOpen(event)),
     [pages.events],
@@ -72,10 +94,15 @@ function InboxSection({
     (eventId: string) => onOpenMessage(groupId, eventId),
     [groupId, onOpenMessage],
   );
+  const viewTaskConversation = useCallback(
+    (taskId: string, taskTitle: string, memberId: string) =>
+      onViewTaskConversation(groupId, taskId, taskTitle, memberId),
+    [groupId, onViewTaskConversation],
+  );
   const indicator = pendingIndicator(summary);
   const titleId = `pending-inbox-${groupId}`;
 
-  if (pages.loaded && !pages.error && events.length === 0) return null;
+  if (!tasks.length && pages.loaded && !pages.error && events.length === 0) return null;
   return (
     <section
       aria-labelledby={titleId}
@@ -159,6 +186,30 @@ function InboxSection({
           {t("pendingInboxShowMore")}
         </button>
       ) : null}
+      {tasks.length ? (
+        <ul className="flex flex-col gap-4">
+          {tasks.map((item) => (
+            <li
+              key={item.taskId}
+              tabIndex={-1}
+              data-pending-inbox-card={`task:${item.taskId}`}
+              className="outline-none"
+            >
+              <UserTaskRow
+                groupId={groupId}
+                groupStopped={groupStopped}
+                item={item}
+                isDark={isDark}
+                groupLabelById={groupLabelById}
+                onViewContext={viewInGroup}
+                onChanged={onRefresh}
+                onOpenTaskDetails={onOpenTaskDetails}
+                onViewConversation={viewTaskConversation}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }
@@ -177,6 +228,8 @@ export function PendingInbox({
   voiceStatusBar,
   onOpenGroup,
   onOpenMessage,
+  onOpenTaskDetails,
+  onViewTaskConversation,
 }: {
   /** Other instances are connected, so an empty list here must not speak for them. */
   otherInstances?: boolean;
@@ -191,6 +244,14 @@ export function PendingInbox({
   voiceStatusBar?: ReactNode;
   onOpenGroup: (groupId: string) => void;
   onOpenMessage: (groupId: string, eventId: string) => void;
+  onOpenTaskDetails: (groupId: string, taskId: string) => void;
+  /** Opens a task's conversation in its Group, addressed to the given member when there is one. */
+  onViewTaskConversation: (
+    groupId: string,
+    taskId: string,
+    title: string,
+    memberId: string,
+  ) => void;
 }) {
   const { t } = useTranslation(["layout", "chat", "common"]);
   const summary = useVisiblePendingSummary();
@@ -249,6 +310,8 @@ export function PendingInbox({
   }, []);
 
   const openGroup = useCallback((groupId: string) => onOpenGroup(groupId), [onOpenGroup]);
+  const refreshSummary = summary?.refresh;
+  const refresh = useCallback(() => refreshSummary?.(), [refreshSummary]);
   const summaries = summary?.summaries ?? {};
   const total = summary
     ? aggregatePendingIndicator(
@@ -257,7 +320,7 @@ export function PendingInbox({
       )
     : null;
   const daemonUnsupported = groups.some((group) => summaries[group.group_id]?.daemonUnsupported);
-  const readable = groups.filter((group) => inboxReadable(summaries[group.group_id]));
+  const readable = groups.filter((group) => inboxListed(summaries[group.group_id]));
   const unknown = groups.filter((group) => inboxUnknown(summaries[group.group_id]));
   const allUnknown = groups.length > 0 && unknown.length === groups.length;
   // Without the Group list nobody knows whether something waits. The notice that the list could
@@ -287,7 +350,9 @@ export function PendingInbox({
         {total ? <PendingIndicatorText indicator={total} /> : null}
       </div>
       {voiceStatusBar}
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      {/* A list that never pans sideways: your own message's outline reaches past its column,
+          while wide tables and code scroll inside their message. */}
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4">
         {/* The conversation's column, so cards measure it as they do there: their rules end at
             its edge and their actions keep its places (lcd.css). */}
         <div className="chat-reading-width mx-auto flex flex-col gap-6" data-message-column>
@@ -319,6 +384,9 @@ export function PendingInbox({
                   shown={shownRef.current}
                   onOpenGroup={openGroup}
                   onOpenMessage={onOpenMessage}
+                  onRefresh={refresh}
+                  onOpenTaskDetails={onOpenTaskDetails}
+                  onViewTaskConversation={onViewTaskConversation}
                 />
               ))}
               {unknown.map((group) => (

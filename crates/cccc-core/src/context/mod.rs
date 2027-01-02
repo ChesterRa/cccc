@@ -7,6 +7,7 @@ mod store;
 mod task_apply;
 mod task_dependencies;
 mod task_revision;
+mod user_steps;
 mod yaml_files;
 mod yaml_storage;
 
@@ -22,6 +23,7 @@ pub use task_dependencies::{
     project_task_dependencies, task_has_open_dependencies, task_is_blocked, task_is_completed,
 };
 pub use task_revision::TaskConflict;
+pub use user_steps::{awaits_user, ready_for_user};
 pub use yaml_files::is_task_id;
 
 /// Keep the same task previews whether the daemon or the recovery client

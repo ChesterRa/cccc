@@ -27,6 +27,43 @@ impl ContextStore {
         })
     }
 
+    /// A narrow snapshot for the Web inbox. Do not load coordination or agent states here.
+    pub fn user_task_items(&self, group_id: &str) -> io::Result<Vec<Value>> {
+        let paths = self.paths(group_id)?;
+        if !paths.tasks_dir.try_exists()? {
+            return Ok(Vec::new());
+        }
+        with_exclusive_lock(&paths.lock_file, || super::user_steps::items(&paths))
+    }
+
+    /// Read just this task. Unlike the inbox, its conversation includes
+    /// instructions even while a dependency is open.
+    pub fn task_instruction_ids(&self, group_id: &str, task_id: &str) -> io::Result<Vec<String>> {
+        if !super::is_task_id(task_id) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid task ID",
+            ));
+        }
+        let paths = self.paths(group_id)?;
+        let path = paths.tasks_dir.join(format!("{task_id}.yaml"));
+        if !paths.tasks_dir.try_exists()? {
+            return Ok(Vec::new());
+        }
+        with_exclusive_lock(&paths.lock_file, || {
+            let mut task = match super::yaml_files::load_task(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+                result => result?,
+            };
+            if super::awaits_user(&task)
+                && let Some(ids) = task.remove("user_instructions")
+            {
+                return Ok(serde_json::from_value(ids)?);
+            }
+            Ok(Vec::new())
+        })
+    }
+
     pub fn load_overview(&self, group_id: &str) -> io::Result<ContextDoc> {
         let paths = self.paths(group_id)?;
         with_exclusive_lock(&paths.lock_file, || {

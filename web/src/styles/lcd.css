@@ -2691,7 +2691,7 @@
   min-width: 0;
 }
 
-:root[data-ui-style="lcd"] .lcd-ask-answer > button {
+:root[data-ui-style="lcd"] .lcd-ask-answer > button:not([data-attach-files]) {
   flex: 0 1 auto;
 }
 
@@ -2726,7 +2726,10 @@
     padding-bottom: 0.375rem;
   }
 
-  :root[data-ui-style="lcd"] :is(.lcd-ask-action, .lcd-ask-answer) > button {
+  /* The file picker keeps its square icon size. */
+  :root[data-ui-style="lcd"]
+    :is(.lcd-ask-action, .lcd-ask-answer)
+    > button:not([data-attach-files]) {
     min-height: 2rem;
     padding: 0 1.5ch;
   }

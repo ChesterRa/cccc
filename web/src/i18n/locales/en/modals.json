@@ -509,6 +509,7 @@
     "waitingOnActor": "Waiting on agent",
     "waitingOnExternal": "Waiting on external",
     "waitingUser": "Waiting user",
+    "noUserInstructionsHint": "Not under Waiting for you: no instructions listed",
     "workingStance": "Working Stance",
     "whatChanged": "What changed",
     "executionNow": "Latest report",

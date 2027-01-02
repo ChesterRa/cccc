@@ -3,6 +3,7 @@ import {
   answerPendingReply,
   fetchPendingReplies,
   fetchPendingReplySummary,
+  markUserStepDone,
 } from "./pendingReplies";
 
 afterEach(() => {
@@ -66,4 +67,48 @@ it("reads a fresh principal-filtered summary without browser caching", async () 
   await fetchPendingReplySummary();
   expect(fetch.mock.calls[0]![0]).toBe("/api/v1/reply-requests/summary");
   expect(fetch.mock.calls[0]![1]?.cache).toBe("no-store");
+});
+
+it("counts a step as marked only from its own receipt, never from an empty or foreign answer", async () => {
+  vi.stubGlobal("window", { location: { search: "" } });
+  const answer = (body: string, status = 200) =>
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(body, { status }));
+  const receipt = { task_id: "T5", rev: 4, notification: "recorded" };
+  const result = (value: unknown) => JSON.stringify({ ok: true, result: value });
+
+  answer(result(receipt));
+  const marked = await markUserStepDone("g/1", "T5", 3);
+  expect(marked).toEqual({ ok: true, result: receipt });
+  const [path, init] = vi.mocked(globalThis.fetch).mock.calls[0]!;
+  expect(path).toBe("/api/v1/groups/g%2F1/tasks/T5/user-step-done");
+  expect(JSON.parse(String(init?.body))).toEqual({ if_task_rev: 3 });
+  // A mark that never answers gives the row back: the list read again decides.
+  expect(init?.signal).toBeInstanceOf(AbortSignal);
+  answer(result({ ...receipt, notification: "failed" }));
+  expect((await markUserStepDone("g/1", "T5", 3)).ok).toBe(true);
+
+  // An empty 200, no result, another task, no later revision, or an unknown notice result.
+  for (const body of [
+    "",
+    result(null),
+    result("done"),
+    result({ ...receipt, task_id: "T6" }),
+    result({ ...receipt, rev: 3 }),
+    result({ ...receipt, rev: "4" }),
+    result({ ...receipt, notification: "skipped" }),
+    result({ task_id: "T5", rev: 4 }),
+  ]) {
+    answer(body);
+    expect(await markUserStepDone("g/1", "T5", 3), body).toMatchObject({
+      ok: false,
+      error: { code: "unconfirmed_receipt" },
+    });
+  }
+
+  // A refusal keeps its own code: the page reads the list again either way.
+  answer(JSON.stringify({ ok: false, error: { code: "task_conflict", message: "stale" } }), 409);
+  expect(await markUserStepDone("g/1", "T5", 3)).toMatchObject({
+    ok: false,
+    error: { code: "task_conflict" },
+  });
 });

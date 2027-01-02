@@ -509,6 +509,7 @@
     "waitingOnActor": "エージェント待ち",
     "waitingOnExternal": "外部待ち",
     "waitingUser": "ユーザー待ち",
+    "noUserInstructionsHint": "「あなたの対応待ち」に出ていません：説明がありません",
     "workingStance": "実行スタンス",
     "whatChanged": "何が変わったか",
     "executionNow": "最新の報告",

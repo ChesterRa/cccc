@@ -700,9 +700,18 @@
 }
 
 :root[data-ui-style="lcd"] [data-lcd-scope] [data-task-note="waiting-user"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5ch;
   padding: 0 0.5ch;
   background: var(--lcd-wait);
   color: var(--lcd-on-wait);
+  white-space: nowrap;
+}
+
+/* Not under Waiting for you: no instructions listed. The tag's tip says so. */
+:root[data-ui-style="lcd"] [data-lcd-scope] [data-task-note="waiting-user"] svg {
+  flex: none;
 }
 
 /* A linked task in a Backlog entry's meta line: its mark and ID, opening the task.

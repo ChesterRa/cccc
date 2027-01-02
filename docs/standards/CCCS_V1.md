@@ -602,6 +602,12 @@ System notifications are separated from chat to avoid polluting conversations.
 
 ### 7.1 `system.notify`
 
+After the user marks a task step done, the daemon can record one internal
+`info` notice from `system`, with a nonempty `target_actor_id`. The notice names
+the task and the revision the user confirmed. It does not certify an external
+action, close a task, or count as a user message. See `user_task_step_done`
+in the daemon IPC standard for routing and partial success.
+
 ```ts
 data: {
   kind: "nudge" | "automation" | "status_change" | "error" | "info" | string

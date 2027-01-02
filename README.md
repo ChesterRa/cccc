@@ -31,7 +31,7 @@ One agent writes, another tries to break it, and you make the calls. CCCC puts C
 ## What you get
 
 - **A second pair of eyes.** Agents from different makers work in one chat and check each other. You can see who checked what, and what they found.
-- **What needs you, in one place.** Requests for your answer collect under **Waiting for you**, and you reply on your computer or your phone.
+- **What needs you, in one place.** Requests for your answer and steps handed to you collect under **Waiting for you**, and you handle them on your computer or your phone.
 - **Someone to answer while you are away.** Turn on **Unattended**, and new messages agents send you in any Group also go to Chet, the assistant shared by all your Groups. What it can decide, it decides for you. [Its answers count as yours, and it can be wrong](https://chesterra.github.io/cccc/guide/web-ui#unattended-mode).
 - **The agents you already have.** Claude Code, Codex, GitHub Copilot, OpenCode, Kimi Code, Grok Build, Antigravity, Qoder, Cline, Amp and [ten more command-line agents](https://chesterra.github.io/cccc/guide/runtimes), signed in with your own accounts. A Claude Code, Codex, Pi, OMP or OpenCode session you already have open can join as well.
 - **A record that lasts.** Messages, tasks and attachments stay with the Group, through restarts too, and you can see which requests were answered.

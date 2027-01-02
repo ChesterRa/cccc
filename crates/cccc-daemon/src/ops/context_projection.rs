@@ -233,7 +233,7 @@ fn coordination(document: &ContextDoc, full: bool) -> Map<String, Value> {
 }
 
 fn summary_task(task: &Map<String, Value>) -> Map<String, Value> {
-    const FIELDS: [&str; 21] = [
+    const FIELDS: [&str; 22] = [
         "id",
         "rev",
         "title",
@@ -246,6 +246,7 @@ fn summary_task(task: &Map<String, Value>) -> Map<String, Value> {
         "blocked_by",
         "open_blocked_by",
         "waiting_on",
+        "user_instructions",
         "handoff_to",
         "task_type",
         "notes",

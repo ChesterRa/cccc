@@ -75,22 +75,20 @@ export type TaskConversation = {
 };
 
 /**
- * The messages of one task: those that reference or name it, from the server search over the
- * whole history and from the loaded conversation, plus what each answers (its ancestors) and
- * the replies under it (its descendants). The server search also returns replies it traced to
- * the task through the whole history (serverReplyIds), which count as the task's own even when
- * the message they answer is not at hand. Other chains are followed only through messages
- * already at hand; a parent outside them is reported, not fetched.
+ * A message belongs when it references or names the task or when the server
+ * confirmed it on a conversation page. This includes current instructions
+ * without a task number and replies whose parents may be outside that page.
+ * Add live replies and show available ancestors as context.
  */
 export function collectTaskConversation(
   searched: readonly LedgerEvent[],
   loaded: readonly LedgerEvent[],
   taskId: string,
-  serverReplyIds: ReadonlySet<string> = new Set(),
+  serverMemberIds: ReadonlySet<string> = new Set(),
 ): TaskConversation {
   const named = taskMembershipTest(taskId);
   const belongs = (event: LedgerEvent) =>
-    named(event) || serverReplyIds.has(String(event.id || "").trim());
+    named(event) || serverMemberIds.has(String(event.id || "").trim());
   const byId = new Map<string, LedgerEvent>();
   const anonymous: LedgerEvent[] = [];
   // The loaded copy wins: it carries live read and reply status.

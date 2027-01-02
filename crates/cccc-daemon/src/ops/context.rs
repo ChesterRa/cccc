@@ -16,6 +16,7 @@ pub(super) fn resolve_operation(request: &DaemonRequest) -> Option<Operation> {
     Some(match request.op.as_str() {
         "context_get" => Operation::new(Read, get),
         "context_sync" => Operation::new(Write, sync),
+        "user_task_step_done" => Operation::new(Write, super::user_steps::done),
         "task_list" => Operation::new(Read, super::task_list::run),
         _ => return None,
     })
@@ -146,6 +147,13 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
     if writes_rules {
         constraints::resolve(home, &group, request, role, &mut operations)?;
     }
+    let mut instructions = operations
+        .iter_mut()
+        .map(|op| super::user_steps::resolve(home, &group, &by, op))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .enumerate();
+    let mut warning_candidates = Vec::new();
     let track_rules = !dry_run && writes_rules;
     let mut rules_before = None;
     let mut denied = None;
@@ -167,38 +175,52 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
                 if track_rules {
                     rules_before.get_or_insert_with(|| team_constraints(document).cloned());
                 }
-                let name = operation.get("op").and_then(Value::as_str).unwrap_or_default();
+                let name = operation
+                    .get("op")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if name == "task.move"
-                    && operation.get("status").and_then(Value::as_str).map(str::trim) == Some("done")
-                    && let Some(task) = document.tasks.iter().find(|task| task.get("id").and_then(Value::as_str) == operation.get("task_id").and_then(Value::as_str).map(str::trim))
+                    && operation
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        == Some("done")
+                    && let Some(task) = document.tasks.iter().find(|task| {
+                        task.get("id").and_then(Value::as_str)
+                            == operation
+                                .get("task_id")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                    })
                     && !cccc_core::context::task_is_completed(task)
                 {
-                    finished_sources.insert(task.get("id").and_then(Value::as_str).unwrap_or_default().to_owned());
+                    finished_sources.insert(
+                        task.get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                    );
                 }
+                let (index, resolved) = instructions.next().expect("one result per operation");
                 authorize(role, document, operation, &by)
                     .and_then(|()| constraints::check_retired(document, operation, &by))
                     .and_then(|()| validate_task_holders(document, operation, &holder_ids, &by))
+                    .and_then(|()| {
+                        if !super::user_steps::replay(document, operation, &by) {
+                            resolved?;
+                            if !dry_run && super::user_steps::should_warn(document, operation) {
+                                warning_candidates.push(index);
+                            }
+                        }
+                        Ok(())
+                    })
                     .map_err(|error| {
                         denied = Some(error);
                         std::io::Error::other("context authorization rejected")
                     })
             },
         )
-        .map_err(|error| {
-            if let Some(error) = denied.take() {
-                error
-            } else if let Some(conflict) = error.get_ref().and_then(|cause| cause.downcast_ref::<cccc_core::context::TaskConflict>()) {
-                let mut failure = OpError::new("task_conflict", conflict.to_string());
-                failure.details = json!({"task_id":conflict.task_id,"expected":conflict.expected,"actual":conflict.actual}).as_object().cloned().unwrap_or_default();
-                failure
-            } else if error.to_string() == "version_conflict" {
-                OpError::new("version_conflict", "context version conflict")
-            } else if error.kind() == std::io::ErrorKind::InvalidInput {
-                OpError::invalid(error)
-            } else {
-                OpError::io(error)
-            }
-        })?;
+        .map_err(|error| denied.unwrap_or_else(|| sync_error(error)))?;
     if let Some(before) = rules_before
         && before.as_ref() != team_constraints(&result.context)
     {
@@ -206,17 +228,7 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         super::team_rules::changed(home, &group_id);
     }
     if !result.dry_run && !result.changes.is_empty() {
-        let mut event = Event::new("context.sync", &group_id);
-        event.by = by.clone();
-        event.data = json!({"version": &result.version, "changes": &result.changes})
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
-        ledger::append(
-            &store(home)?.ledger_path(&group_id).map_err(OpError::io)?,
-            &event,
-        )
-        .map_err(OpError::io)?;
+        append_sync(home, &group_id, &by, &result)?;
     }
     let mut response = json!({
         "success": true,
@@ -225,6 +237,27 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         "version": result.version,
     });
     if !result.dry_run {
+        let mut warned = std::collections::BTreeSet::new();
+        let warnings: Vec<_> = warning_candidates
+            .into_iter()
+            .filter_map(|index| {
+                let id = result.changes[index]
+                    .get("task_id")
+                    .or_else(|| operations[index].get("task_id"))?
+                    .as_str()?
+                    .trim();
+                let task = result
+                    .context
+                    .tasks
+                    .iter()
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(id))?;
+                (super::user_steps::missing(task) && warned.insert(id))
+                    .then(|| super::user_steps::warning(id))
+            })
+            .collect();
+        if !warnings.is_empty() {
+            response["task_warnings"] = Value::Array(warnings);
+        }
         if writes_rules {
             response["constraints_rev"] = result.context.constraints.revision().into();
         }
@@ -255,6 +288,42 @@ pub(super) fn sync(home: &HomeLayout, request: &DaemonRequest) -> OpResult {
         }
     }
     object(response)
+}
+
+pub(super) fn sync_error(error: std::io::Error) -> OpError {
+    if let Some(conflict) = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<cccc_core::context::TaskConflict>())
+    {
+        let mut failure = OpError::new("task_conflict", conflict.to_string());
+        failure.details = json!({"task_id":conflict.task_id,"expected":conflict.expected,"actual":conflict.actual}).as_object().cloned().unwrap_or_default();
+        failure
+    } else if error.to_string() == "version_conflict" {
+        OpError::new("version_conflict", "context version conflict")
+    } else if error.kind() == std::io::ErrorKind::InvalidInput {
+        OpError::invalid(error)
+    } else {
+        OpError::io(error)
+    }
+}
+
+pub(super) fn append_sync(
+    home: &HomeLayout,
+    group_id: &str,
+    by: &str,
+    result: &cccc_core::context::ContextSyncResult,
+) -> Result<(), OpError> {
+    let mut event = Event::new("context.sync", group_id);
+    event.by = by.into();
+    event.data = json!({"version":result.version,"changes":result.changes})
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    ledger::append(
+        &store(home)?.ledger_path(group_id).map_err(OpError::io)?,
+        &event,
+    )
+    .map_err(OpError::io)
 }
 
 /// Give the writer context from this commit, without a second read or a new
@@ -384,18 +453,7 @@ pub(super) fn validate_task_holders(
             // The core trims the request id before matching; the replay check must
             // follow the same normalization or a retry of `" req-1 "` would be treated
             // as a new write and rejected after the original holder retired.
-            let replayed = operation
-                .get("client_request_id")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|request_id| !request_id.is_empty())
-                .is_some_and(|request_id| {
-                    document.tasks.iter().any(|task| {
-                        task.get("client_request_id").and_then(Value::as_str) == Some(request_id)
-                            && task.get("created_by").and_then(Value::as_str) == Some(by)
-                    })
-                });
-            if replayed {
+            if super::user_steps::replay(document, operation, by) {
                 return Ok(());
             }
             None

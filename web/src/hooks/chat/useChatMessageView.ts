@@ -177,9 +177,9 @@ export function useChatMessageView(input: {
   const taskConversation = useMemo(
     () =>
       task.active
-        ? collectTaskConversation(task.events, unfilteredLiveEvents, taskId, task.serverReplyIds)
+        ? collectTaskConversation(task.events, unfilteredLiveEvents, taskId, task.serverMemberIds)
         : null,
-    [task.active, task.events, task.serverReplyIds, taskId, unfilteredLiveEvents],
+    [task.active, task.events, task.serverMemberIds, taskId, unfilteredLiveEvents],
   );
   // A pinned row is read when the view opens. In a message to several browser Web Model
   // members, each member's delivery may since have moved on in the loaded copy, which live

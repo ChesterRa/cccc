@@ -43,6 +43,7 @@ function sameTaskRevision(left: Task, right: Task): boolean {
       left.assignee === right.assignee &&
       left.priority === right.priority &&
       left.waiting_on === right.waiting_on &&
+      (left.user_instructions?.length ?? 0) === (right.user_instructions?.length ?? 0) &&
       left.handoff_to === right.handoff_to &&
       left.task_type === right.task_type &&
       left.notes === right.notes &&

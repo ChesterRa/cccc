@@ -567,6 +567,33 @@ it("attaches pasted files to a note and sends them with the choice, leaving text
   expect((sent as File[]).every((file, at) => file === [plan, twin, third][at])).toBe(true);
 });
 
+it("attaches files from the picker beside a note or Other, as a phone cannot paste them", async () => {
+  const onSubmit = vi.fn();
+  await render({ question, state: "pending", onSubmit });
+  // A plain choice has no box, so no picker either.
+  await act(async () => radios()[0]!.click());
+  expect(host.querySelector("[data-attach-files]")).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-ask-add-note]")!.click());
+  const picker = host.querySelector<HTMLInputElement>("[data-attach-files-input]")!;
+  const opened = vi.spyOn(picker, "click").mockImplementation(() => {});
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-attach-files]")!.click());
+  expect(opened).toHaveBeenCalledTimes(1);
+  const shot = new File(["png"], "screen.png", { type: "image/png" });
+  await act(async () => {
+    Object.defineProperty(picker, "files", { value: [shot], configurable: true });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(trayNames()).toEqual(["screen.png"]);
+  // The same file can be chosen again once removed.
+  expect(picker.value).toBe("");
+  await act(async () => submit().click());
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: "option", id: "first" }, [shot]);
+
+  // Other has the same picker.
+  await act(async () => radios()[2]!.click());
+  expect(host.querySelector("[data-attach-files]")).not.toBeNull();
+});
+
 it("names a pasted folder, keeps the files beside it and takes the paste even when only a folder came", async () => {
   const { useUIStore } = await import("../../stores");
   await render({ question, state: "pending", onSubmit: vi.fn() });

@@ -9,11 +9,12 @@ const api = vi.hoisted(() => ({ searchChatMessages: vi.fn() }));
 vi.mock("../../services/api", () => api);
 
 import { MAX_TASK_SEARCH_PAGES, useTaskConversation } from "./useTaskConversation";
+import { collectTaskConversation } from "./taskConversationModel";
 
 type View = ReturnType<typeof useTaskConversation>;
 let view: View;
-function Probe({ groupId, taskId }: { groupId: string; taskId: string }) {
-  view = useTaskConversation(groupId, taskId);
+function Probe({ taskId, instructions }: { taskId: string; instructions?: string }) {
+  view = useTaskConversation("g1", taskId, instructions);
   return null;
 }
 
@@ -38,10 +39,10 @@ async function mount(taskId: string) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<Probe groupId="g1" taskId={taskId} />));
-  return {
-    rerender: (next: string) => act(async () => root.render(<Probe groupId="g1" taskId={next} />)),
-  };
+  const rerender = (next: string, instructions?: string) =>
+    act(async () => root.render(<Probe taskId={next} instructions={instructions} />));
+  await rerender(taskId);
+  return { rerender };
 }
 
 it("reads nothing while no task is open", async () => {
@@ -74,7 +75,7 @@ it("reads every page of the history, oldest first", async () => {
   expect(view).toMatchObject({ loaded: true, loading: false, error: false, truncated: false });
 });
 
-it("vouches only for the replies on pages the daemon marked as including them", async () => {
+it("trusts replies only on pages the daemon marked as including them", async () => {
   // Neither reply's parent is loaded. The daemon was replaced between the two requests: the
   // newer page came from one that ignored the option, the older page from one that applied it.
   const reply = (id: string, parent: string): LedgerEvent => ({
@@ -89,7 +90,35 @@ it("vouches only for the replies on pages the daemon marked as including them", 
     });
   await mount("T98");
   expect(view.events.map((event) => event.id)).toEqual(["traced", "unvouched"]);
-  expect([...view.serverReplyIds]).toEqual(["traced"]);
+  expect([...view.serverMemberIds]).toEqual(["traced"]);
+});
+
+it("starts a live thread at an unnumbered instruction only on a confirmed page", async () => {
+  const instruction = { ...message("root"), data: { text: "review this" } };
+  api.searchChatMessages
+    .mockResolvedValueOnce(page([{ ...instruction, id: "other" }], true))
+    .mockResolvedValueOnce({
+      ok: true,
+      result: { events: [instruction], has_more: false, include_task_replies: true },
+    });
+  await mount("T98");
+  const live = ["root", "other"].map((parent) => ({
+    ...message(`reply-${parent}`),
+    data: { reply_to: parent, text: "wait" },
+  }));
+  const thread = collectTaskConversation(view.events, live, "T98", view.serverMemberIds);
+  expect([...thread.memberIds]).toEqual(["root", "reply-root"]);
+});
+
+it("reloads the same task when the listed instructions change", async () => {
+  api.searchChatMessages
+    .mockResolvedValueOnce(page([message("old")], false))
+    .mockResolvedValueOnce(page([message("new")], false));
+  const mounted = await mount("T98");
+  await mounted.rerender("T98", "replacement");
+  await mounted.rerender("T98", "replacement");
+  expect(api.searchChatMessages).toHaveBeenCalledTimes(2);
+  expect(view.events.map((event) => event.id)).toEqual(["new"]);
 });
 
 it("stops at the page limit and says the view is partial", async () => {
