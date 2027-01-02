@@ -9535,6 +9535,13 @@ surviving tasks directly targeted by the batch. The field is absent for dry
 runs. `if_version` remains an independent whole-context guard. See
 `CCCC_CONTEXT_OPS_V1.md` for revision, no-op and batch semantics.
 
+For `cccc_task` actions `create` and `update`, MCP rejects the entire call with
+`invalid_args` before dispatch or remote forwarding if a top-level argument is
+unknown to the loaded tool, even when its value is null or empty. The check
+uses the published argument names and also accepts `task_type` as an alias
+for `type`. Native sessions consume `hub_id` for routing. This check does not
+change which actions accept each field or how the daemon handles context ops.
+
 MCP `cccc_task` rejects `action="move"` with any task edit field
 (`task.update` fields other than `task_id` and `if_task_rev`, including the
 `type` alias for `task_type`) as `invalid_args` before dispatch or remote

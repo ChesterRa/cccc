@@ -112,7 +112,7 @@ async fn declared_context_tools_preserve_authority_recovery_and_query_semantics(
             id,
             "other",
             "cccc_task",
-            json!({"action":"update","task_id":task_id,"notes":"unauthorized","by":"user"}),
+            json!({"action":"update","task_id":task_id,"notes":"unauthorized","actor_id":"peer"}),
         )
         .await;
         assert_eq!(

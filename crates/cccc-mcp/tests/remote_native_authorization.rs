@@ -5,6 +5,10 @@ use cccc_contracts::{
 };
 use cccc_core::{GroupStore, HomeLayout, actors, local_sessions::NativeHost, session_nodes};
 use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 async fn call(home: &HomeLayout, binding: &LocalSessionBinding, name: &str, args: Value) -> Value {
@@ -22,6 +26,7 @@ fn denied(response: &Value, reason: &str) {
 
 struct Fixture {
     _server: AbortTask,
+    sync_count: Arc<AtomicUsize>,
     _temp: tempfile::TempDir,
     home: HomeLayout,
     store: GroupStore,
@@ -125,6 +130,8 @@ impl Fixture {
         cccc_core::fs::write_json(&cccc_daemon::DaemonPaths::new(home.clone()).address,
         &json!({"v":1,"transport":"tcp","path":"","host":"127.0.0.1","port":listener.local_addr().expect("port").port(),"pid":std::process::id(),"version":env!("CARGO_PKG_VERSION"),"ts":chrono::Utc::now().to_rfc3339()})).expect("address");
         let server_home = home.clone();
+        let sync_count = Arc::new(AtomicUsize::new(0));
+        let count = sync_count.clone();
         let server = tokio::spawn(async move {
             loop {
                 let (stream, _) = deadline(listener.accept()).await.expect("accept");
@@ -132,6 +139,9 @@ impl Fixture {
                 let mut line = String::new();
                 deadline(stream.read_line(&mut line)).await.expect("read");
                 let request: DaemonRequest = serde_json::from_str(&line).expect("request");
+                if request.op == "context_sync" {
+                    count.fetch_add(1, Ordering::Relaxed);
+                }
                 let response = cccc_daemon::handle_request(&server_home, &request);
                 if response.ok {
                     hook(&server_home, &request);
@@ -145,6 +155,7 @@ impl Fixture {
         });
         Self {
             _server: AbortTask(server),
+            sync_count,
             _temp: temp,
             home,
             store,
@@ -447,4 +458,83 @@ async fn remote_tools_require_live_membership_and_collaboration_scope() {
         &call(home, &binding, "cccc_coordination", json!({})).await,
         "no longer valid",
     );
+}
+
+#[tokio::test]
+async fn task_writes_reject_unknown_keys_before_context_sync() {
+    let f = Fixture::with_reply_hook(|_, request| {
+        if request.op == "context_sync" {
+            assert_eq!(request.args["by"], "lead");
+        }
+    })
+    .await;
+    let id = &f.group.group_id;
+    let task = |args: Value| json!({"id":1,"method":"tools/call","params":{"name":"cccc_task","arguments":args}});
+    let lead = async |request: &Value| {
+        cccc_mcp::handle_request_for_actor(&f.home, request, id, "lead").await
+    };
+    f.lead(
+        "cccc_task",
+        json!({"action":"create","title":"original","task_type":"optimization"}),
+    )
+    .await;
+    let read = task(json!({"action":"list","task_id":"T001"}));
+    let before = lead(&read).await;
+    let saved = &payload(&before)["task"];
+    assert_eq!(saved["task_type"], "optimization");
+    assert!(saved["rev"].is_number());
+    assert_eq!(f.sync_count.load(Ordering::Relaxed), 1);
+
+    for (key, value) in [
+        ("user_instruction", json!(null)),
+        ("by", json!("user")),
+        ("hub_id", json!("not a native call")),
+        ("caller_id", json!("other")),
+        ("is_admin", json!(true)),
+        ("allowed_groups", json!([])),
+        ("_cccc_native_binding", json!({})),
+        ("_cccc_web_binding", json!([])),
+        ("a\"\n", json!("private value")),
+    ] {
+        let args =
+            json!({"action":"update","task_id":"T001","notes":"edit","zz_future":true,(key):value});
+        let direct = task(args.clone());
+        let nested = json!({"id":1,"method":"tools/call","params":{
+            "name":"cccc_capability_use","arguments":{"capability_id":"core","tool_name":"cccc_task","tool_arguments":args}
+        }});
+        for response in [
+            lead(&direct).await,
+            lead(&nested).await,
+            call(&f.home, &f.binding, "cccc_task", args).await,
+        ] {
+            let result = &response["result"];
+            let expected = json!({"error":{"code":"invalid_args","message":format!(
+                "This version of cccc_task does not recognize the argument {}. No task was changed. Check the name against this tool's definition. If a CCCC update added this argument, ask the user to reload the CCCC tools after active work finishes.",
+                json!(key)
+            )}});
+            assert_eq!(result["isError"], true, "{response}");
+            assert_eq!(result["structuredContent"], expected);
+            assert_eq!(
+                serde_json::from_str::<Value>(result["content"][0]["text"].as_str().expect("text"))
+                    .expect("JSON"),
+                expected
+            );
+        }
+    }
+    let invalid = task(json!({"action":"create","title":"not created","future":null}));
+    denied(&lead(&invalid).await, "invalid_args");
+    assert_eq!(f.sync_count.load(Ordering::Relaxed), 1);
+    assert_eq!(payload(&lead(&read).await), payload(&before));
+
+    let valid = task(
+        json!({"action":"update","actor_id":"receiver","task_id":"T001","if_task_rev":saved["rev"],"notes":"edit","type":"free","task_type":"optimization","status":"active"}),
+    );
+    payload(&lead(&valid).await);
+    let changed = lead(&read).await;
+    let updated = &payload(&changed)["task"];
+    assert_eq!(updated["task_type"], "free");
+    assert_eq!(updated["status"], "active");
+    assert_eq!(updated["notes"], "edit");
+    assert_ne!(updated["rev"], saved["rev"]);
+    assert_eq!(f.sync_count.load(Ordering::Relaxed), 2);
 }

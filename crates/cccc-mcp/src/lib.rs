@@ -403,6 +403,9 @@ async fn handle(
             {
                 return protocol_error(id, -32602, &format!("Unknown tool: {name}"));
             }
+            if let Err(error) = tools::validate_task_write(name, &arguments) {
+                return json!({"jsonrpc":"2.0","id":id,"result":tool_error_result(&error)});
+            }
             return match router::call_with_context(home, client, name, arguments, context, false)
                 .await
             {

@@ -688,6 +688,7 @@ async fn capability_use(
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
+    crate::tools::validate_task_write(&routed_tool_name, &tool_arguments)?;
     let external_arguments = tool_arguments.clone();
     tool_arguments
         .entry("group_id")

@@ -21,6 +21,43 @@ pub fn contains(name: &str) -> bool {
         .any(|tool| tool["name"].as_str() == Some(name))
 }
 
+/// Check the caller's keys before adding identity or trimming the operation.
+/// A misspelled or newer field must not turn a write into a partial success.
+pub(crate) fn validate_task_write(
+    name: &str,
+    args: &Map<String, Value>,
+) -> Result<(), crate::ToolCallError> {
+    if name != "cccc_task"
+        || !matches!(
+            args.get("action").and_then(Value::as_str),
+            Some("create" | "update")
+        )
+    {
+        return Ok(());
+    }
+    let fields = embedded_catalog()
+        .iter()
+        .find(|tool| tool["name"] == name)
+        .and_then(|tool| tool["inputSchema"]["properties"].as_object())
+        .expect("cccc_task declares its arguments");
+    // task_type predates the public type alias.
+    if let Some(key) = args
+        .keys()
+        .filter(|key| key.as_str() != "task_type" && !fields.contains_key(*key))
+        .min()
+    {
+        let argument = Value::String(key.clone());
+        return Err(crate::ToolCallError::new(
+            "invalid_args",
+            format!(
+                "This version of cccc_task does not recognize the argument {argument}. No task was changed. Check the name against this tool's definition. If a CCCC update added this argument, ask the user to reload the CCCC tools after active work finishes."
+            ),
+            Map::new(),
+        ));
+    }
+    Ok(())
+}
+
 /// JSON Schema defaults are annotations: MCP clients need not send them.
 /// Normalize the action before routing and message/permission classification.
 pub fn apply_default_action(name: &str, args: &mut Map<String, Value>) {

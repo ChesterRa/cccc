@@ -164,10 +164,11 @@ impl Context {
         name: &str,
         mut args: Map<String, Value>,
     ) -> std::result::Result<Value, ToolCallError> {
+        let hub = args.remove("hub_id");
+        tools::validate_task_write(name, &args)?;
         args.remove("_cccc_native_binding");
         args.remove("_cccc_native_source_binding");
         args.remove("_cccc_web_binding");
-        let hub = args.remove("hub_id");
         let hub = match hub.as_ref() {
             None | Some(Value::Null) => None,
             Some(Value::String(hub)) if !hub.is_empty() => Some(hub.as_str()),

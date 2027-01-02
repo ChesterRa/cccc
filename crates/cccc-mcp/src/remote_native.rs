@@ -461,6 +461,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn task_writes_validate_native_input_before_forwarding_to_the_hub() {
+        use cccc_client::session_node;
+        use cccc_core::session_nodes;
+        let (_temp, home, _) = opencode_membership();
+        let source =
+            cccc_core::local_sessions::write(&home, fixture_source(&home)).expect("source");
+        let mut connector = session_nodes::saved_client(&home)
+            .expect("read")
+            .expect("client");
+        connector.memberships[0].source_id = source.source_id;
+        connector.memberships[0].source_revision = source.revision;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("local hub");
+        connector.address = listener.local_addr().expect("port");
+        session_nodes::set_client(&home, &connector).expect("connector");
+        // Only the final, valid call may reach the connector.
+        let forwarded = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("connection");
+            let call: session_node::ToolRequest =
+                session_node::read(&mut stream).await.expect("request");
+            session_node::write(&mut stream, &json!({"result":{"isError":false}}))
+                .await
+                .expect("reply");
+            call.request["params"]["arguments"].clone()
+        });
+        let client = DaemonClient::new(home.clone());
+        let mut context = crate::native_session::Context::new("codex", None).expect("context");
+        let mut request = json!({"id":1,"method":"tools/call","params":{
+            "name":"cccc_task","_meta":{"threadId":"thread"},"arguments":{
+                "group_id":"g_device","hub_id":"hub","action":"create","title":"valid","task_type":"free"
+            }
+        }});
+        for key in [
+            "user_instruction",
+            "by",
+            "_cccc_native_binding",
+            "_cccc_native_source_binding",
+            "_cccc_web_binding",
+        ] {
+            let mut invalid = request.clone();
+            invalid["params"]["arguments"][key] = json!(null);
+            let reply = context.handle(&home, &client, &invalid).await;
+            let error = &reply["result"]["structuredContent"]["error"];
+            assert_eq!(error["code"], "invalid_args", "{reply}");
+            assert!(error["message"].as_str().expect("message").contains(key));
+        }
+        let reply = context.handle(&home, &client, &request).await;
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        request["params"]["arguments"]
+            .as_object_mut()
+            .expect("arguments")
+            .remove("hub_id");
+        assert_eq!(
+            forwarded.await.expect("hub"),
+            request["params"]["arguments"]
+        );
+    }
+
+    #[tokio::test]
     async fn a_move_with_edits_is_rejected_before_contacting_the_hub() {
         let (_temp, home, source) = opencode_membership();
         let args = json!({"group_id":"g_device","action":"move","task_id":"T001",

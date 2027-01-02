@@ -720,3 +720,32 @@ async fn dots_nested_owner_keeps_task_identity_and_rejects_late_work() {
         "old nested work must not borrow a newer execution epoch"
     );
 }
+
+#[tokio::test]
+async fn task_writes_check_the_same_raw_keys_in_web_and_code_mode() {
+    use crate::local_tools::authority_tests::Fixture;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let home = &fixture.home;
+    let client = DaemonClient::new(home.clone());
+    let owner = super::resolve_owner(home, &fixture.args(json!({}))).expect("bound owner");
+    for key in [
+        "by",
+        "_cccc_web_binding",
+        "_cccc_native_binding",
+        "user_instruction",
+    ] {
+        let input = json!({"action":"update","task_id":"T001","notes":"edit",(key):"forged"});
+        let request =
+            json!({"id":1,"method":"tools/call","params":{"name":"cccc_task","arguments":input}});
+        let direct = crate::handle_request_for_binding(home, &request, &fixture.binding).await;
+        let error = super::call_nested(home, &client, &owner, "cccc_task", Some(&input))
+            .await
+            .expect_err("invalid key");
+        assert_eq!(error.code, "invalid_args");
+        assert!(error.message.contains(&format!("argument \"{key}\".")));
+        assert!(!error.message.contains("forged"));
+        assert_eq!(direct["result"]["structuredContent"], error.payload());
+    }
+}

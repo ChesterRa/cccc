@@ -749,6 +749,7 @@ async fn call_nested(
         Some(Value::Object(object)) => object.clone(),
         Some(_) => return Err(format!("{name} expects a JSON object argument").into()),
     };
+    crate::tools::validate_task_write(name, &args)?;
     args.insert("group_id".into(), Value::String(owner.group_id.clone()));
     args.insert("by".into(), Value::String(owner.actor_id.clone()));
     args.entry("actor_id")
