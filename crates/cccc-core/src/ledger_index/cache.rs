@@ -8,8 +8,9 @@ const MAX_ENTRIES: usize = 32;
 const MIB: u64 = 1024 * 1024;
 const DEFAULT_BUDGET_MIB: u64 = 128;
 /// Raises the budget on a host where three or more large Groups are busy, or two
-/// that both exceed the default. Without room for all of them, each switch
-/// between Groups reads a whole ledger again.
+/// whose indexes both weigh more than the default. The weight is the larger of the
+/// ledger's size and the estimated memory of its events. Without room for all of
+/// them, each switch between Groups reads a whole ledger again.
 const BUDGET_ENV: &str = "CCCC_LEDGER_INDEX_MIB";
 
 struct CacheEntry {

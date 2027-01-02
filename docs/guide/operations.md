@@ -175,13 +175,21 @@ read cursor, so the agent's next Inbox read skips the returned messages.
 
 ### Many large Groups busy at once
 
-CCCC keeps an index of recently used ledgers in memory. With three or more large
-Groups busy at once, or two whose ledgers both exceed 128 MiB, they can push each
-other out, and each switch then reads a whole ledger from disk again. If you see
-steady disk reads, set `CCCC_LEDGER_INDEX_MIB` in the environment of the daemon to
-more than the size of those ledgers together, and restart CCCC. The default is 128;
-a smaller or invalid value is ignored. The value limits the size of the indexed
-ledgers, not the memory CCCC uses, and at most 32 indexes are kept.
+CCCC keeps an index of recently used ledgers in memory. For each one it counts a
+weight: the larger of the ledger's size and the estimated memory of its events,
+which can be several times the ledger. With three or more large Groups busy at once,
+or two whose indexes both weigh more than 128 MiB, they can push each other out, and
+each switch then reads a whole ledger from disk again.
+
+If you see steady disk reads, set `CCCC_LEDGER_INDEX_MIB` in the environment of the
+daemon to at least the total weight of those indexes, and restart CCCC. For example,
+three ledgers of 80 MiB that weigh about 250 MiB each need 750 or more. If you don't
+know the weight, start with five times the total size of the ledgers. In developer
+mode, `debug_snapshot` shows whether it's enough: `memory.ledger_index.index_rebuilds`
+should stop rising while you switch between those Groups.
+
+The default is 128; a smaller or invalid value is ignored. The value is a limit on the
+counted weight, not on the memory CCCC uses, and at most 32 indexes are kept.
 
 ## 4) Fast Recovery Playbook
 
