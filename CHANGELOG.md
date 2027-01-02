@@ -6,6 +6,61 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [0.4.98]
+
+### Added
+
+- Members can list instructions on tasks that wait on you. Ready steps appear under **Waiting for
+  you**, where you can open the task's details, read the follow-up, answer the member with text
+  and files, and choose **Mark this step done** to end the wait and ask CCCC to notify the
+  assignee or the foreman.
+- In **Waiting for you** on the Web, snooze a request or step to take it out of the
+  current count for up to a week. Open **Snoozed** to change the time or bring it back early.
+- An answer to a question can carry files picked with **Attach file**, so a phone can attach them
+  too.
+- **Settings and more → Open on your phone** opens a four-step guide at the top of **Web Access**:
+  choose how to connect, scan or copy a suggested address, sign in on the phone, and turn on
+  notifications. The guide never suggests 0.0.0.0 and says why when it has no address to suggest.
+- **Settings → Notifications** can send a test to this device. CCCC tries to send it five seconds
+  after you ask and allows one test every 30 seconds.
+- `CCCC_LEDGER_INDEX_MIB` raises the base budget for ledger indexes kept in memory, so several
+  large Groups busy at once can keep their indexes instead of rebuilding them on every switch.
+  The default is unchanged (#311).
+
+### Changed
+
+- On `create` and `update`, the updated MCP tool `cccc_task` rejects the entire call if it receives
+  an unknown top-level argument. Previously, it could silently drop that argument and apply the
+  other changes.
+- A terminal member's working ring follows only the state the member reports, so every device
+  shows the same state. A running member whose terminal reports nothing shows as running.
+- CCCC uses DeepSeek Harness 0.4.0-rc.2. Run `cccc setup --runtime deepseek` once after updating.
+- The default Home Screen icon is opaque.
+- The FAQ and Web guides match the current Web, including choosing recipients, relaunching a
+  member, using a separate account for one agent, and opening CCCC on a phone.
+- The help shows a local foreman where to check a silent member's reported state.
+
+### Fixed
+
+- The control strings that OMP and Droid send at startup no longer force the Web to replay
+  the entire retained terminal buffer. A fresh view can use a snapshot with up to 512 lines of
+  scrollback. For a terminal kept running through the update, relaunch the member when it is idle
+  to use the new behavior.
+- The Web now stops a stalled **Waiting for you** check after 10 seconds and tries again.
+  Previously, one stalled check could block all later checks and leave the list out of date without
+  warning.
+- A `.ts`, `.mts` or `.cts` file that holds UTF-8 text opens as text. Before, the Web offered a
+  video player for `.ts` and `.mts` files sent by agents and only a download for `.cts`.
+
+### Security
+
+- In v0.4.97 and earlier, opening a one-time administrator sign-in link signed in at once, so an
+  app that previewed the link could use it up and receive a cookie holding an administrator
+  access token. The page now asks you to choose **Sign In** first. The release notes say how to
+  replace your administrator tokens. A used or invalid link gets its own message and does not sign
+  out a page that is already open. If signing in gets no answer within 10 seconds, you can choose
+  **Sign In** again or **Cancel**.
+
 ## [0.4.97]
 
 ### Changed
