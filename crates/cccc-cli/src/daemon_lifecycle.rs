@@ -156,7 +156,6 @@ fn warn_version_difference(response: &cccc_contracts::DaemonResponse) {
     }
 }
 
-#[cfg(any(windows, test))]
 pub(crate) async fn startup_ping(client: &DaemonClient, deadline: tokio::time::Instant) -> bool {
     let now = tokio::time::Instant::now();
     if now >= deadline {
@@ -169,7 +168,6 @@ pub(crate) async fn startup_ping(client: &DaemonClient, deadline: tokio::time::I
     ready && tokio::time::Instant::now() < probe_deadline
 }
 
-#[cfg(any(windows, test))]
 pub(crate) async fn wait_until_ready(
     client: &DaemonClient,
     deadline: tokio::time::Instant,

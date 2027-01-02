@@ -332,6 +332,16 @@ async fn daemon(action: DaemonAction, home: HomeLayout, client: &DaemonClient) -
                 bail!("CCCC daemon: not running")
             }
         }
+        DaemonAction::WaitReady { timeout_secs } => {
+            let deadline =
+                tokio::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+            if daemon_lifecycle::wait_until_ready(client, deadline).await {
+                println!("CCCC daemon: ready");
+                Ok(())
+            } else {
+                bail!("CCCC daemon: not ready after {timeout_secs}s")
+            }
+        }
         DaemonAction::Start => {
             let _ = update_host::recover_local_before_start(&home)?;
             // Before anything that could stop, replace or adopt a daemon: while

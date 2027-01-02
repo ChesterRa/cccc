@@ -180,6 +180,7 @@ Manage the CCCC daemon.
 ```bash
 cccc daemon status              # Check daemon status
 cccc daemon start               # Start daemon
+cccc daemon wait-ready          # Wait up to 30 seconds until the daemon answers
 cccc daemon stop                # Stop the daemon and every agent it manages
 cccc daemon stop --keep-agents  # stop only the daemon and keep agents running
 ```
@@ -187,6 +188,7 @@ cccc daemon stop --keep-agents  # stop only the daemon and keep agents running
 Notes:
 
 - `cccc daemon start` refuses to spawn a duplicate daemon if the pid-file process is still alive but IPC is not responding.
+- `cccc daemon wait-ready` is for scripts and services that run `cccc daemon run` themselves; `cccc daemon start` already waits. It succeeds as soon as a compatible daemon answers and fails after `--timeout-secs` (1 to 86400, 30 by default). Agents may still be starting then.
 - Check `cccc daemon status` and `cccc doctor` before restarting an unresponsive daemon. `cccc daemon stop` stops its managed processes across Groups and reports which agents it stopped; after it completes, `cccc daemon start` starts the daemon again.
 - `cccc daemon stop --keep-agents` stops only the daemon for maintenance such as an update. The agents CCCC started keep running, and the next `cccc daemon start` reattaches them and names them. A daemon that cannot do this (an older version; on Windows, 0.4.84 or earlier) refuses the option and stops nothing. See [Keeping agents across a restart](../guide/operations.md#keeping-agents-across-a-restart).
 
@@ -602,7 +604,7 @@ cccc daemon start    # explicit daemon lifecycle
 ```
 
 The former `ccccd` executable is also retired. Scripts should use
-`cccc daemon start|stop|status|run`. Compatible daemon state filenames such as
+`cccc daemon start|stop|status|run|wait-ready`. Compatible daemon state filenames such as
 `ccccd.addr.json` remain unchanged so a 0.4.35 home can be adopted safely.
 
 ## Setup Commands
