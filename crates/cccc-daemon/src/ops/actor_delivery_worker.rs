@@ -290,7 +290,13 @@ pub(super) fn process_batch_tracked(
             }
             _ => false,
         };
-    if transport == "managed_session" && attempted.is_empty() {
+    let lane = (transport == "managed_session").then(|| {
+        let observe = || Lane::observe(&current_group.group_id, &current_actor.id, owner.as_ref());
+        target
+            .as_ref()
+            .map_or_else(observe, |target| target.observe(observe))
+    });
+    if let Some(lane) = lane.as_ref().filter(|_| attempted.is_empty()) {
         let jobs = if single {
             &mut jobs[..1]
         } else {
@@ -308,7 +314,12 @@ pub(super) fn process_batch_tracked(
             Some(target) => target.observe(waiting),
             None => !crate::session_owner::enabled(&job.home) && waiting(),
         };
-        if blocked && pause_unsubmitted(jobs, &current_group, &current_actor) {
+        // An early Mail notice still goes through admission, which withdraws it.
+        let refused = !super::local_headless::held_batch(
+            jobs.iter().map(|job| &job.event),
+            chrono::Utc::now(),
+        ) && wakes.refusals.hold(lane, std::time::Instant::now());
+        if (blocked || refused) && pause_unsubmitted(jobs, &current_group, &current_actor) {
             return BatchOutcome::Retry;
         }
     }
@@ -333,6 +344,12 @@ pub(super) fn process_batch_tracked(
             attempted.remove(&jobs.remove(0).event.id);
             *wakes = WakeBudget::default();
             return BatchOutcome::Retry;
+        }
+        if matches!(result, BatchOutcome::Retry)
+            && attempted.is_empty()
+            && let Some(lane) = lane.filter(Lane::running)
+        {
+            wakes.refusals.note(lane, std::time::Instant::now());
         }
         return result;
     }
@@ -973,18 +990,44 @@ fn busy_single_turn(state: &serde_json::Value, jobs: &[DeliveryJob]) -> bool {
         && !super::local_headless::held_batch(jobs.iter().map(|j| &j.event), chrono::Utc::now())
 }
 
-/// Keep the in-memory slots and order. A new source in the batch still needs
-/// its first real attempt, even if another source is already waiting.
+/// Keep the in-memory slots and order without another attempt. The session must
+/// have refused at least one source of this batch. A source that joined later
+/// was never offered to it, so its claim is released with a receipt of its own.
 fn pause_unsubmitted(jobs: &mut [DeliveryJob], group: &cccc_core::GroupDoc, actor: &Actor) -> bool {
-    if jobs.is_empty()
-        || !jobs.iter().all(|job| {
+    use super::runtime_delivery::{DeliveryOutcome, OwnerAcknowledgement, latest_state};
+    let released = jobs
+        .iter()
+        .map(|job| {
             cccc_core::inbox::delivery_is_unsubmitted(&job.home, group, &actor.id, &job.event.id)
                 .unwrap_or(false)
         })
+        .collect::<Vec<_>>();
+    if !released.contains(&true) {
+        return false;
+    }
+    let joined = |job: &DeliveryJob| {
+        job.claimed
+            && latest_state(&job.home, &group.group_id, &actor.id, &job.event.id)
+                .is_ok_and(|state| state.is_some_and(|(state, _)| state == "claimed"))
+    };
+    if !jobs
+        .iter()
+        .zip(&released)
+        .all(|(job, released)| *released || joined(job))
     {
         return false;
     }
-    for job in jobs {
+    for (job, released) in jobs.iter_mut().zip(released) {
+        if !released
+            && let Err(error) = super::actor_delivery::write_job_state(
+                job,
+                DeliveryOutcome::Unsubmitted("Waiting for the agent to take earlier messages"),
+                OwnerAcknowledgement::NotOffered,
+            )
+        {
+            tracing::warn!(message = %error.message, "failed to release a waiting claim");
+            return false;
+        }
         job.claimed = false;
     }
     true
@@ -1326,6 +1369,64 @@ fn finish_jobs(jobs: &[DeliveryJob], evidence: Option<DeliveryEvidence>) {
 pub struct WakeBudget {
     spent: u32,
     next: Option<std::time::Instant>,
+    refusals: Refusals,
+}
+
+/// What decides whether a refused submission is worth repeating.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Lane {
+    owner: Option<actor_runtime::RegisteredOwner>,
+    working: bool,
+    ready: bool,
+    /// The terminal waits for sign-in or another startup step.
+    held: bool,
+}
+
+impl Lane {
+    fn observe(group: &str, actor: &str, owner: Option<&actor_runtime::RegisteredOwner>) -> Self {
+        let state = super::local_headless::structured_state(group, actor).unwrap_or_default();
+        Self {
+            owner: owner.cloned(),
+            working: state["working"] == true,
+            ready: super::local_headless::ready_for_mail_notice(group, actor),
+            held: cccc_runtime::status(group, actor)
+                .is_ok_and(|status| status.running && status.startup_input_pending),
+        }
+    }
+
+    fn running(&self) -> bool {
+        self.owner
+            .as_ref()
+            .is_some_and(|owner| owner.state == actor_runtime::OwnerState::Running)
+    }
+}
+
+/// Every submission a session refuses leaves two receipts in the ledger, so the
+/// pause between them doubles up to a minute. The end of a turn or another
+/// session ends the pause at the worker's next poll; a new message does not.
+#[derive(Default)]
+struct Refusals {
+    count: u32,
+    lane: Option<Lane>,
+    until: Option<std::time::Instant>,
+}
+
+impl Refusals {
+    const MAX_PAUSE: Duration = Duration::from_secs(60);
+
+    fn hold(&mut self, lane: &Lane, now: std::time::Instant) -> bool {
+        if self.lane.as_ref() != Some(lane) {
+            *self = Self::default();
+        }
+        self.until.is_some_and(|until| now < until)
+    }
+
+    fn note(&mut self, lane: Lane, now: std::time::Instant) {
+        let pause = Duration::from_millis(250 << self.count.min(8));
+        self.count = self.count.saturating_add(1);
+        self.until = Some(now + pause.min(Self::MAX_PAUSE));
+        self.lane = Some(lane);
+    }
 }
 
 impl WakeBudget {
@@ -1573,8 +1674,72 @@ mod tests {
         );
     }
 
+    fn lane(generation: &str, working: bool, ready: bool) -> Lane {
+        Lane {
+            owner: Some(actor_runtime::RegisteredOwner {
+                identity: actor_runtime::OwnerIdentity::Managed {
+                    generation: Some(generation.into()),
+                },
+                state: actor_runtime::OwnerState::Running,
+            }),
+            working,
+            ready,
+            held: false,
+        }
+    }
+
+    /// Polls every four seconds, as the worker does, and counts submissions.
+    fn refused_attempts(refusals: &mut Refusals, lane: &Lane, polls: u64) -> u64 {
+        let start = std::time::Instant::now();
+        (0..polls)
+            .filter(|poll| {
+                let now = start + Duration::from_secs(4 * poll);
+                let attempt = !refusals.hold(lane, now);
+                if attempt {
+                    refusals.note(lane.clone(), now);
+                }
+                attempt
+            })
+            .count() as u64
+    }
+
     #[test]
-    fn waiting_requires_a_receipt_for_every_source_before_pausing_reclaims() {
+    fn refusals_pause_up_to_a_minute_until_the_lane_changes() {
+        let now = std::time::Instant::now();
+        let (busy, idle) = (lane("one", true, false), lane("one", false, true));
+        let mut refusals = Refusals::default();
+        assert_eq!(refused_attempts(&mut refusals, &busy, 1_000), 74);
+
+        // The end of the turn and a new session each allow the next attempt.
+        for changed in [
+            idle.clone(),
+            lane("one", false, false),
+            lane("two", true, false),
+        ] {
+            let mut refusals = Refusals::default();
+            refusals.note(busy.clone(), now);
+            assert!(refusals.hold(&busy, now));
+            assert!(!refusals.hold(&changed, now));
+        }
+
+        let mut refusals = Refusals::default();
+        let pauses = (0..12)
+            .map(|_| {
+                refusals.note(idle.clone(), now);
+                refusals.until.expect("pause") - now
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(pauses[0], Duration::from_millis(250));
+        assert!(
+            pauses
+                .windows(2)
+                .all(|pair| pair[1] == (pair[0] * 2).min(Refusals::MAX_PAUSE))
+        );
+        assert_eq!(pauses[11], Refusals::MAX_PAUSE);
+    }
+
+    #[test]
+    fn waiting_requires_a_refusal_and_gives_each_later_source_one_receipt() {
         use crate::ops::local_headless::BatchSubmission;
         use crate::ops::runtime_delivery::{self, DeliveryOutcome, OwnerAcknowledgement};
         let temp = tempfile::tempdir().expect("tempdir");
@@ -1621,9 +1786,14 @@ mod tests {
             assert!(pause_unsubmitted(&mut jobs, &group, &actor));
         }
         assert_eq!(count(), settled);
+        // A source that joins a refused batch waits with one receipt of its own.
         jobs.push(claim());
-        assert!(!pause_unsubmitted(&mut jobs, &group, &actor));
-        assert!(jobs[1].claimed);
+        let joined = count();
+        for _ in 0..1_000 {
+            assert!(pause_unsubmitted(&mut jobs, &group, &actor));
+        }
+        assert!(jobs.iter().all(|job| !job.claimed));
+        assert_eq!(count(), joined + 1);
         assert!(refresh_claims(&mut jobs, &group, &actor, false));
         assert_eq!(jobs.len(), 2);
         for job in &jobs {
