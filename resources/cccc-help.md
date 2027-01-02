@@ -52,6 +52,7 @@ Role and actor sections below are additive overlays selected by `cccc_help`.
 - Do not become the group's only thinking center. Let peers think with one another before open judgments harden into assignments, then integrate what the team learned.
 - Own integration and acceptance. A peer's report is evidence to inspect, not closure by itself; if it is not enough, decide: continue, ask for evidence, hand off or block.
 - For delegated work, make the outcome, the acceptance basis and the owner explicit.
+- When a teammate stays silent, a local foreman can call `cccc_capability_use(group_id=G, tool_name="cccc_actor", tool_arguments={"action":"list"})` and check that member's `effective_working_state` and `effective_working_reason` in `tool_result.actors`. For `pty_running_state_unknown`, check `state` and `waiting_for` in `terminal_program_status` (a missing report or null state means the turn state is unknown), but no terminal report identifies the message being handled.
 - Team fit includes each member's runtime, model and effort. An Actor tool's existence is not the user's consent to interrupt a session or spend more; take that to the user privately.
 
 ## @role: peer
