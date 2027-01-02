@@ -585,6 +585,20 @@ fn a_staged_answer_upload_is_checked_without_writing_or_resolving_files() {
         json!({"source_event_id": id, "by": "user", "client_id": "upload", "answer": answer,
                "attachments": [{"kind":"file","path":stored.path,"title":"shot.png","bytes":stored.bytes,"sha256":stored.sha256}]}),
     );
+    // Delivery of the answer above may still append receipts during the
+    // checks below. No other event may change, even if the count stays equal.
+    let answer_id = written["event"]["id"].as_str().expect("answer ID");
+    let without_answer_receipts = || {
+        ledger::read_all(&f.ledger_path())
+            .expect("ledger")
+            .into_iter()
+            .filter(|event| {
+                event.kind != "runtime.delivery"
+                    || event.data.get("source_event_id").and_then(Value::as_str) != Some(answer_id)
+            })
+            .collect::<Vec<_>>()
+    };
+    let after = without_answer_receipts();
     let identity = json!([{"path": stored.path, "title": "shot.png"}]);
     let replay = f.ok(
         "message_upload_preflight",
@@ -594,7 +608,6 @@ fn a_staged_answer_upload_is_checked_without_writing_or_resolving_files() {
     assert_eq!(replay["duplicate"], true);
     assert_eq!(replay["result"]["event"]["id"], written["event"]["id"]);
     assert_eq!(replay["result"]["duplicate"], true);
-    let after = lines();
     assert_eq!(
         f.fail(
             "message_upload_preflight",
@@ -611,7 +624,11 @@ fn a_staged_answer_upload_is_checked_without_writing_or_resolving_files() {
         .code,
         "reply_request_closed"
     );
-    assert_eq!(lines(), after, "a preflight writes nothing");
+    assert_eq!(
+        without_answer_receipts(),
+        after,
+        "a preflight writes nothing"
+    );
 }
 
 #[test]
